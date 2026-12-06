@@ -58,7 +58,7 @@ python scripts/smoke_windows.py
 python scripts/package_release.py
 ```
 
-These commands do not publish releases. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12, then builds and validates the Windows distribution. Releases require a matching version tag on a commit integrated into main and successful full validation.
+These commands do not publish releases. CI uses conservative change detection: listed general documents skip the test matrix and executable build; OpenSpec changes validate the approved schema, Specifications and active Changes. Distributed notices, code, tests, tooling and unknown files run the full Windows Python 3.11–3.13 / Ubuntu 24.04 Python 3.12 matrix and Windows distribution checks. Manual runs, reusable calls and releases always run full validation. The stable `CI result` check verifies required jobs and intentional skips. See [CI policy and branch-protection migration](docs/architecture.md#ci-validation). Releases require a matching version tag on a commit integrated into main and successful full validation.
 
 ## Documentation
 - [Architecture](docs/architecture.md)
