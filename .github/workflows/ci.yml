@@ -5,6 +5,11 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      full-validation:
+        description: Reusable invocations always run full validation (presence is checked).
+        type: boolean
+        default: true
     outputs:
       windows-artifact-id:
         description: ID of the tested Windows distribution
@@ -15,12 +20,54 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      openspec: ${{ steps.plan.outputs.openspec }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Test CI policy
+        run: python -m unittest discover -s tests -p test_ci_policy.py -v
+      - name: Plan validations
+        id: plan
+        env:
+          # workflow_call always has the declared input, regardless of its value.
+          CI_REUSABLE: ${{ toJSON(inputs) != '{}' }}
+        run: python scripts/ci_policy.py plan
+
+  openspec:
+    needs: changes
+    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.openspec != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install verified standalone OpenSpec
+        run: bash scripts/install-openspec.sh
+      - name: Validate platform contract, Specifications and active Changes
+        run: python scripts/validate_openspec.py
+
   test:
+    needs: changes
+    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: [windows-2025]
         python-version: ['3.11', '3.12', '3.13']
         include:
           - os: ubuntu-24.04
@@ -64,8 +111,9 @@ jobs:
 
   windows-executable:
     timeout-minutes: 15
-    needs: test
-    runs-on: windows-latest
+    needs: [changes, test]
+    if: ${{ always() && needs.test.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
+    runs-on: windows-2025
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -99,3 +147,21 @@ jobs:
             dist/PRIVACY.md
             dist/UNINSTALL.md
           if-no-files-found: error
+
+  ci-result:
+    name: CI result
+    if: ${{ always() }}
+    needs: [changes, openspec, test, windows-executable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Require all planned validations
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: python scripts/ci_policy.py result
