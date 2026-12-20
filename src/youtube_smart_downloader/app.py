@@ -11,7 +11,6 @@ import tkinter as tk
 from dataclasses import replace
 from pathlib import Path
 from functools import partial
-from tkinter import filedialog, messagebox
 from typing import Any, Callable
 
 import customtkinter as ctk
@@ -19,6 +18,7 @@ import customtkinter as ctk
 from . import APP_NAME, __version__
 from .about import AboutWindow
 from .core import LANGUAGES, Preferences
+from .dialogs import dialog_open, filedialog, messagebox
 from .languages import LANGUAGE_NAMES
 from .language_picker import LanguagePicker
 from .inputs import classify_url, parse_text_links
@@ -58,7 +58,6 @@ class App(ctk.CTk):
         self._update_notice: UpdateNotice | None = None
         self._notice_pending = False
         self._notice_shown = False
-        self._asking_scope = False
         self.check_event = threading.Event()
         self.check_worker: threading.Thread | None = None
         self._about_window: AboutWindow | None = None
@@ -329,7 +328,9 @@ class App(ctk.CTk):
         if (
             self._notice_pending
             and self.tools_ready
-            and not self._asking_scope
+            and not dialog_open()
+            # The language lists take the input while they are open.
+            and self.grab_current() is None
             and not (self.worker and self.worker.is_alive())
             # A finished job may still have its result waiting to be shown.
             and self.events.empty()
@@ -357,7 +358,8 @@ class App(ctk.CTk):
                     self.events.put(("impersonation_targets", targets))
                     statuses = manager.inspect_copies(statuses)
                     statuses = manager.check_updates(statuses)
-                    state = replace(state, pins=updater.read_pins())
+                    updater.forget_solved_errors(statuses)
+                    state = replace(state, pins=updater.read_pins(), errors=updater.last_errors())
                     self.events.put(("tools_updates", statuses, state))
             except Cancelled:
                 pass
@@ -612,14 +614,10 @@ class App(ctk.CTk):
                 messagebox.showerror("Invalid link", str(exc))
                 return
             if source.kind == "ambiguous":
-                self._asking_scope = True
-                try:
-                    choice = messagebox.askyesnocancel(
-                        "Video or playlist?",
-                        "This link contains both a video and a playlist.\n\nYes: download the entire playlist.\nNo: download only this video.\nCancel: go back.",
-                    )
-                finally:
-                    self._asking_scope = False
+                choice = messagebox.askyesnocancel(
+                    "Video or playlist?",
+                    "This link contains both a video and a playlist.\n\nYes: download the entire playlist.\nNo: download only this video.\nCancel: go back.",
+                )
                 if choice is None:
                     return
                 is_playlist = choice

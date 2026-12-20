@@ -4,7 +4,7 @@ YouTube Smart Downloader is maintained by **ipeidro**, GitHub account [@ipeidro-
 
 ## Application data
 
-The application has no account system, application backend, advertising or telemetry. Preferences, the tool-update cache and the last update error of each tool are stored locally under `%APPDATA%\YouTubeSmartDownloader`. That error keeps only the package, the date and a short message without paths or URLs, and it is removed when an update of that tool succeeds. Downloaded media, reports, archives and resumable work files are stored in the destination selected by the user.
+The application has no account system, application backend, advertising or telemetry. Preferences, the tool-update cache and the last update error of each tool are stored locally under `%APPDATA%\YouTubeSmartDownloader`. That error keeps only the package, the date and a short message without paths or URLs, and it is removed when that tool is updated or found up to date. Downloaded media, reports, archives and resumable work files are stored in the destination selected by the user.
 
 Local logs and reports can contain video URLs, IDs, titles, selected formats, filesystem paths and error messages. Interrupted download metadata may contain temporary signed media URLs; successful downloads remove their work files. These files are not uploaded to the maintainer. The application does not intentionally store passwords, authentication cookies or API keys, and ignores global yt-dlp configuration.
 

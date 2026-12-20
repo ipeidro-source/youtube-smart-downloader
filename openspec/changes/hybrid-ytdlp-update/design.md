@@ -156,9 +156,9 @@ If there is no usable winget copy, that option does not appear and nothing is pr
 
 ### Update notice
 
-- Shown once per session, when discovery finishes and no download or maintenance is running.
+- Shown once per session, when discovery finishes and no download or maintenance is running. It never opens over another dialog of the application.
 - It lists updates that are not pinned, the return to winget when it applies, and the last update error.
-- The last error is stored locally as tool, date and a short message without paths or URLs. It is cleared when an update of that tool succeeds. An error alone does not open the notice; the tool view shows it.
+- The last error is stored locally as tool, date and a short message without paths or URLs. It is cleared when an update of that tool succeeds, or when a later check finds the tool current, even if it was updated outside the application. An error alone does not open the notice; the tool view shows it.
 - If winget has an update for a yt-dlp copy that is shadowed by a foreign one, the notice says that it will not change the yt-dlp in use.
 - **To fix in PR 2.** `check_updates()` gives the same reason for every yt-dlp that is not a winget copy: "executable is not a recognized winget portable installation". When the active copy hides a winget one, that is misleading, because winget did install yt-dlp. The message must give the real cause: another copy comes first in PATH, so updating with winget does not change the one in use. The current text stays for the case where there is no winget copy.
 - "Later" lasts until the next start. There is no "skip this version" option; a user who does not want an update can pin the package in winget.
@@ -180,6 +180,7 @@ Default notices use plain language and do not include paths. The version selecto
 - **No OpenPGP verification.** SHA-256 is the only check. The checksum file comes from the same release as the executable, so it detects corruption and partial tampering, but not a compromised upstream account. Upstream publishes a signature of the checksum file; checking it would need a new dependency or tool.
 - **The recorded SHA-256 is not a defense against local malware.** The state file is writable by the same user. It detects damage and manual changes.
 - **Managed copies get no new version notices**, because GitHub is not queried at startup. The age warning and the return to winget reduce the effect.
+- **Repairing a pinned tool ignores the pin.** If a required tool does not work and the user accepts the repair, it is reinstalled with `--force` even when its package is pinned, and the version can change. Being broken and pinned at the same time is rare, so this stays as it is.
 
 ## Discarded alternative: `yt-dlp --update-to`
 
