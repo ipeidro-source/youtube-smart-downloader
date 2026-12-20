@@ -9,6 +9,7 @@ import pytest
 
 from youtube_smart_downloader.app import App, language_options
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
+from youtube_smart_downloader.tool_updates import PinState, UpdateState
 from youtube_smart_downloader.tools import SPECS, ToolStatus
 
 
@@ -79,11 +80,12 @@ def tools_ui():
         status_label=Mock(),
         _log=Mock(),
         _close=Mock(),
-        _install=Mock(),
+        _install_missing=Mock(),
+        _notice_shown=False,
         _tools_window=None,
     )
     app._set_busy = lambda busy: App._set_busy(app, busy)
-    app._set_tool_statuses = lambda statuses: App._set_tool_statuses(app, statuses)
+    app._set_tool_statuses = lambda *args: App._set_tool_statuses(app, *args)
     return app
 
 
@@ -92,16 +94,16 @@ def test_missing_tools_block_download_and_offer_install_or_exit(monkeypatch, ins
     ask = Mock(return_value=install)
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.askyesno", ask)
     app = tools_ui()
-    App._tools_local(app, [ToolStatus(SPECS[2], error="Not found")])
+    App._tools_local(app, [ToolStatus(SPECS[2], error="Not found")], UpdateState())
     assert not app.tools_ready
     app.start_button.configure.assert_called_with(state="disabled")
     assert "ffprobe" in ask.call_args.args[1]
     if install:
-        app._install.assert_called_once_with(install=True)
+        app._install_missing.assert_called_once_with()
         app._close.assert_not_called()
     else:
         app._close.assert_called_once()
-        app._install.assert_not_called()
+        app._install_missing.assert_not_called()
 
 
 def test_working_tools_allow_startup_without_a_popup(monkeypatch):
@@ -109,7 +111,9 @@ def test_working_tools_allow_startup_without_a_popup(monkeypatch):
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.askyesno", ask)
     app = tools_ui()
     App._tools_local(
-        app, [ToolStatus(spec, path="/tools/" + spec.name, version="1.0") for spec in SPECS]
+        app,
+        [ToolStatus(spec, path="/tools/" + spec.name, version="1.0") for spec in SPECS],
+        UpdateState(),
     )
     assert app.tools_ready
     app.start_button.configure.assert_called_with(state="normal")
@@ -122,7 +126,11 @@ def test_working_tools_allow_startup_without_a_popup(monkeypatch):
 def test_update_button_only_appears_for_confirmed_updates(update, visible):
     app = tools_ui()
     app.tools_ready = True
-    App._tools_updates(app, [ToolStatus(SPECS[0], path="/tool", version="1.0", update=update)])
+    App._tools_updates(
+        app,
+        [ToolStatus(SPECS[0], path="/tool", version="1.0", update=update)],
+        UpdateState(pins=PinState()),
+    )
     assert app.install_button.pack.called is visible
     assert app.install_button.pack_forget.called is not visible
     app.start_button.configure.assert_called_with(state="normal")

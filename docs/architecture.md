@@ -20,7 +20,8 @@ Local Windows desktop acquisition application, with no backend, accounts, applic
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
 | tools.py | Active yt-dlp resolution, tool probing, impersonation and maintenance |
-| tools_view.py | Tool notices and advanced details window |
+| tool_updates.py | winget pins, pending and confirmed updates, last update error |
+| tools_view.py | Update notice, tool notices and advanced details window |
 | about.py / release_metadata.py | Identity, notices and build metadata |
 
 All modules reside under `src/youtube_smart_downloader/`. Pure planning is independent of GUI/network operations.
@@ -35,11 +36,11 @@ Current output requires independent video and audio streams, assembled into MKV 
 
 ## Persistence
 
-`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-updates.json` stores update discovery cache (six hours). Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
+`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-updates.json` stores update discovery cache (six hours) and `tool-update-errors.json` the last failed update of each package. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
 
 ## Tools and distribution
 
-External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Each tool check resolves yt-dlp to one absolute path, which readiness, impersonation, metadata and downloads share and which stays fixed during a job. Other yt-dlp copies in PATH are listed with their origin, and the interface warns when the active one hides the winget copy. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
+External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Each tool check resolves yt-dlp to one absolute path, which readiness, impersonation, metadata and downloads share and which stays fixed during a job. Other yt-dlp copies in PATH are listed with their origin, and the interface warns when the active one hides the winget copy. `winget pin list` is read after each discovery and again before updating, never from the cache; pinned packages are excluded and nothing is updated if the pins are unknown. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
 
 ## SDD boundary
 

@@ -46,7 +46,24 @@ This shows that:
 
 - The exact id appears as a whole word in the pin table, so the detection rule below works with this output.
 - `winget list` still offers the update of a pinned package. The pins must therefore be read separately; a missing update cannot be used as a sign of a pin.
-- The output was obtained in an interactive console in English. The application reads it through a pipe, which has not been checked with a real pin.
+
+The maintainer then repeated the query on DEV-01 through a pipe, as the application does: `subprocess.run(['winget', 'pin', 'list', '--disable-interactivity'], capture_output=True, text=True, encoding='utf-8')`. Both cases exit with code 0.
+
+With a pin:
+
+```text
+Name   Id            Version    Source Pin type
+-----------------------------------------------
+yt-dlp yt-dlp.yt-dlp 2026.12.12 winget Pinning
+```
+
+Without pins:
+
+```text
+There are no pins configured.
+```
+
+The format is the same as in the console, and the id is not shortened. The tests of the pin parser use these two outputs.
 
 ## Decisions
 

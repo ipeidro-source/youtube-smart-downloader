@@ -8,10 +8,11 @@ import json
 import os
 import threading
 import tkinter as tk
+from dataclasses import replace
 from pathlib import Path
 from functools import partial
 from tkinter import filedialog, messagebox
-from typing import Any
+from typing import Any, Callable
 
 import customtkinter as ctk
 
@@ -25,7 +26,15 @@ from .requests import DownloadRequest, parse_time_range
 from .engine import Cancelled, DownloadEngine
 from .settings import load, save
 from .tools import SPECS, ToolManager, ToolStatus, active_yt_dlp
-from .tools_view import SHADOWED_NOTICE, ToolsWindow
+from .tool_updates import (
+    PinState,
+    ToolUpdate,
+    ToolUpdater,
+    UpdateState,
+    available_updates,
+    pending_updates,
+)
+from .tools_view import SHADOWED_NOTICE, ToolsWindow, UpdateNotice
 
 
 def language_options(audio: bool) -> dict[str, str]:
@@ -45,6 +54,11 @@ class App(ctk.CTk):
         self.closing = False
         self.tools_ready = False
         self.tool_statuses: list[ToolStatus] = []
+        self.update_state = UpdateState()
+        self._update_notice: UpdateNotice | None = None
+        self._notice_pending = False
+        self._notice_shown = False
+        self._asking_scope = False
         self.check_event = threading.Event()
         self.check_worker: threading.Thread | None = None
         self._about_window: AboutWindow | None = None
@@ -258,7 +272,7 @@ class App(ctk.CTk):
         )
         self.cancel_button.pack(side="left", padx=(0, 8))
         self.install_button = ctk.CTkButton(
-            actions, text="Update tools", fg_color="#555", command=self._install
+            actions, text="Update tools", fg_color="#555", command=self._show_update_notice
         )
         self.bar = ctk.CTkProgressBar(main)
         self.bar.pack(fill="x")
@@ -287,12 +301,40 @@ class App(ctk.CTk):
             self._tools_window.lift()
             self._tools_window.focus_set()
             return
-        self._tools_window = ToolsWindow(self, self.tool_statuses)
+        self._tools_window = ToolsWindow(self, self.tool_statuses, self.update_state)
 
-    def _set_tool_statuses(self, statuses: list[ToolStatus]) -> None:
+    def _set_tool_statuses(self, statuses: list[ToolStatus], state: UpdateState) -> None:
         self.tool_statuses = statuses
+        self.update_state = state
         if self._tools_window is not None and self._tools_window.winfo_exists():
-            self._tools_window.refresh(statuses)
+            self._tools_window.refresh(statuses, state)
+
+    def _show_update_notice(self) -> None:
+        """Offer the pending updates, at startup or from the "Update tools" button."""
+        if self.closing or (self.worker and self.worker.is_alive()):
+            return
+        if self._update_notice is not None and self._update_notice.winfo_exists():
+            return
+        updates = pending_updates(self.tool_statuses, self.update_state.pins)
+        if not updates:
+            return
+        self._notice_pending = False
+        self._notice_shown = True
+        self._update_notice = UpdateNotice(
+            self, updates, self.update_state.errors, lambda: self._update_tools(updates)
+        )
+
+    def _show_pending_notice(self) -> None:
+        """Show the startup notice once nothing else needs the user or the tools."""
+        if (
+            self._notice_pending
+            and self.tools_ready
+            and not self._asking_scope
+            and not (self.worker and self.worker.is_alive())
+            # A finished job may still have its result waiting to be shown.
+            and self.events.empty()
+        ):
+            self._show_update_notice()
 
     def _begin_tool_check(self) -> None:
         if self.closing:
@@ -302,17 +344,21 @@ class App(ctk.CTk):
             return
         self.check_event = threading.Event()
         manager = ToolManager(self.check_event)
+        updater = ToolUpdater(manager)
         self.status_label.configure(text="Checking required tools...")
 
         def check() -> None:
             try:
                 statuses = manager.probe()
-                self.events.put(("tools_local", statuses))
+                state = UpdateState(errors=updater.last_errors())
+                self.events.put(("tools_local", statuses, state))
                 if all(status.usable for status in statuses):
                     targets = manager.impersonation_targets(active_yt_dlp(statuses))
                     self.events.put(("impersonation_targets", targets))
                     statuses = manager.inspect_copies(statuses)
-                    self.events.put(("tools_updates", manager.check_updates(statuses)))
+                    statuses = manager.check_updates(statuses)
+                    state = replace(state, pins=updater.read_pins())
+                    self.events.put(("tools_updates", statuses, state))
             except Cancelled:
                 pass
             except Exception as exc:
@@ -321,8 +367,8 @@ class App(ctk.CTk):
         self.check_worker = threading.Thread(target=check)
         self.check_worker.start()
 
-    def _tools_local(self, statuses: list[ToolStatus]) -> None:
-        self._set_tool_statuses(statuses)
+    def _tools_local(self, statuses: list[ToolStatus], state: UpdateState) -> None:
+        self._set_tool_statuses(statuses, state)
         self.tools_ready = all(status.usable for status in statuses)
         self._set_busy(bool(self.worker and self.worker.is_alive()))
         if self.closing:
@@ -344,29 +390,37 @@ class App(ctk.CTk):
             + details
             + "\n\nInstall or repair them using winget?\nChoose No to exit. If you just installed them, restart the app first.",
         ):
-            self._install(install=True)
+            self._install_missing()
         else:
             self._close()
 
-    def _tools_updates(self, statuses: list[ToolStatus]) -> None:
-        self._set_tool_statuses(statuses)
-        available = [s for s in statuses if s.update == "available"]
-        if available:
+    def _tools_updates(self, statuses: list[ToolStatus], state: UpdateState) -> None:
+        self._set_tool_statuses(statuses, state)
+        pending = pending_updates(statuses, state.pins)
+        self._notice_pending = bool(pending) and not self._notice_shown
+        if pending:
             self.install_button.pack(side="left")
         else:
             self.install_button.pack_forget()
         for status in statuses:
             self._log(f"{status.spec.name}: {status.update_message}")
+        if state.pins is not None:
+            if state.pins.error:
+                self._log(f"winget pins unknown, nothing will be updated: {state.pins.error}")
+            for package in sorted(state.pins.packages):
+                self._log(f"Pinned in winget, not updated by this app: {package}")
         busy = bool(self.worker and self.worker.is_alive())
         self._set_busy(busy)
         if not busy:
             self.status_label.configure(
                 text="Ready; another copy of yt-dlp is in use (see Tools)"
                 if any(s.shadows_winget for s in statuses)
-                else "Ready"
-                if all(s.update == "current" for s in statuses)
                 else "Ready; updates available"
-                if available
+                if pending
+                else "Ready; updates on hold, winget pins could not be read (see Tools)"
+                if state.pins is not None and state.pins.error and available_updates(statuses)
+                else "Ready"
+                if all(s.update in {"current", "available"} for s in statuses)
                 else "Ready; update status could not be verified"
             )
 
@@ -558,10 +612,14 @@ class App(ctk.CTk):
                 messagebox.showerror("Invalid link", str(exc))
                 return
             if source.kind == "ambiguous":
-                choice = messagebox.askyesnocancel(
-                    "Video or playlist?",
-                    "This link contains both a video and a playlist.\n\nYes: download the entire playlist.\nNo: download only this video.\nCancel: go back.",
-                )
+                self._asking_scope = True
+                try:
+                    choice = messagebox.askyesnocancel(
+                        "Video or playlist?",
+                        "This link contains both a video and a playlist.\n\nYes: download the entire playlist.\nNo: download only this video.\nCancel: go back.",
+                    )
+                finally:
+                    self._asking_scope = False
                 if choice is None:
                     return
                 is_playlist = choice
@@ -627,24 +685,35 @@ class App(ctk.CTk):
             self.cancel_button.configure(state="disabled")
             self._log("Cancellation requested.")
 
-    def _install(self, *, install: bool = False) -> None:
+    def _install_missing(self) -> None:
+        statuses = self.tool_statuses.copy()
+
+        def install(manager: ToolManager, log: Callable[[str], None]) -> str:
+            manager.install_missing(statuses, log)
+            return "Finished."
+
+        self._run_maintenance(install)
+
+    def _update_tools(self, updates: list[ToolUpdate]) -> None:
+        """Run the updates confirmed in the notice; the pins are read again first."""
+        packages = [update.package for update in updates]
+
+        def update(manager: ToolManager, log: Callable[[str], None]) -> str:
+            pinned = ToolUpdater(manager).update(packages, log)
+            if not pinned:
+                return "Finished."
+            names = ", ".join(pinned)
+            if len(pinned) == len(packages):
+                return f"Nothing was updated, because it is pinned in winget: {names}."
+            return f"Finished. Not updated because it is pinned in winget: {names}."
+
+        self._run_maintenance(update)
+
+    def _run_maintenance(
+        self, operation: Callable[[ToolManager, Callable[[str], None]], str]
+    ) -> None:
         if self.worker and self.worker.is_alive():
             return
-        statuses = self.tool_statuses.copy()
-        if not install:
-            available = {
-                s.spec.package: s.available_version for s in statuses if s.update == "available"
-            }
-            if not available:
-                return
-            details = "\n".join(f"- {package}: {version}" for package, version in available.items())
-            if not messagebox.askyesno(
-                "Update tools",
-                "Update only these packages using winget?\n\n"
-                + details
-                + "\n\nYou can keep using the installed versions by choosing No.",
-            ):
-                return
         self.check_event.set()
         self.tools_ready = False
         self._set_busy(True)
@@ -656,10 +725,8 @@ class App(ctk.CTk):
                 if self.check_worker:
                     self.check_worker.join()
                 manager = ToolManager(engine.cancel_event)
-                manager.maintain(
-                    statuses, lambda s: self.events.put(("status", s)), update=not install
-                )
-                self.events.put(("installed",))
+                summary = operation(manager, lambda s: self.events.put(("status", s)))
+                self.events.put(("installed", summary))
             except Cancelled:
                 self.events.put(("stopped", None))
             except Exception as exc:
@@ -675,14 +742,14 @@ class App(ctk.CTk):
                 kind = event[0]
                 if kind == "tools_local":
                     if not self.closing:
-                        self._tools_local(event[1])
+                        self._tools_local(event[1], event[2])
                 elif kind == "impersonation_targets":
                     self.impersonation_menu.configure(
                         values=["Automatic", *[name.title() for name in event[1]]]
                     )
                 elif kind == "tools_updates":
                     if not self.closing:
-                        self._tools_updates(event[1])
+                        self._tools_updates(event[1], event[2])
                 elif kind == "tools_check_error":
                     self._log("Tool check failed: " + event[1])
                     if self.tools_ready and not (self.worker and self.worker.is_alive()):
@@ -729,7 +796,7 @@ class App(ctk.CTk):
                     if not self.closing:
                         messagebox.showinfo(
                             "Tool maintenance",
-                            "Finished. The app will recheck tools. Restart it if Windows PATH has changed.",
+                            f"{event[1]} The app will recheck tools. Restart it if Windows PATH has changed.",
                         )
                         self._begin_tool_check()
                 elif kind == "error":
@@ -744,6 +811,7 @@ class App(ctk.CTk):
                             self._begin_tool_check()
         except queue.Empty:
             pass
+        self._show_pending_notice()
         self.after(100, self._poll)
 
     def _close(self) -> None:
@@ -785,8 +853,9 @@ def main() -> None:
                 ToolStatus(spec, path="smoke-test", version="test", update="current")
                 for spec in SPECS
             ]
-            app._tools_local(statuses)
-            app._tools_updates(statuses)
+            state = UpdateState(pins=PinState())
+            app._tools_local(statuses, state)
+            app._tools_updates(statuses, state)
             assert app.tools_ready and app.start_button.cget("state") == "normal"
             assert not app.install_button.winfo_manager()
             app.url.set("https://www.youtube.com/watch?v=abcdefghijk&list=PL_test")
@@ -817,6 +886,16 @@ def main() -> None:
             assert tools.details.winfo_manager()
             assert "smoke-test" in tools.details.get("1.0", "end")
             tools.destroy()
+            app.tool_statuses = [
+                replace(s, update="available", available_version="next") for s in statuses
+            ]
+            app._show_update_notice()
+            notice = app._update_notice
+            assert notice is not None and notice.winfo_exists()
+            notice.withdraw()
+            assert "yt-dlp: test → next" in notice.details.get("1.0", "end")
+            notice.later_button.invoke()
+            assert not notice.winfo_exists() and app.worker is None
             args.smoke_test.write_text(
                 json.dumps({"status": "ok", "title": app.title()}), encoding="utf-8"
             )

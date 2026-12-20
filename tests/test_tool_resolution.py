@@ -11,6 +11,7 @@ import pytest
 from youtube_smart_downloader.app import App
 from youtube_smart_downloader.engine import DownloadEngine
 from youtube_smart_downloader.processes import Cancelled
+from youtube_smart_downloader.tool_updates import PinState, UpdateState
 from youtube_smart_downloader.tools import (
     SPECS,
     YT_DLP,
@@ -23,6 +24,7 @@ from youtube_smart_downloader.tools import (
 )
 from youtube_smart_downloader.tools_view import SHADOWED_NOTICE, advanced_details, tool_notices
 
+CHECKED = UpdateState(pins=PinState())
 FILE_NAME = "yt-dlp.exe" if os.name == "nt" else "yt-dlp"
 WINGET_FOLDER = "Microsoft/WinGet/Packages/yt-dlp.yt-dlp_Source"
 
@@ -214,26 +216,25 @@ def test_engine_reports_yt_dlp_missing_if_the_file_disappears(folders):
 
 def test_default_notices_are_plain_and_have_no_technical_details():
     shadowed = status(others=[WINGET_COPY])
-    assert tool_notices([shadowed]) == [SHADOWED_NOTICE]
-    text = " ".join(
-        tool_notices([shadowed, ToolStatus(SPECS[3], path="/synthetic/deno", update="available")])
-    )
+    assert tool_notices([shadowed], CHECKED) == [SHADOWED_NOTICE]
+    text = " ".join(tool_notices([shadowed, ToolStatus(SPECS[3], path="/synthetic/deno")], CHECKED))
     assert "deno" in text and "Downloads are blocked" in text
     assert "/synthetic" not in text and "2026." not in text
 
 
 def test_notices_without_problems_or_before_the_first_check():
-    assert tool_notices([status(origin="winget")]) == ["Nothing needs your attention."]
-    assert "not been checked" in tool_notices([])[0]
+    assert tool_notices([status(origin="winget")], CHECKED) == ["Nothing needs your attention."]
+    assert "not been checked" in tool_notices([], UpdateState())[0]
 
 
 def test_advanced_details_identify_every_copy():
-    text = advanced_details([status(others=[WINGET_COPY, FOREIGN_COPY])])
-    active, winget, foreign = text.split("\n\n")
+    text = advanced_details([status(others=[WINGET_COPY, FOREIGN_COPY])], CHECKED)
+    active, winget, foreign, pins = text.split("\n\n")
     assert "in use" in active and "2026.10.26" in active and "not installed by winget" in active
     assert "2026.12.12" in winget and "Origin: winget" in winget and WINGET_COPY.path in winget
     assert "Version: unknown" in foreign and FOREIGN_COPY.path in foreign
-    assert advanced_details([]) == "No yt-dlp in use."
+    assert pins.endswith("None")
+    assert advanced_details([], CHECKED).startswith("No yt-dlp in use.")
 
 
 @pytest.mark.parametrize("shadowed", [True, False])
@@ -246,21 +247,22 @@ def test_main_window_warns_about_a_shadowed_winget_copy(shadowed):
         _log=Mock(),
         _set_busy=Mock(),
         _set_tool_statuses=Mock(),
+        _notice_shown=False,
     )
     result = status(
         origin="other" if shadowed else "winget",
         others=[WINGET_COPY] if shadowed else [],
         update="unknown" if shadowed else "current",
     )
-    App._tools_updates(app, [result])
+    App._tools_updates(app, [result], CHECKED)
     assert ("another copy" in app.status_label.configure.call_args.kwargs["text"]) is shadowed
 
 
 def test_open_tools_window_is_refreshed_after_a_check():
     window = Mock()
     app = SimpleNamespace(_tools_window=window)
-    App._set_tool_statuses(app, [status()])
-    window.refresh.assert_called_once_with(app.tool_statuses)
+    App._set_tool_statuses(app, [status()], CHECKED)
+    window.refresh.assert_called_once_with(app.tool_statuses, CHECKED)
     window.winfo_exists.return_value = False
-    App._set_tool_statuses(app, [])
+    App._set_tool_statuses(app, [], CHECKED)
     window.refresh.assert_called_once()
