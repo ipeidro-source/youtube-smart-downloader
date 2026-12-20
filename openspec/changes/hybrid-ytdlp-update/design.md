@@ -10,7 +10,43 @@ Checked on DEV-01 on 2026-12-20 with read-only queries (winget 1.30.320) and the
 - The latest stable and nightly releases both publish `yt-dlp.exe` and `SHA2-256SUMS`. Nightlies come from the separate official repository `yt-dlp/yt-dlp-nightly-builds`.
 - yt-dlp warns when its own version is older than 90 days, because upstream guarantees a stable release at least that often.
 
-Not tested, because it would modify the installation: pinning a package and reading the resulting table.
+A real pin was then created, read and removed on DEV-01 by the maintainer on the same date. Output for PR 2, with the prompts removed:
+
+`winget pin add --id yt-dlp.yt-dlp -e`
+
+```text
+Found yt-dlp [yt-dlp.yt-dlp]
+Pin added successfully
+```
+
+`winget pin list`
+
+```text
+Name   Id            Version    Source Pin type
+-----------------------------------------------
+yt-dlp yt-dlp.yt-dlp 2026.10.26 winget Pinning
+```
+
+`winget list --id yt-dlp.yt-dlp -e --source winget`, while pinned
+
+```text
+Name   Id            Version    Available
+------------------------------------------
+yt-dlp yt-dlp.yt-dlp 2026.10.26 2026.12.12
+```
+
+`winget pin remove --id yt-dlp.yt-dlp -e`
+
+```text
+Found yt-dlp [yt-dlp.yt-dlp]
+Pin removed successfully
+```
+
+This shows that:
+
+- The exact id appears as a whole word in the pin table, so the detection rule below works with this output.
+- `winget list` still offers the update of a pinned package. The pins must therefore be read separately; a missing update cannot be used as a sign of a pin.
+- The output was obtained in an interactive console in English. The application reads it through a pipe, which has not been checked with a real pin.
 
 ## Decisions
 
@@ -151,6 +187,8 @@ One Change and five Pull Requests: four for implementation and one to close. Eac
 | 4 | Return to winget: version comparison, notice and activation | PR 2 and PR 3 |
 | 5 | Consolidate the deltas, archive the Change and close #14 | PR 1–4 accepted |
 
+PR 1 resolves yt-dlp from PATH only. The stored source choice, the channels, the pins and the actions of the tool view arrive with the Pull Request that makes them work, so the view never shows controls that do nothing.
+
 If a fix for a broken player is urgent, PR 3 can go before PR 2. Do not release with PR 3 but without PR 4: users of the managed copy would not be told when winget catches up.
 
 Until PR 5, the consolidated Specifications do not include behavior that is already in main. Releases should wait for PR 5, or state which parts they include.
@@ -161,7 +199,6 @@ The version selector, holds and rollback through winget leave this Change and co
 
 - The exact downgrade arguments. According to its help, `winget install` tries to upgrade when the package is already installed, and `--force` performs a direct install.
 - The state after a failed or cancelled version change.
-- Whether `winget list` still reports the available version of a pinned package.
 
 That Change must keep `winget pin list` as the source of truth. PR 5 of this Change closes #14; the selector continues only in #17.
 
@@ -182,5 +219,5 @@ That Change must keep `winget pin list` as the source of truth. PR 5 of this Cha
 |---|---|
 | A nightly contains a regression | Never preselected; the previous source is kept for rollback |
 | Antivirus removes or blocks the executable | Handled as a damaged copy |
-| winget output format changes | Unrecognized versions stay unknown. Pin detection only needs the exact id. A shortened id in the output could still hide a pin, so it needs a test with real sanitized output |
+| winget output format changes | Unrecognized versions stay unknown. Pin detection only needs the exact id. A shortened id in the output could still hide a pin, so PR 2 tests it with the real output recorded above |
 | GitHub is unavailable or limits requests | The action fails with a clear message; the active yt-dlp does not change |
