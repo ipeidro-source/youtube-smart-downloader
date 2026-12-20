@@ -43,8 +43,9 @@ All copies in PATH are listed, and entries that resolve to the same file count o
 `winget pin list` is the only source of truth. The application does not keep its own list and does not distinguish who created a pin.
 
 - Pins are read when the notice is prepared and again just before "Update now" runs, so a pin added in between is respected. They are not taken from the six-hour cache.
-- Only exact package rows are read, as in the current `winget list` parser, because the remaining text is localized.
-- Exit code 0 without a row for the package means "not pinned". If the command fails, the pins are unknown and nothing is updated: updating could override a decision of the user.
+- Detection is conservative and does not depend on columns, headers or language. If the output contains the exact package id as a whole word, the package counts as pinned. A whole word is delimited by spaces or line ends and compared without regard to case, so a longer id that contains it does not count.
+- When in doubt the package is excluded: an id that appears for any other reason also counts as pinned, and the cost is only a postponed update.
+- Exit code 0 without the id means "not pinned". If the command fails, the pins are unknown and nothing is updated: updating could override a decision of the user.
 - This Change never creates, changes or removes pins.
 
 ### Version comparison
@@ -67,6 +68,8 @@ On the same date the nightly counts as newer because it has one more component. 
 - If that update is needed but the package is pinned, or the pins cannot be read, the return is not offered. An installed winget copy that is already recent enough can be activated even if pinned.
 - The managed copy stays active until the winget copy has been checked and is not older. It is then kept as the previous source.
 - "Return to winget" is separate from "Update now", which never changes the chosen source.
+- "Use the winget copy", in the advanced section, follows the same rules while the active managed copy is usable. If the winget copy is older, it is updated first. If it cannot reach the managed version, because the catalog is behind, a pin prevents it, the update fails or the versions are not comparable, nothing changes and the reason is shown. Unlike the notice, the action is always visible, so it has to explain why it cannot proceed.
+- Two cases can activate an older winget copy, because the user sees the version or already had it: the damaged copy dialog, and "Go back" when winget was the previous source.
 
 Proposed text, to be refined in the implementation:
 
@@ -146,7 +149,7 @@ One Change and five Pull Requests: four for implementation and one to close. Eac
 | 2 | Update notice, pins and last update error | PR 1 |
 | 3 | Managed channel, check in every `probe()`, damaged copy dialog, rollback, age warning, hint wording, and privacy, third-party and uninstall documents | PR 1 |
 | 4 | Return to winget: version comparison, notice and activation | PR 2 and PR 3 |
-| 5 | Consolidate the deltas and archive the Change | PR 1–4 accepted |
+| 5 | Consolidate the deltas, archive the Change and close #14 | PR 1–4 accepted |
 
 If a fix for a broken player is urgent, PR 3 can go before PR 2. Do not release with PR 3 but without PR 4: users of the managed copy would not be told when winget catches up.
 
@@ -154,13 +157,13 @@ Until PR 5, the consolidated Specifications do not include behavior that is alre
 
 ## Follow-up Change: winget version selection
 
-The version selector, holds and rollback through winget leave this Change and will be proposed in a new one. Before that, a real rollback must be tested on DEV-02 or Windows Sandbox:
+The version selector, holds and rollback through winget leave this Change and continue in [#17](https://github.com/ipeidro-source/youtube-smart-downloader/issues/17), which will have its own Change. Its first step is to test a real rollback of the portable package on DEV-02 or Windows Sandbox:
 
 - The exact downgrade arguments. According to its help, `winget install` tries to upgrade when the package is already installed, and `--force` performs a direct install.
 - The state after a failed or cancelled version change.
 - Whether `winget list` still reports the available version of a pinned package.
 
-That Change must keep `winget pin list` as the source of truth. #14 stays open until both Changes are finished.
+That Change must keep `winget pin list` as the source of truth. PR 5 of this Change closes #14; the selector continues only in #17.
 
 ## Relation to other work
 
@@ -179,5 +182,5 @@ That Change must keep `winget pin list` as the source of truth. #14 stays open u
 |---|---|
 | A nightly contains a regression | Never preselected; the previous source is kept for rollback |
 | Antivirus removes or blocks the executable | Handled as a damaged copy |
-| winget output format changes | Unrecognized versions stay unknown. A format change in the pin table could hide a pin, so the parser needs tests with real sanitized output |
+| winget output format changes | Unrecognized versions stay unknown. Pin detection only needs the exact id. A shortened id in the output could still hide a pin, so it needs a test with real sanitized output |
 | GitHub is unavailable or limits requests | The action fails with a clear message; the active yt-dlp does not change |

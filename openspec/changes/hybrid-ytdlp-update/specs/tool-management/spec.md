@@ -49,6 +49,14 @@ The system SHALL use the pins reported by winget as the only source of truth and
 - **WHEN** a listed package is pinned after the notice is shown and before the update runs
 - **THEN** that package is not updated and the user is informed.
 
+#### Scenario: Unexpected pin list format
+- **WHEN** the winget pin list contains the exact package id as a whole word, whatever its columns or language
+- **THEN** the package counts as pinned.
+
+#### Scenario: Similar package id
+- **WHEN** the pin list contains only a longer id that includes the package id
+- **THEN** the package does not count as pinned.
+
 #### Scenario: Pins unknown
 - **WHEN** the pins cannot be read from winget
 - **THEN** no package is updated, the reason is reported and working tools remain usable.
@@ -152,6 +160,14 @@ The system SHALL offer to return to the winget copy when an app-managed yt-dlp i
 #### Scenario: Required update pinned
 - **WHEN** the winget copy would need an update but is pinned or the pins are unknown
 - **THEN** the return is not offered.
+
+#### Scenario: Advanced action with an older winget copy
+- **WHEN** the user chooses "Use the winget copy" while the active managed copy is usable and the winget copy is older
+- **THEN** the winget copy is updated through winget after confirmation and becomes active only if it is then not older than the managed one.
+
+#### Scenario: Advanced action cannot proceed
+- **WHEN** the user chooses "Use the winget copy" while the active managed copy is usable and the winget copy cannot reach its version, because of the catalog, a pin, a failed update or versions that are not comparable
+- **THEN** the managed copy remains active and the reason is shown.
 
 ### Requirement: Managed yt-dlp age warning
 The system SHALL warn when the version date of the active app-managed yt-dlp is more than 90 days old, calculated locally and without network queries.

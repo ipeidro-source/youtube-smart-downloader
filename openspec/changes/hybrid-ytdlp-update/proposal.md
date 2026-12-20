@@ -41,7 +41,7 @@ The technical decisions and the proposed split into Pull Requests are in [design
 
 ## Out of Scope
 
-- **winget version selector, creating or releasing holds, and rollback through winget.** They move to a separate future Change, which is pending a real rollback test on DEV-02 or Windows Sandbox. This Change only reads existing pins.
+- **winget version selector, creating or releasing holds, and rollback through winget.** They continue in [#17](https://github.com/ipeidro-source/youtube-smart-downloader/issues/17) with their own Change, pending a real rollback test on DEV-02 or Windows Sandbox. This Change only reads existing pins.
 - Channels other than winget for FFmpeg/ffprobe and Deno.
 - Automatic or background installation of any tool, and GitHub queries at startup.
 - Choosing an arbitrary GitHub release: the managed channel offers only the latest stable or nightly.
@@ -65,7 +65,7 @@ The technical decisions and the proposed split into Pull Requests are in [design
 - "Update now" never touches a package that winget reports as pinned, or any package if the pins cannot be read.
 - The latest stable or nightly can be installed only after confirmation, and only if its SHA-256 matches. A mismatch, network failure or cancellation leaves the active yt-dlp unchanged.
 - One action restores the source that was active before, without a network connection if its executable is still present.
-- The return to winget is offered only when it does not lower the version, and it activates the winget copy even if another copy comes first in PATH.
+- The return to winget is offered only when it does not lower the version, and it activates the winget copy even if another copy comes first in PATH. "Use the winget copy" in the advanced section follows the same rules.
 - Every tool check verifies the SHA-256 of the active managed copy. If it was altered, including by a manual `yt-dlp -U`, downloads are blocked and the usable winget copy can be activated with one click.
 - The path reported as active is the one used for readiness, impersonation discovery, metadata and downloads.
 - Without opening the advanced section, the tool view shows only the notices and the "Try latest" and "Go back" actions.
@@ -73,7 +73,7 @@ The technical decisions and the proposed split into Pull Requests are in [design
 
 ## Tests
 
-- Unit tests with synthetic PATH folders, fake winget output and a fake process runner: resolution, origin, shadowing, pins (present, absent, unreadable) and return to winget.
+- Unit tests with synthetic PATH folders, fake winget output and a fake process runner: resolution, origin, shadowing, pins (present, absent, unreadable, unexpected columns and longer ids) and return to winget.
 - Version comparison table: stable against stable, and nightly against stable on the same and on different dates, plus unrecognized values. Age tests use a fixed clock.
 - Managed channel tests against a local HTTP server: valid download, checksum mismatch, missing checksum entry, truncation, oversize, cancellation, unusable binary and interrupted activation. Also a file altered after activation. No test contacts GitHub or runs a real winget operation.
 - GUI tests for the notice, the damaged copy dialog and the tool view, following the existing pattern.
@@ -82,4 +82,4 @@ The technical decisions and the proposed split into Pull Requests are in [design
 
 ## Definition of Done
 
-Every Pull Request in the design is reviewed and merged by a human with a green `CI result`. The manual Windows acceptance is recorded in sanitized form, and the distributed documents describe the new connections and storage. Consolidating the deltas and archiving the Change happen in a final Pull Request, after acceptance. Validating this Change does not approve its implementation.
+Every Pull Request in the design is reviewed and merged by a human with a green `CI result`. The manual Windows acceptance is recorded in sanitized form, and the distributed documents describe the new connections and storage. Consolidating the deltas and archiving the Change happen in a final Pull Request, after acceptance, which also closes #14. Validating this Change does not approve its implementation.
