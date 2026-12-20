@@ -1,7 +1,7 @@
 # Project status
 
 ## Current baseline
-Application version 0.2.0; audited main commit `e032e9d45027668d0bc4711d06dbd769768ff739`. Release v0.2.0 was published on 2026-11-13. The [CI run for the audited commit](https://github.com/ipeidro-source/youtube-smart-downloader/actions/runs/43503315863) completed successfully. This is historical evidence, not a new test execution.
+Application version 0.3.0. Published builds and their notes are in [GitHub Releases](https://github.com/ipeidro-source/youtube-smart-downloader/releases).
 
 ## Current product
 Windows portable downloader for individual YouTube videos, playlists and reviewed TXT queues. Supports multiple audio and subtitle languages, preferred playback audio, MKV/MP4, video quality selection, optional fragments for individual/TXT requests, conditional resumption, local archives/reports, persistent preferences and confirmed external tool maintenance. Consolidated Specifications define the behavioral baseline.
