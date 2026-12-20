@@ -111,6 +111,10 @@ The system SHALL compare the SHA-256 of the active app-managed yt-dlp with the o
 - **WHEN** the managed executable is missing or cannot run
 - **THEN** downloads are blocked and the available alternatives are offered without switching silently.
 
+#### Scenario: Unreadable source record
+- **WHEN** the record of the chosen yt-dlp source exists but cannot be read
+- **THEN** it is handled as a damaged managed copy instead of falling back to PATH silently.
+
 ### Requirement: Managed yt-dlp rollback
 The system SHALL keep the source that was active before a managed installation or source change and restore it with a single user action.
 

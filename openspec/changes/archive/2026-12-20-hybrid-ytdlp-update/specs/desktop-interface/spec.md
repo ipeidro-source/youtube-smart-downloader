@@ -17,7 +17,7 @@ The system SHALL show a modal notice when update discovery finds tool updates th
 
 #### Scenario: Previous update error
 - **WHEN** the notice is shown and the last update of a tool failed
-- **THEN** it includes that error, until an update of that tool succeeds.
+- **THEN** it includes that error, until that tool is updated or a later check finds it up to date.
 
 #### Scenario: Download in progress
 - **WHEN** discovery finishes while a download is running

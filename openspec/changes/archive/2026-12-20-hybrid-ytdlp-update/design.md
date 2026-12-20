@@ -210,3 +210,16 @@ Until the closing Pull Request, the consolidated Specifications do not include b
 | Antivirus removes or blocks the executable | Handled as a damaged copy |
 | winget output format changes | Unrecognized versions stay unknown. Pin detection only needs the exact id. A shortened id in the output could still hide a pin, so PR 2 tests it with the real output recorded above |
 | GitHub is unavailable or limits requests | The action fails with a clear message; the active yt-dlp does not change |
+
+## Acceptance
+
+Recorded on 2026-12-20. Pull Requests #18, #19 and #22 were reviewed and merged by the maintainer with a green `CI result`, and the Change was released in v0.3.0.
+
+| Check | Evidence |
+|---|---|
+| Latest version already active, real nightly and stable installation, going back and undoing it | Manual test by the maintainer on DEV-01, with the packaged executable |
+| Copy altered with yt-dlp's own updater, and missing copy | Same manual test. `--update-to nightly` was used, because `-U` does not change a copy that is already the latest |
+| Update notice and pinned packages | Packaged executable with a simulated winget. A real `winget pin list` was read on DEV-01, with and without a pin |
+| Download failures, checksum mismatch, cancellation, retention and corrupt state | Automated tests against a local HTTP server |
+
+Not tested: a real winget update started from the notice, with or without a pinned package, and networks with a proxy.
