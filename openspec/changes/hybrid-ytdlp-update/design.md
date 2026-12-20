@@ -146,13 +146,18 @@ The tool view warns when the date in the managed version is more than 90 days ol
 - **Activation.** An atomic replacement of the state file, which records the chosen source, the previous source and the SHA-256 of each managed file.
 - **Retention.** The active and the previous managed versions are kept. Older ones are deleted only after a successful activation.
 - **Rollback.** "Go back" returns to the previous source after checking it. The replaced source becomes the previous one, so the action can be undone.
+- **Damaged sources are not kept.** A damaged managed copy never becomes the previous source, because going back to it would only fail. The previous source recorded before it stays.
+- **Unreadable state file.** It counts as a damaged managed copy. Falling back to PATH would change the yt-dlp in use without telling the user.
+- **Stored versions.** If the confirmed version is still stored and intact, it is activated without downloading it again.
 - **HTTP client.** Python standard library, so no new dependency.
 
 ### Damaged managed copy
 
-Downloads are blocked and a dialog explains the problem. "Use the winget copy (version X)" is preselected, so one click or Enter solves it. X is the version of the installed copy, which can be older than the damaged one. The dialog also offers to reinstall the managed copy and, if there is a usable one, the previous source.
+Downloads are blocked and a dialog explains the problem. "Use the winget copy (version X)" is preselected, so one click or Enter solves it. X is the version of the installed copy, which can be older than the damaged one. The dialog also offers to reinstall the managed copy and, if there is a usable one, the previous source. Reinstalling downloads the same version, which the button names. If the state file is unreadable the version is unknown, so the dialog offers the latest stable one through "Try latest" and its confirmation.
 
 If there is no usable winget copy, that option does not appear and nothing is preselected. The application never switches by itself, because that would hide a version change.
+
+**Limit between PR 3 and PR 4.** PR 3 includes only the activation of the installed winget copy from this dialog, whatever its version, without updating or installing anything through winget. The "Use the winget copy" action of the advanced section, the version comparison, the update through winget before returning and the return offered in the notice belong to PR 4.
 
 ### Update notice
 
@@ -180,6 +185,7 @@ Default notices use plain language and do not include paths. The version selecto
 - **No OpenPGP verification.** SHA-256 is the only check. The checksum file comes from the same release as the executable, so it detects corruption and partial tampering, but not a compromised upstream account. Upstream publishes a signature of the checksum file; checking it would need a new dependency or tool.
 - **The recorded SHA-256 is not a defense against local malware.** The state file is writable by the same user. It detects damage and manual changes.
 - **Managed copies get no new version notices**, because GitHub is not queried at startup. The age warning and the return to winget reduce the effect.
+- **A chosen winget copy that disappears can only be restored through winget.** It is handled as a missing tool, so the application offers to install it or exit. If winget cannot install it, the way out is to delete `%LOCALAPPDATA%\YouTubeSmartDownloader`, which returns to the first copy in PATH.
 - **Repairing a pinned tool ignores the pin.** If a required tool does not work and the user accepts the repair, it is reinstalled with `--force` even when its package is pinned, and the version can change. Being broken and pinned at the same time is rare, so this stays as it is.
 
 ## Discarded alternative: `yt-dlp --update-to`

@@ -52,7 +52,8 @@ def test_probe_checks_version_commands_not_only_path(manager, monkeypatch):
         "-version",
         "--version",
     ]
-    assert all(call.kwargs["timeout"] == 5 for call in run.call_args_list)
+    # The official yt-dlp executable takes seconds to start.
+    assert [call.kwargs["timeout"] for call in run.call_args_list] == [30, 5, 5, 5]
 
 
 def test_probe_distinguishes_missing_broken_and_unrecognized_tools(manager, monkeypatch):

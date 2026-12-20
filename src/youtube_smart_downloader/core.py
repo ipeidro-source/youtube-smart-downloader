@@ -405,7 +405,7 @@ PLAYER_CHALLENGE_HINT = (
     "yt-dlp could not solve YouTube's player challenge, so no downloadable formats were "
     "found. This usually means the installed yt-dlp is older than YouTube's current player, "
     "not that the video is unavailable. Use 'Update tools' and retry; if no update is "
-    "offered, a newer yt-dlp may not be published through winget yet."
+    "offered, winget may not have a newer yt-dlp yet: open Tools and use 'Try latest'."
 )
 
 

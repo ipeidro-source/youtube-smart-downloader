@@ -19,9 +19,12 @@ Local Windows desktop acquisition application, with no backend, accounts, applic
 | processes.py | External process execution and cancellation |
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
+| yt_dlp_source.py | Chosen yt-dlp source, state file, integrity and retention of managed copies |
+| managed_yt_dlp.py | Official yt-dlp releases from GitHub, verification, activation and rollback |
+| dialogs.py | Native dialogs that report whether one is open |
 | tools.py | Active yt-dlp resolution, tool probing, impersonation and maintenance |
 | tool_updates.py | winget pins, pending and confirmed updates, last update error |
-| tools_view.py | Update notice, tool notices and advanced details window |
+| tools_view.py | Update notice, tool window and damaged copy dialog |
 | about.py / release_metadata.py | Identity, notices and build metadata |
 
 All modules reside under `src/youtube_smart_downloader/`. Pure planning is independent of GUI/network operations.
@@ -36,11 +39,11 @@ Current output requires independent video and audio streams, assembled into MKV 
 
 ## Persistence
 
-`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-updates.json` stores update discovery cache (six hours) and `tool-update-errors.json` the last failed update of each package. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
+`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-updates.json` stores update discovery cache (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/yt-dlp/` contains `state.json` (chosen and previous yt-dlp source, SHA-256 of each managed copy) and one folder per channel and version. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
 
 ## Tools and distribution
 
-External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Each tool check resolves yt-dlp to one absolute path, which readiness, impersonation, metadata and downloads share and which stays fixed during a job. Other yt-dlp copies in PATH are listed with their origin, and the interface warns when the active one hides the winget copy. `winget pin list` is read after each discovery and again before updating, never from the cache; pinned packages are excluded and nothing is updated if the pins are unknown. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
+External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Each tool check resolves yt-dlp to one absolute path, which readiness, impersonation, metadata and downloads share and which stays fixed during a job. The source chosen by the user (none, winget or app-managed) takes precedence over PATH, which is never modified. "Try latest" resolves the tag from the redirect of the latest release page, downloads the executable and its checksums from that tag, only over HTTPS and allowed hosts, and activates it by replacing the state file after the SHA-256 and the reported version match. Every tool check verifies the SHA-256 of the active managed copy before running it; a damaged copy blocks downloads and the user chooses the replacement. The active and previous copies are kept. Other yt-dlp copies in PATH are listed with their origin, and the interface warns when the active one hides the winget copy. `winget pin list` is read after each discovery and again before updating, never from the cache; pinned packages are excluded and nothing is updated if the pins are unknown. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
 
 ## SDD boundary
 

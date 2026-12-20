@@ -335,7 +335,7 @@ def app(monkeypatch):
         tool_statuses=[],
         update_state=UpdateState(),
         _update_notice=None,
-        _tools_window=None,
+        _refresh_tools_window=Mock(),
         _notice_pending=False,
         _notice_shown=False,
         grab_current=lambda: None,

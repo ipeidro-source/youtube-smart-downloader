@@ -24,7 +24,7 @@ This list is intentionally conservative: some listed modules may not be collecte
 
 ## Tools installed separately
 
-The application does not bundle or re-sign [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg/ffprobe](https://ffmpeg.org/legal.html) or [Deno](https://github.com/denoland/deno). Their actual releases and optional dependencies have their own notices and licenses. Installation and updates are explicitly confirmed. Automatic update discovery can contact winget at startup; see [Privacy](PRIVACY.md).
+The application does not bundle or re-sign [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg/ffprobe](https://ffmpeg.org/legal.html) or [Deno](https://github.com/denoland/deno). Their actual releases and optional dependencies have their own notices and licenses. Installation and updates are explicitly confirmed. On request, the application can download the official yt-dlp executable from the [stable](https://github.com/yt-dlp/yt-dlp/releases) or [nightly](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases) releases to the user's computer. It is unmodified, is not part of this distribution and keeps its own terms: yt-dlp is released under the Unlicense, and its official executables include GPLv3+ components. Its SHA-256 is compared with the checksum published in the same release, which proves integrity but not authorship. Automatic update discovery can contact winget at startup; see [Privacy](PRIVACY.md).
 
 ## Sources of supplementary texts
 

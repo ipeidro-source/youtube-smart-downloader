@@ -14,7 +14,8 @@ from typing import Callable
 from .processes import Cancelled
 from .settings import config_file
 from .storage import atomic_text
-from .tools import SPECS, ToolManager, ToolStatus, windows_supported
+from .tools import SPECS, Recovery, ToolManager, ToolStatus, windows_supported
+from .yt_dlp_source import Source
 
 PACKAGES = tuple(dict.fromkeys(spec.package for spec in SPECS))
 PIN_TIMEOUT_SECONDS = 12
@@ -57,6 +58,10 @@ class UpdateState:
     # None until winget has been asked.
     pins: PinState | None = None
     errors: tuple[UpdateError, ...] = ()
+    # The yt-dlp that "Go back" would restore.
+    previous: Source | None = None
+    # Only when the managed yt-dlp is damaged.
+    recovery: Recovery = Recovery()
 
 
 def tool_label(package: str) -> str:

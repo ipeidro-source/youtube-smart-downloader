@@ -25,7 +25,8 @@ from .inputs import classify_url, parse_text_links
 from .requests import DownloadRequest, parse_time_range
 from .engine import Cancelled, DownloadEngine
 from .settings import load, save
-from .tools import SPECS, ToolManager, ToolStatus, active_yt_dlp
+from .managed_yt_dlp import ManagedYtDlp, Release, recovery_options
+from .tools import SPECS, YT_DLP, Recovery, ToolCopy, ToolManager, ToolStatus, active_yt_dlp
 from .tool_updates import (
     PinState,
     ToolUpdate,
@@ -34,7 +35,20 @@ from .tool_updates import (
     available_updates,
     pending_updates,
 )
-from .tools_view import SHADOWED_NOTICE, ToolsWindow, UpdateNotice
+from .tools_view import (
+    CHANNEL_LABELS,
+    NIGHTLY_WARNING,
+    DamagedCopyDialog,
+    RepairActions,
+    ToolsActions,
+    ToolsContent,
+    ToolsWindow,
+    UpdateNotice,
+    in_use_text,
+    repair_options,
+    shadow_notice,
+)
+from .yt_dlp_source import Channel, Source
 
 
 def language_options(audio: bool) -> dict[str, str]:
@@ -56,6 +70,9 @@ class App(ctk.CTk):
         self.tool_statuses: list[ToolStatus] = []
         self.update_state = UpdateState()
         self._update_notice: UpdateNotice | None = None
+        self._damage_dialog: DamagedCopyDialog | None = None
+        self._busy = False
+        self._tool_result = ""
         self._notice_pending = False
         self._notice_shown = False
         self.check_event = threading.Event()
@@ -300,13 +317,23 @@ class App(ctk.CTk):
             self._tools_window.lift()
             self._tools_window.focus_set()
             return
-        self._tools_window = ToolsWindow(self, self.tool_statuses, self.update_state)
+        self._tools_window = ToolsWindow(
+            self,
+            self._tools_content(),
+            ToolsActions(self._try_latest, self._go_back, self._show_damage_dialog),
+        )
+
+    def _tools_content(self) -> ToolsContent:
+        return ToolsContent(self.tool_statuses, self.update_state, self._busy, self._tool_result)
+
+    def _refresh_tools_window(self) -> None:
+        if self._tools_window is not None and self._tools_window.winfo_exists():
+            self._tools_window.refresh(self._tools_content())
 
     def _set_tool_statuses(self, statuses: list[ToolStatus], state: UpdateState) -> None:
         self.tool_statuses = statuses
         self.update_state = state
-        if self._tools_window is not None and self._tools_window.winfo_exists():
-            self._tools_window.refresh(statuses, state)
+        self._refresh_tools_window()
 
     def _show_update_notice(self) -> None:
         """Offer the pending updates, at startup or from the "Update tools" button."""
@@ -351,7 +378,14 @@ class App(ctk.CTk):
         def check() -> None:
             try:
                 statuses = manager.probe()
-                state = UpdateState(errors=updater.last_errors())
+                state = UpdateState(
+                    errors=updater.last_errors(), previous=manager.store.load().previous
+                )
+                if any(status.damaged for status in statuses):
+                    # Downloads are blocked anyway, and the dialog needs real versions.
+                    statuses = manager.inspect_copies(statuses)
+                    damaged = next(status for status in statuses if status.damaged)
+                    state = replace(state, recovery=recovery_options(manager, damaged))
                 self.events.put(("tools_local", statuses, state))
                 if all(status.usable for status in statuses):
                     targets = manager.impersonation_targets(active_yt_dlp(statuses))
@@ -378,12 +412,16 @@ class App(ctk.CTk):
         for status in statuses:
             self._log(f"{status.spec.name}: {status.version or status.error}")
             if status.shadows_winget:
-                self._log(SHADOWED_NOTICE)
+                self._log(shadow_notice(status))
         if self.tools_ready:
             self.status_label.configure(text="Ready; checking for tool updates...")
             return
         self.install_button.pack_forget()
-        missing = [status for status in statuses if not status.usable]
+        missing = [status for status in statuses if not status.usable and not status.damaged]
+        if not missing:
+            self.status_label.configure(text="yt-dlp cannot be used; downloads are blocked")
+            self._show_damage_dialog()
+            return
         details = "\n".join(f"- {s.spec.name}: {s.spec.description}\n  {s.error}" for s in missing)
         self.status_label.configure(text="Required tools are missing or unusable")
         if messagebox.askyesno(
@@ -415,7 +453,9 @@ class App(ctk.CTk):
         self._set_busy(busy)
         if not busy:
             self.status_label.configure(
-                text="Ready; another copy of yt-dlp is in use (see Tools)"
+                text="Ready; using the yt-dlp downloaded by this app (see Tools)"
+                if any(s.origin == "managed" for s in statuses)
+                else "Ready; another copy of yt-dlp is in use (see Tools)"
                 if any(s.shadows_winget for s in statuses)
                 else "Ready; updates available"
                 if pending
@@ -591,8 +631,10 @@ class App(ctk.CTk):
             messagebox.showwarning("Preferences", f"Could not save preferences.\n{exc}")
 
     def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
         if self.closing:
             return
+        self._refresh_tools_window()
         self.start_button.configure(state="normal" if not busy and self.tools_ready else "disabled")
         self.cancel_button.configure(state="normal" if busy else "disabled")
         self.install_button.configure(state="disabled" if busy else "normal")
@@ -707,13 +749,107 @@ class App(ctk.CTk):
 
         self._run_maintenance(update)
 
-    def _run_maintenance(
-        self, operation: Callable[[ToolManager, Callable[[str], None]], str]
+    def _try_latest(self, channel: Channel) -> None:
+        """Ask GitHub for the latest release; the user confirms before it is downloaded."""
+
+        def query(manager: ToolManager, log: Callable[[str], None]) -> Release:
+            log(f"Looking for the latest yt-dlp ({CHANNEL_LABELS[channel]}) on GitHub...")
+            return ManagedYtDlp(manager).client.latest(channel)
+
+        self._run_tool_job(query, "release")
+
+    def _confirm_release(self, release: Release) -> None:
+        """Name channel, version and source before anything is downloaded."""
+        current = next((s for s in self.tool_statuses if s.spec is YT_DLP and s.usable), None)
+        if current is not None and current.version == release.version:
+            self._tool_result = f"You already have the latest version: {release.version}."
+            self.status_label.configure(text=self._tool_result)
+            self._refresh_tools_window()
+            messagebox.showinfo("Try latest", self._tool_result + "\nNothing was downloaded.")
+            return
+        warning = f"\n\n{NIGHTLY_WARNING}" if release.channel == "nightly" else ""
+        if messagebox.askyesno(
+            "Try latest",
+            f"Download yt-dlp and use it in this app?\n\n"
+            f"Version: {release.version}\n"
+            f"Channel: {CHANNEL_LABELS[release.channel]}\n"
+            f"Source: github.com/{release.repository}{warning}\n\n"
+            'The yt-dlp installed on this computer does not change. "Go back" in Tools returns '
+            "to the one you use now.",
+        ):
+            self._install_release(release)
+        else:
+            self.status_label.configure(text="Nothing was downloaded")
+            if not self.tools_ready:
+                self._begin_tool_check()
+
+    def _install_release(self, release: Release) -> None:
+        self._change_yt_dlp(lambda managed, log: managed.install(release, log))
+
+    def _go_back(self) -> None:
+        self._change_yt_dlp(lambda managed, _log: managed.go_back())
+
+    def _reinstall(self, source: Source) -> None:
+        """Replace a damaged copy with the same version, which the dialog has just named."""
+        if source.channel is None:
+            self._try_latest("stable")
+        else:
+            self._install_release(Release(source.channel, source.version))
+
+    def _change_yt_dlp(
+        self, operation: Callable[[ManagedYtDlp, Callable[[str], None]], ToolStatus]
     ) -> None:
+        self._run_maintenance(
+            lambda manager, log: operation(ManagedYtDlp(manager), log), "source_changed"
+        )
+
+    def _source_changed(self, status: ToolStatus) -> None:
+        """Report the yt-dlp now in use and check the tools again."""
+        text = f"Now using {in_use_text(status)}."
+        self._tool_result = "yt-dlp was changed."
+        self._log(text)
+        # The window must not name the replaced copy while the new check runs.
+        self.tool_statuses = [status if s.spec is YT_DLP else s for s in self.tool_statuses]
+        self._set_busy(False)
+        if not self.closing:
+            self._begin_tool_check()
+            messagebox.showinfo("yt-dlp", text)
+
+    def _show_damage_dialog(self) -> None:
+        """Offer the alternatives to a damaged copy, after a check or from Tools."""
+        damaged = next((s for s in self.tool_statuses if s.damaged), None)
+        if damaged is None or self.closing or self._busy:
+            return
+        if self._damage_dialog is not None and self._damage_dialog.winfo_exists():
+            return
+        actions = RepairActions(
+            lambda: self._change_yt_dlp(lambda managed, _log: managed.use_winget()),
+            self._reinstall,
+            self._go_back,
+        )
+        self._damage_dialog = DamagedCopyDialog(
+            self, damaged.error, repair_options(damaged, self.update_state, actions)
+        )
+
+    def _run_maintenance(
+        self,
+        operation: Callable[[ToolManager, Callable[[str], None]], object],
+        event: str = "installed",
+    ) -> None:
+        """Run an operation that changes tools; downloads wait for the check after it."""
         if self.worker and self.worker.is_alive():
             return
         self.check_event.set()
         self.tools_ready = False
+        self._run_tool_job(operation, event)
+
+    def _run_tool_job(
+        self, operation: Callable[[ToolManager, Callable[[str], None]], object], event: str
+    ) -> None:
+        """Run a cancellable operation and deliver its result as an event."""
+        if self.worker and self.worker.is_alive():
+            return
+        self._tool_result = ""
         self._set_busy(True)
         engine = DownloadEngine(lambda s: self.events.put(("status", s)), lambda *_: None)
         self.engine = engine
@@ -723,8 +859,8 @@ class App(ctk.CTk):
                 if self.check_worker:
                     self.check_worker.join()
                 manager = ToolManager(engine.cancel_event)
-                summary = operation(manager, lambda s: self.events.put(("status", s)))
-                self.events.put(("installed", summary))
+                result = operation(manager, lambda s: self.events.put(("status", s)))
+                self.events.put((event, result))
             except Cancelled:
                 self.events.put(("stopped", None))
             except Exception as exc:
@@ -781,15 +917,24 @@ class App(ctk.CTk):
                     if not self.closing:
                         messagebox.showinfo("Download report", summary)
                 elif kind == "stopped":
-                    self._set_busy(False)
                     report = event[1]
+                    if not report:
+                        self._tool_result = "The last operation was cancelled."
+                    self._set_busy(False)
                     self.status_label.configure(text="Operation cancelled")
                     self._log("Operation cancelled. Available partial files have been kept.")
                     if report:
                         self._log(f"Partial report: {report['report_path']}")
                     elif not self.closing:
                         self._begin_tool_check()
+                elif kind == "release":
+                    self._set_busy(False)
+                    if not self.closing:
+                        self._confirm_release(event[1])
+                elif kind == "source_changed":
+                    self._source_changed(event[1])
                 elif kind == "installed":
+                    self._tool_result = event[1]
                     self._set_busy(False)
                     if not self.closing:
                         messagebox.showinfo(
@@ -798,6 +943,8 @@ class App(ctk.CTk):
                         )
                         self._begin_tool_check()
                 elif kind == "error":
+                    if not (self.engine and self.engine.report):
+                        self._tool_result = f"The last operation failed: {event[1][:300]}"
                     self._set_busy(False)
                     self._log(event[1])
                     self.status_label.configure(text="Error")
@@ -879,9 +1026,10 @@ def main() -> None:
             tools = app._tools_window
             assert tools is not None and tools.winfo_exists()
             tools.withdraw()
-            assert not tools.details.winfo_manager()
+            assert not tools.advanced.winfo_manager()
             tools.toggle_advanced()
-            assert tools.details.winfo_manager()
+            assert tools.advanced.winfo_manager()
+            assert tools.channel == "stable" and tools.back_button.cget("state") == "disabled"
             assert "smoke-test" in tools.details.get("1.0", "end")
             tools.destroy()
             app.tool_statuses = [
@@ -894,6 +1042,16 @@ def main() -> None:
             assert "yt-dlp: test → next" in notice.details.get("1.0", "end")
             notice.later_button.invoke()
             assert not notice.winfo_exists() and app.worker is None
+            damaged = ToolStatus(YT_DLP, error="Synthetic damage", source=Source("managed"))
+            winget = ToolCopy("smoke-test", "winget", "test")
+            app._set_tool_statuses([damaged], UpdateState(recovery=Recovery(winget)))
+            app._show_damage_dialog()
+            dialog = app._damage_dialog
+            assert dialog is not None and dialog.winfo_exists()
+            dialog.withdraw()
+            assert dialog.buttons[0].cget("text") == "Use the winget copy (version test)"
+            dialog.destroy()
+            assert app.worker is None
             args.smoke_test.write_text(
                 json.dumps({"status": "ok", "title": app.title()}), encoding="utf-8"
             )
