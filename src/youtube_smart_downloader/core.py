@@ -392,3 +392,23 @@ def valid_impersonation(value: object) -> bool:
         and len(value) <= 80
         and (value == "auto" or re.fullmatch(r"[a-z][a-z0-9-]*(?::[a-z0-9-]+)?", value) is not None)
     )
+
+
+# yt-dlp reports these when its JavaScript challenge solver cannot handle the current
+# YouTube player. The final error is then a generic "not available"/"no formats" message.
+_PLAYER_CHALLENGE_FAILURE = re.compile(
+    r"challenge solving failed|\[jsc\][^\n]*\berror\b|(?:nsig|signature) extraction failed",
+    re.IGNORECASE,
+)
+
+PLAYER_CHALLENGE_HINT = (
+    "yt-dlp could not solve YouTube's player challenge, so no downloadable formats were "
+    "found. This usually means the installed yt-dlp is older than YouTube's current player, "
+    "not that the video is unavailable. Use 'Update tools' and retry; if no update is "
+    "offered, a newer yt-dlp may not be published through winget yet."
+)
+
+
+def player_challenge_failed(line: str) -> bool:
+    """True when a yt-dlp output line reports a failed YouTube player challenge."""
+    return line.startswith("WARNING:") and _PLAYER_CHALLENGE_FAILURE.search(line) is not None

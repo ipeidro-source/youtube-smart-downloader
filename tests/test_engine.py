@@ -436,3 +436,56 @@ def test_skipped_video_still_creates_its_named_folder(engine, tmp_path):
     assert (tmp_path / "Sample").is_dir()
     assert report["omitted"]
     assert Path(report["directory"]) == tmp_path / "Sample"
+
+
+CHALLENGE_WARNINGS = [
+    'WARNING: [youtube] [jsc] Error solving n challenge request using "deno" provider',
+    "WARNING: [youtube] abcdefghijk: n challenge solving failed: Some formats may be missing.",
+]
+
+
+class _FakeRunner:
+    def __init__(self, lines, error):
+        self.lines = lines
+        self.error = error
+        self.calls = []
+
+    def run(self, command, *, capture_all=False, on_line=None, timeout=None):
+        self.calls.append((command, capture_all))
+        for line in self.lines:
+            if on_line:
+                on_line(line)
+        if self.error:
+            raise RuntimeError(self.error)
+        return "\n".join(self.lines)
+
+
+@pytest.mark.parametrize("json_output", [True, False])
+def test_player_challenge_failure_explains_outdated_yt_dlp(json_output):
+    engine = DownloadEngine(Mock(), Mock())
+    error = "yt-dlp failed: ERROR: [youtube] abcdefghijk: This video is not available"
+    engine.runner = _FakeRunner(CHALLENGE_WARNINGS + ["ERROR: ..."], error)
+    with pytest.raises(RuntimeError) as caught:
+        engine._run(["--skip-download", URL], json_output=json_output)
+    message = str(caught.value)
+    assert message.startswith("yt-dlp could not solve YouTube's player challenge")
+    assert "Update tools" in message
+    # The original yt-dlp error is kept for diagnosis.
+    assert message.endswith(error)
+
+
+def test_unrelated_failures_keep_original_error():
+    engine = DownloadEngine(Mock(), Mock())
+    error = "yt-dlp failed: ERROR: [youtube] abcdefghijk: Private video"
+    engine.runner = _FakeRunner(["WARNING: unrelated"], error)
+    with pytest.raises(RuntimeError, match="^yt-dlp failed: ERROR: .*Private video$"):
+        engine._run(["--skip-download", URL], json_output=True)
+
+
+def test_recovered_challenge_warning_does_not_fail_successful_run():
+    status = Mock()
+    engine = DownloadEngine(status, Mock())
+    engine.runner = _FakeRunner(CHALLENGE_WARNINGS + ["{}"], None)
+    assert engine._run(["--skip-download", URL], json_output=True).endswith("{}")
+    # Metadata runs stay silent in the status line, as before.
+    status.assert_not_called()
