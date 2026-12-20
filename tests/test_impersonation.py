@@ -20,7 +20,7 @@ Safari-27 Macos-27 curl_cffi (not available)
     assert parse_impersonation_targets(output) == ["chrome", "firefox"]
     manager = ToolManager(threading.Event())
     manager.runner.run = Mock(side_effect=RuntimeError("not supported"))
-    assert manager.impersonation_targets() == []
+    assert manager.impersonation_targets("yt-dlp") == []
 
 
 @pytest.mark.parametrize("profile", ["auto", "chrome", "firefox"])
@@ -39,7 +39,7 @@ def test_profile_applies_to_metadata_media_and_subtitles(profile):
 
 
 def test_unavailable_forced_profile_fails_before_metadata(monkeypatch, tmp_path):
-    monkeypatch.setattr(ToolManager, "impersonation_targets", lambda self: [])
+    monkeypatch.setattr(ToolManager, "impersonation_targets", lambda self, yt_dlp: [])
     engine = DownloadEngine(Mock(), Mock())
     engine.missing_tools = Mock(return_value=[])
     engine._metadata = Mock()

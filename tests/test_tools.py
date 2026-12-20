@@ -1,5 +1,6 @@
 import json
 import threading
+from pathlib import Path
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -13,6 +14,7 @@ from youtube_smart_downloader.tools import SPECS, ToolManager, ToolStatus, parse
 def manager(monkeypatch, tmp_path):
     monkeypatch.setattr("youtube_smart_downloader.tools.windows_supported", lambda: True)
     monkeypatch.setattr("youtube_smart_downloader.tools.shutil.which", lambda name: name + ".exe")
+    monkeypatch.setenv("PATH", "")
     return ToolManager(threading.Event(), tmp_path / "updates.json")
 
 
@@ -39,7 +41,7 @@ def test_probe_checks_version_commands_not_only_path(manager, monkeypatch):
         "ffprobe.exe": "ffprobe version N-1234-test Copyright\n",
         "deno.exe": "deno 2.5.0 (stable)\nv8 1.0",
     }
-    run = Mock(side_effect=lambda command, **kwargs: outputs[command[0]])
+    run = Mock(side_effect=lambda command, **kwargs: outputs[Path(command[0]).name])
     monkeypatch.setattr(manager.runner, "run", run)
     statuses = manager.probe()
     assert all(s.usable for s in statuses)

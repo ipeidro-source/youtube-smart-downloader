@@ -19,7 +19,8 @@ Local Windows desktop acquisition application, with no backend, accounts, applic
 | processes.py | External process execution and cancellation |
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
-| tools.py | Tool probing, impersonation and maintenance |
+| tools.py | Active yt-dlp resolution, tool probing, impersonation and maintenance |
+| tools_view.py | Tool notices and advanced details window |
 | about.py / release_metadata.py | Identity, notices and build metadata |
 
 All modules reside under `src/youtube_smart_downloader/`. Pure planning is independent of GUI/network operations.
@@ -38,7 +39,7 @@ Current output requires independent video and audio streams, assembled into MKV 
 
 ## Tools and distribution
 
-External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
+External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Each tool check resolves yt-dlp to one absolute path, which readiness, impersonation, metadata and downloads share and which stays fixed during a job. Other yt-dlp copies in PATH are listed with their origin, and the interface warns when the active one hides the winget copy. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
 
 ## SDD boundary
 

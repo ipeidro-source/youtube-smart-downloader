@@ -24,7 +24,8 @@ from .inputs import classify_url, parse_text_links
 from .requests import DownloadRequest, parse_time_range
 from .engine import Cancelled, DownloadEngine
 from .settings import load, save
-from .tools import SPECS, ToolManager, ToolStatus
+from .tools import SPECS, ToolManager, ToolStatus, active_yt_dlp
+from .tools_view import SHADOWED_NOTICE, ToolsWindow
 
 
 def language_options(audio: bool) -> dict[str, str]:
@@ -47,6 +48,7 @@ class App(ctk.CTk):
         self.check_event = threading.Event()
         self.check_worker: threading.Thread | None = None
         self._about_window: AboutWindow | None = None
+        self._tools_window: ToolsWindow | None = None
         self.title(APP_NAME)
         icon_directory = Path(__file__).with_name("assets")
         self._app_icon = tk.PhotoImage(file=str(icon_directory / "app-icon.png"))
@@ -94,6 +96,9 @@ class App(ctk.CTk):
             side="left"
         )
         ctk.CTkButton(header, text="About", width=70, command=self._show_about).pack(side="right")
+        ctk.CTkButton(header, text="Tools", width=70, command=self._show_tools).pack(
+            side="right", padx=(0, 8)
+        )
         source_row = ctk.CTkFrame(main, fg_color="transparent")
         source_row.pack(fill="x")
         ctk.CTkEntry(
@@ -275,6 +280,20 @@ class App(ctk.CTk):
             return
         self._about_window = AboutWindow(self)
 
+    def _show_tools(self) -> None:
+        if self.closing:
+            return
+        if self._tools_window is not None and self._tools_window.winfo_exists():
+            self._tools_window.lift()
+            self._tools_window.focus_set()
+            return
+        self._tools_window = ToolsWindow(self, self.tool_statuses)
+
+    def _set_tool_statuses(self, statuses: list[ToolStatus]) -> None:
+        self.tool_statuses = statuses
+        if self._tools_window is not None and self._tools_window.winfo_exists():
+            self._tools_window.refresh(statuses)
+
     def _begin_tool_check(self) -> None:
         if self.closing:
             return
@@ -290,7 +309,9 @@ class App(ctk.CTk):
                 statuses = manager.probe()
                 self.events.put(("tools_local", statuses))
                 if all(status.usable for status in statuses):
-                    self.events.put(("impersonation_targets", manager.impersonation_targets()))
+                    targets = manager.impersonation_targets(active_yt_dlp(statuses))
+                    self.events.put(("impersonation_targets", targets))
+                    statuses = manager.inspect_copies(statuses)
                     self.events.put(("tools_updates", manager.check_updates(statuses)))
             except Cancelled:
                 pass
@@ -301,13 +322,15 @@ class App(ctk.CTk):
         self.check_worker.start()
 
     def _tools_local(self, statuses: list[ToolStatus]) -> None:
-        self.tool_statuses = statuses
+        self._set_tool_statuses(statuses)
         self.tools_ready = all(status.usable for status in statuses)
         self._set_busy(bool(self.worker and self.worker.is_alive()))
         if self.closing:
             return
         for status in statuses:
             self._log(f"{status.spec.name}: {status.version or status.error}")
+            if status.shadows_winget:
+                self._log(SHADOWED_NOTICE)
         if self.tools_ready:
             self.status_label.configure(text="Ready; checking for tool updates...")
             return
@@ -326,7 +349,7 @@ class App(ctk.CTk):
             self._close()
 
     def _tools_updates(self, statuses: list[ToolStatus]) -> None:
-        self.tool_statuses = statuses
+        self._set_tool_statuses(statuses)
         available = [s for s in statuses if s.update == "available"]
         if available:
             self.install_button.pack(side="left")
@@ -338,7 +361,9 @@ class App(ctk.CTk):
         self._set_busy(busy)
         if not busy:
             self.status_label.configure(
-                text="Ready"
+                text="Ready; another copy of yt-dlp is in use (see Tools)"
+                if any(s.shadows_winget for s in statuses)
+                else "Ready"
                 if all(s.update == "current" for s in statuses)
                 else "Ready; updates available"
                 if available
@@ -580,6 +605,7 @@ class App(ctk.CTk):
         engine = DownloadEngine(
             lambda s: self.events.put(("status", s)),
             lambda n, t, p: self.events.put(("progress", n, t, p)),
+            yt_dlp=active_yt_dlp(self.tool_statuses),
         )
         self.engine = engine
 
@@ -782,6 +808,15 @@ def main() -> None:
             assert about.version_label.cget("text") == f"Version {__version__}"
             assert "Copyright (c) 2026 ipeidro" in about.notices.get("1.0", "end")
             about.destroy()
+            app._show_tools()
+            tools = app._tools_window
+            assert tools is not None and tools.winfo_exists()
+            tools.withdraw()
+            assert not tools.details.winfo_manager()
+            tools.toggle_advanced()
+            assert tools.details.winfo_manager()
+            assert "smoke-test" in tools.details.get("1.0", "end")
+            tools.destroy()
             args.smoke_test.write_text(
                 json.dumps({"status": "ok", "title": app.title()}), encoding="utf-8"
             )

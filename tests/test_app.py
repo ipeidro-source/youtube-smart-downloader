@@ -80,8 +80,10 @@ def tools_ui():
         _log=Mock(),
         _close=Mock(),
         _install=Mock(),
+        _tools_window=None,
     )
     app._set_busy = lambda busy: App._set_busy(app, busy)
+    app._set_tool_statuses = lambda statuses: App._set_tool_statuses(app, statuses)
     return app
 
 
@@ -135,7 +137,9 @@ def test_ambiguous_link_requires_scope_choice(monkeypatch, tmp_path, choice, pla
     engine = Mock()
     error = Mock()
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.showerror", error)
-    monkeypatch.setattr("youtube_smart_downloader.app.DownloadEngine", lambda *args: engine)
+    monkeypatch.setattr(
+        "youtube_smart_downloader.app.DownloadEngine", lambda *args, **kwargs: engine
+    )
     monkeypatch.setattr(
         "youtube_smart_downloader.app.threading.Thread",
         lambda target: SimpleNamespace(start=target),
@@ -146,6 +150,7 @@ def test_ambiguous_link_requires_scope_choice(monkeypatch, tmp_path, choice, pla
 
     app = SimpleNamespace(
         tools_ready=True,
+        tool_statuses=[ToolStatus(SPECS[0], path="/checked/yt-dlp", version="1.0")],
         worker=None,
         imported_links=[],
         range_start=value(start),
@@ -205,7 +210,8 @@ def test_txt_import_requires_review_before_discarding_invalid_lines(monkeypatch,
 
 def test_txt_name_is_forwarded_to_the_download_job(monkeypatch, tmp_path):
     engine = Mock()
-    monkeypatch.setattr("youtube_smart_downloader.app.DownloadEngine", lambda *args: engine)
+    create = Mock(return_value=engine)
+    monkeypatch.setattr("youtube_smart_downloader.app.DownloadEngine", create)
     monkeypatch.setattr(
         "youtube_smart_downloader.app.threading.Thread",
         lambda target: SimpleNamespace(start=target),
@@ -216,6 +222,7 @@ def test_txt_name_is_forwarded_to_the_download_job(monkeypatch, tmp_path):
 
     app = SimpleNamespace(
         tools_ready=True,
+        tool_statuses=[ToolStatus(SPECS[0], path="/checked/yt-dlp", version="1.0")],
         worker=None,
         imported_links=["https://www.youtube.com/watch?v=abcdefghijk"],
         imported_name="My links",
@@ -235,6 +242,8 @@ def test_txt_name_is_forwarded_to_the_download_job(monkeypatch, tmp_path):
         events=queue.Queue(),
     )
     App._start(app)
+    # The job runs the executable that the tool check approved.
+    assert create.call_args.kwargs == {"yt_dlp": "/checked/yt-dlp"}
     assert engine.download.call_args.kwargs["batch_name"] == "My links"
     assert engine.download.call_args.args[3].playlist_subfolder
 
