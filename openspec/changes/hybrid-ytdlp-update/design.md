@@ -2,15 +2,15 @@
 
 ## Evidence
 
-Checked on DEV-01 on 2026-12-20 with read-only queries (winget 1.30.320):
+Checked on DEV-01 on 2026-12-20 with read-only queries (winget 1.30.320) and the source of yt-dlp 2026.10.26:
 
-- `winget show --versions` lists yt-dlp catalog versions, newest first.
 - The yt-dlp in the development virtual environment is ahead of the winget copy in PATH, as reported in #14.
-- According to its help, `winget install` tries to upgrade when the package is already installed, and `--force` performs a direct install.
-- According to its help, a normal pin does not stop `winget upgrade` when the package is named explicitly. The application names it explicitly.
+- According to its help, a normal winget pin does not stop `winget upgrade` when the package is named explicitly. The application names it explicitly.
+- `winget pin list` accepts `--id` and `--exact`. Without pins it exits with code 0 and prints a sentence instead of a table.
 - The latest stable and nightly releases both publish `yt-dlp.exe` and `SHA2-256SUMS`. Nightlies come from the separate official repository `yt-dlp/yt-dlp-nightly-builds`.
+- yt-dlp warns when its own version is older than 90 days, because upstream guarantees a stable release at least that often.
 
-Not tested, because it would modify the installation: a real downgrade, pin or reinstall.
+Not tested, because it would modify the installation: pinning a package and reading the resulting table.
 
 ## Decisions
 
@@ -18,9 +18,15 @@ Not tested, because it would modify the installation: a real downgrade, pin or r
 
 `tools.py` resolves yt-dlp once and the rest of the application receives the absolute path. Today `probe()` uses `shutil.which`, while the engine and the impersonation query launch the bare name, so Windows may resolve it differently.
 
-Order: the managed executable if the user activated it, otherwise the first copy in PATH. PATH itself is never modified. The path stays fixed during a download session.
+The state file records the source the user chose:
 
-If the active managed executable is missing or damaged, downloads are blocked and the user chooses between rollback, reinstallation and the PATH copy. Falling back silently would hide a version change.
+| Chosen source | Active executable |
+|---|---|
+| None (default) | First copy in PATH, as today |
+| App-managed | The recorded managed file |
+| winget | The winget copy, even if another copy comes first in PATH |
+
+The explicit winget source is needed because, in a case like DEV-01, "return to winget" through PATH would activate the foreign copy. PATH itself is never modified. The path stays fixed during a download session.
 
 ### Origin
 
@@ -30,63 +36,148 @@ If the active managed executable is missing or damaged, downloads are blocked an
 | winget | Inside the winget package folder for `yt-dlp.yt-dlp`, after resolving links (current rule) |
 | Other PATH copy | Anything else, such as a virtual environment, pip or a manual copy |
 
-All copies in PATH are listed, and entries that resolve to the same file count once. When the winget copy is not the active one, winget is still queried for it. Otherwise the DEV-01 case would show no notice at all.
+All copies in PATH are listed, and entries that resolve to the same file count once. The winget copy is queried even when it is not active. Otherwise the DEV-01 case would show no notice at all.
 
-### winget versions and holds
+### Pins
 
-- Versions come from the exact package in the `winget` source and are passed back only if they appear in that list.
-- The application records the installed version before each change. Rollback reinstalls that version with the same mechanism.
-- Choosing a version older than the latest offers to hold it, enabled by default. The hold is a normal winget pin, which also protects against `winget upgrade --all`. The application must respect the hold itself, because its own explicit upgrade would bypass the pin.
-- Choosing the latest version, or releasing the hold, removes only a pin created by the application. If the user already had a pin, the application shows it and does not replace it.
-- To verify on Windows before implementing: the exact downgrade arguments (`--version` with or without `--force`), and whether `winget list` still reports the available version of a pinned package.
+`winget pin list` is the only source of truth. The application does not keep its own list and does not distinguish who created a pin.
+
+- Pins are read when the notice is prepared and again just before "Update now" runs, so a pin added in between is respected. They are not taken from the six-hour cache.
+- Only exact package rows are read, as in the current `winget list` parser, because the remaining text is localized.
+- Exit code 0 without a row for the package means "not pinned". If the command fails, the pins are unknown and nothing is updated: updating could override a decision of the user.
+- This Change never creates, changes or removes pins.
+
+### Version comparison
+
+Versions are compared as numeric tuples, component by component. yt-dlp uses the same rule in its own updater.
+
+| Catalog (stable) | Managed | Result |
+|---|---|---|
+| `2026.12.12` | `2026.12.12` | Equal: return offered |
+| `2026.12.12` | `2026.12.06` | Catalog newer: return offered |
+| `2026.12.12` | `2026.12.11.232715` | Catalog has a later date: return offered |
+| `2026.12.12` | `2026.12.12.232715` | Nightly counts as newer: not offered |
+
+On the same date the nightly counts as newer because it has one more component. The stable may lack a fix that the nightly has, so the application waits for a stable with a later date. If either version does not have the expected format, they are not comparable and nothing is offered.
+
+### Return to winget
+
+- It uses the catalog information that startup discovery already gets from winget. It adds no GitHub query.
+- If the installed winget copy is older than the managed one, returning first updates it through winget, and installs it if it is missing. The dialog says so.
+- If that update is needed but the package is pinned, or the pins cannot be read, the return is not offered. An installed winget copy that is already recent enough can be activated even if pinned.
+- The managed copy stays active until the winget copy has been checked and is not older. It is then kept as the previous source.
+- "Return to winget" is separate from "Update now", which never changes the chosen source.
+
+Proposed text, to be refined in the implementation:
+
+> You are using a copy of yt-dlp downloaded by this application. Windows' package manager (winget) now offers version X, which is the same or newer.
+>
+> **Return to winget:** the application stops using its own copy and goes back to the one winget keeps up to date.
+>
+> **If you don't:** you stay on version Y. The application will not tell you about newer versions of its own copy, so you may only notice when downloads start to fail.
+
+### Age of the managed copy
+
+The tool view warns when the date in the managed version is more than 90 days old, the same threshold yt-dlp uses. It is calculated locally, for stable and nightly, and suggests "Try latest". A date in the future produces no warning.
 
 ### Managed channel
 
 - **Source.** Only `yt-dlp/yt-dlp` (stable) and `yt-dlp/yt-dlp-nightly-builds` (nightly), over HTTPS including redirects. The release tag is resolved first, and both files are downloaded from that tag so that they cannot belong to different releases.
-- **Consent.** Choosing a channel queries GitHub. A confirmation then shows channel, version, source and destination before the executable is downloaded.
-- **Verification.** Download to a temporary file in the managed folder with a size limit, timeouts and cancellation. Compare the SHA-256 with the exact `yt-dlp.exe` entry. Only then run `--version` and compare it with the release tag.
+- **Consent.** "Try latest" uses stable unless the user chose nightly in the advanced section. It queries GitHub and then shows channel, version and source for confirmation before the executable is downloaded.
+- **Verification on installation.** Download to a temporary file in the managed folder with a size limit, timeouts and cancellation. Compare the SHA-256 with the exact `yt-dlp.exe` entry. Only then run `--version` and compare it with the release tag.
+- **Verification in use.** Every `probe()` computes the SHA-256 of the active managed file and compares it with the recorded one before running it. Any difference makes it altered. This includes a manual `yt-dlp -U`: the new file may be legitimate, but the application did not verify it and its record no longer describes it.
 - **Location.** `%LOCALAPPDATA%\YouTubeSmartDownloader\tools\yt-dlp\`, with one folder per channel and version. The files are too large for the roaming `%APPDATA%`, and separate folders avoid replacing an executable that is in use.
-- **Activation.** An atomic replacement of the state file, which records the active source, the previous source and the SHA-256 of each managed file. The hash is checked again before activating a kept version.
+- **Activation.** An atomic replacement of the state file, which records the chosen source, the previous source and the SHA-256 of each managed file.
 - **Retention.** The active and the previous managed versions are kept. Older ones are deleted only after a successful activation.
-- **Rollback.** Returns to the previous source, which can be another managed version or the PATH copy. The replaced source becomes the previous one, so the action can be undone.
+- **Rollback.** "Go back" returns to the previous source after checking it. The replaced source becomes the previous one, so the action can be undone.
 - **HTTP client.** Python standard library, so no new dependency.
 
-**Limitation.** The checksum file comes from the same release as the executable. It detects corruption and partial tampering, but not a compromised upstream account. Upstream also publishes an OpenPGP signature; checking it would need a new dependency or tool and is left out.
+### Damaged managed copy
+
+Downloads are blocked and a dialog explains the problem. "Use the winget copy (version X)" is preselected, so one click or Enter solves it. X is the version of the installed copy, which can be older than the damaged one. The dialog also offers to reinstall the managed copy and, if there is a usable one, the previous source.
+
+If there is no usable winget copy, that option does not appear and nothing is preselected. The application never switches by itself, because that would hide a version change.
 
 ### Update notice
 
 - Shown once per session, when discovery finishes and no download or maintenance is running.
-- It lists updates that change the executable in use. If winget has an update for a yt-dlp copy that is not active, the notice says so and does not present it as a fix.
-- "Later" closes it until the next start. Held versions do not trigger it, but the tool view still shows the newer version.
+- It lists updates that are not pinned, the return to winget when it applies, and the last update error.
+- The last error is stored locally as tool, date and a short message without paths or URLs. It is cleared when an update of that tool succeeds. An error alone does not open the notice; the tool view shows it.
+- If winget has an update for a yt-dlp copy that is shadowed by a foreign one, the notice says that it will not change the yt-dlp in use.
+- "Later" lasts until the next start. There is no "skip this version" option; a user who does not want an update can pin the package in winget.
 - "Update now" counts as the confirmation, since the dialog names every package and version.
+
+### Tool view
+
+| Visible by default | Advanced section, collapsed |
+|---|---|
+| Notices: updates, damaged or old copy, shadowed copy, last error | Version, origin and path of the active yt-dlp and other copies |
+| "Try latest" | Channel: stable or nightly |
+| "Go back" | Pins reported by winget (read-only) |
+| | "Use the winget copy" |
+
+Default notices use plain language and do not include paths. The version selector and the hold controls will go in the advanced section when their own Change is implemented.
+
+## Known limitations
+
+- **No OpenPGP verification.** SHA-256 is the only check. The checksum file comes from the same release as the executable, so it detects corruption and partial tampering, but not a compromised upstream account. Upstream publishes a signature of the checksum file; checking it would need a new dependency or tool.
+- **The recorded SHA-256 is not a defense against local malware.** The state file is writable by the same user. It detects damage and manual changes.
+- **Managed copies get no new version notices**, because GitHub is not queried at startup. The age warning and the return to winget reduce the effect.
+
+## Discarded alternative: `yt-dlp --update-to`
+
+yt-dlp can change its own version and channel. It was discarded because, according to its source:
+
+- It replaces the executable in place and, on Windows, deletes the previous one a few seconds later, so there is nothing to roll back to.
+- If the published checksum is missing, it still installs the file and only avoids restarting into it. This Change requires rejecting it.
+- It does not update pip copies, such as the one that was active on DEV-01.
+- On the winget copy it would change the file without winget knowing, so the version winget records would no longer be the real one.
+- It depends on the installed yt-dlp working, which may be exactly what is failing.
+
+Running it on a managed copy would also need the staging, checks and state described above, so it would not simplify the design.
 
 ## Pull Request split
 
-One Change and five Pull Requests: four for implementation and one to close, in this order. Each one works by itself and passes the full CI.
+One Change and five Pull Requests: four for implementation and one to close. Each one passes the full CI.
 
-| PR | Scope | Covers | Depends on |
-|---|---|---|---|
-| 1 | Resolve yt-dlp once, use that path everywhere, show origin and warn about shadowed copies | Point 4 | This Change approved |
-| 2 | Update notice | Point 1 | PR 1, to know what an update would really change |
-| 3 | winget version selector, hold and rollback | Point 2 | PR 1 |
-| 4 | Managed channel, rollback, hint wording, and privacy, third-party and uninstall documents | Point 3 | PR 1 |
-| 5 | Consolidate the deltas and archive the Change | — | PR 1–4 accepted |
+| PR | Scope | Depends on |
+|---|---|---|
+| 1 | Resolve yt-dlp once and use that path everywhere; origin, shadowed copy warning and tool view with its advanced section | This Change approved |
+| 2 | Update notice, pins and last update error | PR 1 |
+| 3 | Managed channel, check in every `probe()`, damaged copy dialog, rollback, age warning, hint wording, and privacy, third-party and uninstall documents | PR 1 |
+| 4 | Return to winget: version comparison, notice and activation | PR 2 and PR 3 |
+| 5 | Consolidate the deltas and archive the Change | PR 1–4 accepted |
 
-PR 2, 3 and 4 do not depend on each other, but all touch `app.py` and `tools.py`, so doing them in sequence avoids conflicts. If a fix for a broken player is urgent, PR 4 can go right after PR 1. PR 4 carries the most risk and should not be mixed with the others.
+If a fix for a broken player is urgent, PR 3 can go before PR 2. Do not release with PR 3 but without PR 4: users of the managed copy would not be told when winget catches up.
 
 Until PR 5, the consolidated Specifications do not include behavior that is already in main. Releases should wait for PR 5, or state which parts they include.
 
+## Follow-up Change: winget version selection
+
+The version selector, holds and rollback through winget leave this Change and will be proposed in a new one. Before that, a real rollback must be tested on DEV-02 or Windows Sandbox:
+
+- The exact downgrade arguments. According to its help, `winget install` tries to upgrade when the package is already installed, and `--force` performs a direct install.
+- The state after a failed or cancelled version change.
+- Whether `winget list` still reports the available version of a pinned package.
+
+That Change must keep `winget pin list` as the source of truth. #14 stays open until both Changes are finished.
+
 ## Relation to other work
 
-- `linux-desktop-support` (unmerged branch, #9) also proposes a single resolved path and managed tools. PR 1 should leave a boundary it can reuse, without adding a provider abstraction now.
-- #11 (Windows cancellation test failing only in the full suite) can affect the CI of these Pull Requests. It is not addressed here.
+`linux-desktop-support` (unmerged branch, #9) overlaps in two points. The deltas do not edit the same text, so OpenSpec will not report a conflict. They must be resolved by hand in whichever Change is merged second:
+
+| Overlap | Linux Change | This Change | To resolve |
+|---|---|---|---|
+| One resolved executable | `Tool readiness` requires the same resolved executables across the workflow, for all tools on Ubuntu | `Active yt-dlp resolution` requires it for yt-dlp on Windows | Keep one requirement with the common rule and the differences per platform |
+| Verification | `Tool maintenance` covers failures of "authenticity, integrity or compatibility" verification | SHA-256 only: integrity, without authenticity | Use the same terms and do not claim authenticity where only a checksum is verified, or define how it is proven |
+
+#11 (Windows cancellation test failing only in the full suite) can affect the CI of these Pull Requests. It is not addressed here.
 
 ## Risks
 
 | Risk | Response |
 |---|---|
-| A nightly contains a regression | Never preselected; rollback always available |
-| Antivirus removes or blocks the executable | Reported as unusable; the user chooses rollback or another source |
-| winget output format or behavior changes | Unrecognized output disables the selector and leaves the state unknown |
-| The previous version is no longer in the catalog | Rollback reports it and changes nothing |
+| A nightly contains a regression | Never preselected; the previous source is kept for rollback |
+| Antivirus removes or blocks the executable | Handled as a damaged copy |
+| winget output format changes | Unrecognized versions stay unknown. A format change in the pin table could hide a pin, so the parser needs tests with real sanitized output |
 | GitHub is unavailable or limits requests | The action fails with a clear message; the active yt-dlp does not change |
