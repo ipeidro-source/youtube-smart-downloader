@@ -17,7 +17,7 @@ Windows portable downloader for individual YouTube videos, playlists and reviewe
 - No separate opt-out for startup update discovery. See [privacy](PRIVACY.md). Use only supported YouTube sources and content you have permission to download.
 
 ## Development direction
-The next step for the external tools is [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21): download yt-dlp, Deno and FFmpeg/ffprobe from their official GitHub releases into an app-managed folder, instead of using winget. It needs its own Change. Before it, the active Change `hybrid-ytdlp-update` ([#14](https://github.com/ipeidro-source/youtube-smart-downloader/issues/14)) has to be consolidated and archived.
+The next step for the external tools is [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21): download yt-dlp, Deno and FFmpeg/ffprobe from their official GitHub releases into an app-managed folder, instead of using winget. It needs its own Change.
 
 Pending work and debt are tracked in [GitHub Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues); this document is not a backlog. General-purpose post-download transformations remain outside product scope.
 
