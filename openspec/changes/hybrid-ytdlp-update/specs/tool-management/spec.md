@@ -126,49 +126,6 @@ The system SHALL keep the source that was active before a managed installation o
 - **WHEN** the previous source is missing or fails its check
 - **THEN** the rollback is rejected with an explanation and the current source does not change.
 
-### Requirement: Return to winget
-The system SHALL offer to return to the winget copy when an app-managed yt-dlp is active and the winget catalog version is equal or newer, using only information obtained from winget, provided that any update it needs is not prevented by a pin.
-
-#### Scenario: Catalog reaches the managed version
-- **WHEN** the catalog version is equal to or newer than the active managed version and no pin prevents a needed update
-- **THEN** the return to winget is offered without querying GitHub.
-
-#### Scenario: Catalog behind
-- **WHEN** the catalog version is older than the active managed version
-- **THEN** the return to winget is not offered in the update notice.
-
-#### Scenario: Nightly and stable with different dates
-- **WHEN** a managed nightly `YYYY.MM.DD.HHMMSS` is compared with a stable `YYYY.MM.DD` of another date
-- **THEN** the version with the later date is the newer one.
-
-#### Scenario: Nightly and stable with the same date
-- **WHEN** a managed nightly and the catalog stable have the same date
-- **THEN** the nightly is considered newer and the return is not offered.
-
-#### Scenario: Versions not comparable
-- **WHEN** either version is unknown or does not have a recognized format
-- **THEN** the return is not offered and no version is reported as newer.
-
-#### Scenario: Return accepted
-- **WHEN** the user accepts and the installed winget copy is usable and not older than the managed one
-- **THEN** the winget copy becomes active, even if another copy comes first in PATH, and the managed copy is kept for rollback.
-
-#### Scenario: winget copy missing or older
-- **WHEN** the user accepts and the winget copy is missing or older than the managed one
-- **THEN** it is installed or updated through winget first, and the managed copy remains active if that fails.
-
-#### Scenario: Required update pinned
-- **WHEN** the winget copy would need an update but is pinned or the pins are unknown
-- **THEN** the return is not offered.
-
-#### Scenario: Advanced action with an older winget copy
-- **WHEN** the user chooses "Use the winget copy" while the active managed copy is usable and the winget copy is older
-- **THEN** the winget copy is updated through winget after confirmation and becomes active only if it is then not older than the managed one.
-
-#### Scenario: Advanced action cannot proceed
-- **WHEN** the user chooses "Use the winget copy" while the active managed copy is usable and the winget copy cannot reach its version, because of the catalog, a pin, a failed update or versions that are not comparable
-- **THEN** the managed copy remains active and the reason is shown.
-
 ### Requirement: Managed yt-dlp age warning
 The system SHALL warn when the version date of the active app-managed yt-dlp is more than 90 days old, calculated locally and without network queries.
 

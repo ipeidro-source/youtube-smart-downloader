@@ -16,6 +16,7 @@ from typing import Callable, Literal
 from .processes import Cancelled, ProcessRunner
 from .settings import config_file
 from .storage import atomic_text
+from .yt_dlp_source import Source, SourceState, SourceStore
 
 
 @dataclass(frozen=True)
@@ -47,7 +48,12 @@ SPECS = (
 
 YT_DLP = SPECS[0]
 
-Origin = Literal["winget", "other"]
+Origin = Literal["winget", "managed", "other"]
+
+VERSION_TIMEOUT_SECONDS = 5.0
+# The official executable unpacks itself on every run, which takes seconds. Reporting a slow
+# copy as broken would block downloads.
+YT_DLP_TIMEOUT_SECONDS = 30.0
 
 
 def windows_supported() -> bool:
@@ -75,6 +81,8 @@ class ToolStatus:
     other_copies: tuple[ToolCopy, ...] = ()
     # Version that winget offers for its own copy when another one hides it.
     inactive_update: str = ""
+    # Only meaningful for yt-dlp; the other tools always come from PATH.
+    source: Source = Source()
 
     @property
     def usable(self) -> bool:
@@ -82,7 +90,14 @@ class ToolStatus:
 
     @property
     def origin(self) -> Origin:
+        if self.source.kind == "managed":
+            return "managed"
         return executable_origin(self.path, self.spec.package)
+
+    @property
+    def damaged(self) -> bool:
+        """True when the copy managed by the application must not be used."""
+        return self.source.kind == "managed" and not self.usable
 
     @property
     def shadows_winget(self) -> bool:
@@ -90,6 +105,14 @@ class ToolStatus:
         return self.origin != "winget" and any(
             copy.origin == "winget" for copy in self.other_copies
         )
+
+
+@dataclass(frozen=True)
+class Recovery:
+    """The working alternatives to a damaged managed copy."""
+
+    winget: ToolCopy | None = None
+    previous: ToolStatus | None = None
 
 
 def parse_winget_row(output: str, package: str) -> tuple[str, str | None] | None:
@@ -117,7 +140,7 @@ def executable_origin(path: str, package: str) -> Origin:
 
 
 def resolve_yt_dlp() -> str:
-    """Return the absolute path of the yt-dlp to use, or an empty string.
+    """Return the absolute path of the first yt-dlp in PATH, or an empty string.
 
     Launching the bare name could start a different copy: Windows does not search in
     the same order as shutil.which.
@@ -129,6 +152,12 @@ def resolve_yt_dlp() -> str:
 def active_yt_dlp(statuses: list[ToolStatus]) -> str:
     """Return the yt-dlp path already resolved by a tool check, or an empty string."""
     return next((s.path for s in statuses if s.spec.name == YT_DLP.name), "")
+
+
+def find_winget_yt_dlp() -> str:
+    """Return the winget copy even if another one comes first in PATH, or an empty string."""
+    copies = find_other_copies(YT_DLP, "")
+    return next((copy.path for copy in copies if copy.origin == "winget"), "")
 
 
 def _file_identity(path: str) -> str:
@@ -162,8 +191,14 @@ def find_other_copies(spec: ToolSpec, active: str) -> tuple[ToolCopy, ...]:
 class ToolManager:
     CACHE_SECONDS = 6 * 60 * 60
 
-    def __init__(self, cancel_event: threading.Event, cache_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        cancel_event: threading.Event,
+        cache_path: Path | None = None,
+        store: SourceStore | None = None,
+    ) -> None:
         self.runner = ProcessRunner(cancel_event)
+        self.store = store or SourceStore()
         self.cache_path = cache_path or config_file().with_name("tool-updates.json")
 
     def impersonation_targets(self, yt_dlp: str) -> list[str]:
@@ -182,23 +217,50 @@ class ToolManager:
         result = []
         for spec in SPECS:
             self.runner.check_cancelled()
-            path = resolve_yt_dlp() if spec is YT_DLP else shutil.which(spec.name)
-            if not path:
-                result.append(ToolStatus(spec, error="Not found on PATH"))
+            if spec is YT_DLP:
+                state = self.store.load()
+                status = self.check_yt_dlp(state, state.chosen)
+                # Without the chosen copy, the others are what can replace it.
+                if status.path or state.chosen.kind != "path":
+                    copies = find_other_copies(spec, status.path)
+                    status = replace(status, other_copies=copies)
+                result.append(status)
                 continue
-            copies = find_other_copies(spec, path) if spec is YT_DLP else ()
-            try:
-                version = self._version(spec, path)
-                result.append(ToolStatus(spec, path=path, version=version, other_copies=copies))
-            except Cancelled:
-                raise
-            except (OSError, RuntimeError, ValueError, TimeoutError) as exc:
-                result.append(ToolStatus(spec, path=path, error=str(exc), other_copies=copies))
+            path = shutil.which(spec.name)
+            result.append(
+                self._check(ToolStatus(spec, path=path))
+                if path
+                else ToolStatus(spec, error="Not found on PATH")
+            )
         return result
 
-    def _version(self, spec: ToolSpec, path: str) -> str:
+    def check_yt_dlp(self, state: SourceState, source: Source) -> ToolStatus:
+        """Check one source of yt-dlp; a managed copy only runs if it is intact."""
+        if source.kind == "managed":
+            path = str(self.store.path(source)) if source.version else ""
+            status = ToolStatus(YT_DLP, path=path, source=source)
+            problem = self.store.problem(state, source)
+            return replace(status, error=problem) if problem else self._check(status)
+        if source.kind == "winget":
+            path, missing = find_winget_yt_dlp(), "The copy installed by winget was not found"
+        else:
+            path, missing = resolve_yt_dlp(), "Not found on PATH"
+        status = ToolStatus(YT_DLP, path=path, source=source)
+        return self._check(status) if path else replace(status, error=missing)
+
+    def _check(self, status: ToolStatus) -> ToolStatus:
+        """Run the tool to complete its version, or the error that prevents using it."""
+        try:
+            return replace(status, version=self.version(status.spec, status.path))
+        except (OSError, RuntimeError, ValueError, TimeoutError) as exc:
+            return replace(status, error=str(exc))
+
+    def version(self, spec: ToolSpec, path: str, timeout: float | None = None) -> str:
+        """Run an executable and return the version it reports."""
+        if timeout is None:
+            timeout = YT_DLP_TIMEOUT_SECONDS if spec is YT_DLP else VERSION_TIMEOUT_SECONDS
         flag = "-version" if spec.name in {"ffmpeg", "ffprobe"} else "--version"
-        output = self.runner.run([path, flag], capture_all=True, timeout=5)
+        output = self.runner.run([path, flag], capture_all=True, timeout=timeout)
         match = re.search(spec.version_pattern, output, re.M)
         if not match:
             raise ValueError("Unrecognized version output")
@@ -214,7 +276,7 @@ class ToolManager:
             copies = []
             for copy in status.other_copies:
                 try:
-                    copies.append(replace(copy, version=self._version(status.spec, copy.path)))
+                    copies.append(replace(copy, version=self.version(status.spec, copy.path)))
                 except Cancelled:
                     raise
                 except (OSError, RuntimeError, ValueError, TimeoutError):
@@ -288,13 +350,12 @@ class ToolManager:
         for status in statuses:
             self.runner.check_cancelled()
             if not status.usable or (status.origin != "winget" and not status.shadows_winget):
-                complete = complete and not status.usable
-                result.append(
-                    replace(
-                        status,
-                        update_message="Update status unknown: executable is not a recognized winget portable installation",
-                    )
-                )
+                if status.origin == "managed":
+                    message = 'Downloaded by this app; use "Try latest" in Tools to renew it'
+                else:
+                    complete = complete and not status.usable
+                    message = "Update status unknown: executable is not a recognized winget portable installation"
+                result.append(replace(status, update_message=message))
                 continue
             package = status.spec.package
             if package not in packages:
@@ -324,8 +385,11 @@ class ToolManager:
             if status.shadows_winget:
                 # The active copy is not a winget one, so its own state stays unknown.
                 reason = (
-                    "Another copy comes first in PATH, so updating with winget does not change "
-                    "the one in use. The winget copy: "
+                    "This app uses the copy it downloaded, so updating with winget does not "
+                    "change the one in use. The winget copy: "
+                    if status.origin == "managed"
+                    else "Another copy comes first in PATH, so updating with winget does not "
+                    "change the one in use. The winget copy: "
                 )
                 if row is None:
                     reason += "update status unknown"
@@ -388,7 +452,11 @@ class ToolManager:
         return result
 
     def install_missing(self, statuses: list[ToolStatus], log: Callable[[str], None]) -> None:
-        """Install or repair the packages of the tools that do not work."""
+        """Install or repair the packages of the tools that do not work.
+
+        A damaged managed yt-dlp is left out: the user has to choose what replaces it.
+        """
+        statuses = [s for s in statuses if not s.damaged]
         if not windows_supported() or not shutil.which("winget"):
             raise RuntimeError(
                 "Automatic maintenance requires Windows and winget. Install the listed tools manually and restart the app."

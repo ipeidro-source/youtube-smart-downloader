@@ -19,9 +19,12 @@ Local Windows desktop acquisition application, with no backend, accounts, applic
 | processes.py | External process execution and cancellation |
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
+| yt_dlp_source.py | Chosen yt-dlp source, state file, integrity and retention of managed copies |
+| managed_yt_dlp.py | Official yt-dlp releases from GitHub, verification, activation and rollback |
+| dialogs.py | Native dialogs that report whether one is open |
 | tools.py | Active yt-dlp resolution, tool probing, impersonation and maintenance |
 | tool_updates.py | winget pins, pending and confirmed updates, last update error |
-| tools_view.py | Update notice, tool notices and advanced details window |
+| tools_view.py | Update notice, tool window and damaged copy dialog |
 | about.py / release_metadata.py | Identity, notices and build metadata |
 
 All modules reside under `src/youtube_smart_downloader/`. Pure planning is independent of GUI/network operations.
@@ -36,11 +39,13 @@ Current output requires independent video and audio streams, assembled into MKV 
 
 ## Persistence
 
-`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-updates.json` stores update discovery cache (six hours) and `tool-update-errors.json` the last failed update of each package. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
+`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-updates.json` stores update discovery cache (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/yt-dlp/` contains `state.json` (chosen and previous yt-dlp source, SHA-256 of each managed copy) and one folder per channel and version. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
 
 ## Tools and distribution
 
-External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Each tool check resolves yt-dlp to one absolute path, which readiness, impersonation, metadata and downloads share and which stays fixed during a job. Other yt-dlp copies in PATH are listed with their origin, and the interface warns when the active one hides the winget copy. `winget pin list` is read after each discovery and again before updating, never from the cache; pinned packages are excluded and nothing is updated if the pins are unknown. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
+External tools are not bundled. Local probes and confirmed winget maintenance; discovery may contact external services. Each tool check resolves yt-dlp to one absolute path, which readiness, impersonation, metadata and downloads share and which stays fixed during a job. The source chosen by the user (none, winget or app-managed) takes precedence over PATH, which is never modified. "Try latest" resolves the tag from the redirect of the latest release page, downloads the executable and its checksums from that tag, only over HTTPS and allowed hosts, and activates it by replacing the state file after the SHA-256 and the reported version match. Every tool check verifies the SHA-256 of the active managed copy before running it; a damaged copy blocks downloads and the user chooses the replacement. The active and previous copies are kept. Other yt-dlp copies in PATH are listed with their origin, and the interface warns when the active one hides the winget copy. `winget pin list` is read after each discovery and again before updating, never from the cache; pinned packages are excluded and nothing is updated if the pins are unknown. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
+
+The next step is [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21), with its own Change: every external tool from its official GitHub releases, through one app-managed mechanism on Windows and Linux that replaces winget. The managed yt-dlp channel is its starting point.
 
 ## SDD boundary
 
@@ -71,15 +76,8 @@ OpenSpec installation copies only the standalone installer, version and SHA-256 
 
 Existing Actions versions remain pinned: checkout 7.0.1, setup-python 7.1.0, upload-artifact 7.0.2, download-artifact 8.0.2 and softprops/action-gh-release 3.0.4. Their published action.yml files all declare Node.js 24. Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available. The release publisher retains its existing runner to avoid unrelated publication changes.
 
-### Branch protection transition
+### Branch protection
 
-Read on 2026-12-06: active repository ruleset [Protect main branch](https://github.com/ipeidro-source/youtube-smart-downloader/rules/27265192) requires `test (windows-latest, 3.11)`, `test (windows-latest, 3.12)`, `test (windows-latest, 3.13)`, `test (ubuntu-24.04, 3.12)` and `windows-executable`, from GitHub Actions (integration 15368). It also prevents deletion/force-push and requires a PR. The integration could read this ruleset; legacy branch-protection inspection returned HTTP 403, so additional legacy requirements could not be excluded. No remote protection changes are part of this PR.
+The active repository ruleset [Protect main branch](https://github.com/ipeidro-source/youtube-smart-downloader/rules/27265192) requires a Pull Request and the `CI result` check from GitHub Actions, and prevents deletion and force-push (read on 2026-12-20). The individual test and build jobs are not required directly, because documentation-only Pull Requests skip them intentionally; `CI result` evaluates them against the plan. Do not rename that job without updating the ruleset.
 
-Safe maintainer sequence, requiring separate authorization:
-
-1. Run this infrastructure PR's full CI and inspect the new Windows 2025 matrix, OpenSpec, artifact and `CI result` results. A workflow change always forces the full plan.
-2. Before removing any existing requirement, add `CI result` from GitHub Actions as a required check after it has appeared successfully on this PR. Retain all other protection rules. Verify any legacy protection separately with administrator access.
-3. While `CI result` is required, remove the five old required contexts in the same controlled transition. The old Windows names will not appear with the explicit runner pin; documentation-only PRs also intentionally skip matrix/build jobs. Keeping them required would block valid PRs or rely on GitHub accepting skipped checks without evaluating the plan.
-4. Confirm the full PR gate, obtain human review and merge manually. Then verify a general-doc-only PR runs just changes/result and an OpenSpec-only PR also runs OpenSpec. Manual/reusable/release invocation must still run everything. Keep this PR unmerged if the protection transition has not been authorized and verified.
-
-Linux checks do not establish Windows GUI/build correctness. Syntax validation and policy tests supplement actual hosted runner evidence; historical CI runs are not evidence for the new workflow.
+Linux checks do not establish Windows GUI/build correctness. Syntax validation and policy tests supplement actual hosted runner evidence.

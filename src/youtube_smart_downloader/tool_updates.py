@@ -14,7 +14,8 @@ from typing import Callable
 from .processes import Cancelled
 from .settings import config_file
 from .storage import atomic_text
-from .tools import SPECS, ToolManager, ToolStatus, windows_supported
+from .tools import SPECS, Recovery, ToolManager, ToolStatus, windows_supported
+from .yt_dlp_source import Source
 
 PACKAGES = tuple(dict.fromkeys(spec.package for spec in SPECS))
 PIN_TIMEOUT_SECONDS = 12
@@ -57,6 +58,10 @@ class UpdateState:
     # None until winget has been asked.
     pins: PinState | None = None
     errors: tuple[UpdateError, ...] = ()
+    # The yt-dlp that "Go back" would restore.
+    previous: Source | None = None
+    # Only when the managed yt-dlp is damaged.
+    recovery: Recovery = Recovery()
 
 
 def tool_label(package: str) -> str:
@@ -145,16 +150,25 @@ class ToolUpdater:
 
     def _store_error(self, package: str, message: str | None, log: Callable[[str], None]) -> None:
         """Replace the error of a package, or clear it when there is no message."""
-        previous = self.last_errors()
-        errors = [e for e in previous if e.package != package]
+        errors = [e for e in self.last_errors() if e.package != package]
         if message is not None:
             errors.append(UpdateError(package, date.today().isoformat(), message))
-        if errors == list(previous):
-            return
         try:
-            atomic_text(self.errors_path, json.dumps([asdict(e) for e in errors]))
+            self._write_errors(errors)
         except OSError as exc:
             log(f"Could not store the update result: {type(exc).__name__}")
+
+    def _write_errors(self, errors: list[UpdateError]) -> None:
+        if errors != list(self.last_errors()):
+            atomic_text(self.errors_path, json.dumps([asdict(e) for e in errors]))
+
+    def forget_solved_errors(self, statuses: list[ToolStatus]) -> None:
+        """Clear the error of every package that is now current, however it was updated."""
+        current = {s.spec.package for s in statuses if s.update == "current"}
+        try:
+            self._write_errors([e for e in self.last_errors() if e.package not in current])
+        except OSError:
+            pass  # The old error stays visible and is cleared after a later check.
 
     def update(self, packages: list[str], log: Callable[[str], None]) -> list[str]:
         """Update the confirmed packages and return those left out because of a pin."""

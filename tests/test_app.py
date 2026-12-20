@@ -82,7 +82,7 @@ def tools_ui():
         _close=Mock(),
         _install_missing=Mock(),
         _notice_shown=False,
-        _tools_window=None,
+        _refresh_tools_window=Mock(),
     )
     app._set_busy = lambda busy: App._set_busy(app, busy)
     app._set_tool_statuses = lambda *args: App._set_tool_statuses(app, *args)

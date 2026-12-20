@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from youtube_smart_downloader.app import App
+from youtube_smart_downloader.dialogs import _tracked, dialog_open, filedialog, messagebox
 from youtube_smart_downloader.processes import Cancelled
 from youtube_smart_downloader.tool_updates import (
     GENERIC_ERROR,
@@ -197,6 +198,27 @@ def test_failed_update_is_stored_until_an_update_of_that_tool_succeeds(updater):
     assert updater.last_errors() == ()
 
 
+def test_error_is_forgotten_when_the_tool_is_current_however_it_was_updated(updater):
+    errors = [
+        UpdateError(package, "2026-12-20", "Earlier failure")
+        for package in (YT_DLP_PACKAGE, DENO_PACKAGE)
+    ]
+    updater.errors_path.write_text(json.dumps([vars(e) for e in errors]), encoding="utf-8")
+    # yt-dlp is still outdated; Deno was updated outside the application.
+    updater.forget_solved_errors(statuses(YT_DLP_PACKAGE))
+    assert updater.last_errors() == (errors[0],)
+
+
+def test_unwritable_error_file_does_not_stop_the_check(updater, monkeypatch):
+    error = UpdateError(DENO_PACKAGE, "2026-12-20", "Earlier failure")
+    updater.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
+    monkeypatch.setattr(
+        "youtube_smart_downloader.tool_updates.atomic_text", Mock(side_effect=OSError("denied"))
+    )
+    updater.forget_solved_errors(statuses())
+    assert updater.last_errors() == (error,)
+
+
 def test_cancelled_update_does_not_change_the_stored_error(updater):
     error = UpdateError(YT_DLP_PACKAGE, "2026-12-20", "Earlier failure")
     updater.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
@@ -313,10 +335,10 @@ def app(monkeypatch):
         tool_statuses=[],
         update_state=UpdateState(),
         _update_notice=None,
-        _tools_window=None,
+        _refresh_tools_window=Mock(),
         _notice_pending=False,
         _notice_shown=False,
-        _asking_scope=False,
+        grab_current=lambda: None,
         _log=Mock(),
         _set_busy=Mock(),
         _update_tools=Mock(),
@@ -359,10 +381,48 @@ def test_notice_waits_for_a_running_job_and_its_result(app):
     assert len(NoticeWindow.opened) == 1
 
 
-def test_notice_does_not_interrupt_the_question_before_a_download(app):
-    app._asking_scope = True
+@pytest.mark.parametrize(
+    "box,name",
+    [
+        (messagebox, "askyesnocancel"),
+        (messagebox, "showerror"),
+        (messagebox, "askyesno"),
+        (filedialog, "askopenfilename"),
+        (filedialog, "askdirectory"),
+    ],
+)
+def test_notice_never_opens_over_a_native_dialog(app, monkeypatch, box, name):
+    tracked = getattr(box, name)
+    # Run the event loop "behind" the dialog, as Tk does.
+    during = []
+
+    def dialog(*args, **kwargs):
+        during.append(dialog_open())
+        discover(app, statuses(YT_DLP_PACKAGE))
+        return during.append(len(NoticeWindow.opened))
+
+    original = tracked.__wrapped__
+    cell = next(c for c in tracked.__closure__ if c.cell_contents is original)
+    cell.cell_contents = dialog
+    try:
+        tracked("Title", "Text")
+    finally:
+        cell.cell_contents = original
+    assert during == [True, 0] and not dialog_open()
+    App._show_pending_notice(app)
+    assert len(NoticeWindow.opened) == 1
+
+
+def test_notice_waits_while_a_language_list_is_open(app):
+    app.grab_current = Mock()
     discover(app, statuses(YT_DLP_PACKAGE))
     assert NoticeWindow.opened == []
+
+
+def test_dialog_tracking_survives_an_error_inside_the_dialog():
+    with pytest.raises(TypeError):
+        _tracked(lambda: None)("unexpected")
+    assert not dialog_open()
 
 
 def test_update_now_runs_exactly_the_listed_updates(app):

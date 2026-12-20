@@ -14,7 +14,7 @@ A free, open-source Windows desktop application powered by yt-dlp, FFmpeg and Cu
 
 ## Quick start
 1. Download and extract the Windows x64 portable ZIP, or use the standalone EXE. No Python installation is needed for the executable. It is unsigned; SmartScreen may prompt you to verify its origin.
-2. Launch the application. Follow startup checks for yt-dlp, FFmpeg/ffprobe and Deno, which are external tools. Install manually or confirm winget installation when available. Restart after PATH changes. If updates are available, a notice lists them once per session and nothing changes unless you choose **Update now**; packages pinned in winget are left alone. **Tools** shows notices about them and, under **Show advanced**, which yt-dlp is in use and where it comes from.
+2. Launch the application. Follow startup checks for yt-dlp, FFmpeg/ffprobe and Deno, which are external tools. Install manually or confirm winget installation when available. Restart after PATH changes. If updates are available, a notice lists them once per session and nothing changes unless you choose **Update now**; packages pinned in winget are left alone. **Tools** shows notices about them and, under **Show advanced**, which yt-dlp is in use and where it comes from. If downloads fail because winget does not have a recent enough yt-dlp, **Try latest** downloads the official release from GitHub after confirmation, checks it and uses it only in this application; **Go back** returns to the previous one. Nightly versions are under **Show advanced**.
 3. Paste a YouTube video/playlist URL or import a TXT file. Resolve ambiguous video/playlist links when prompted.
 4. Choose audio languages and their order, preferred playback audio, optional subtitles, video quality, MKV or MP4, destination and optional subfolder. Click Download.
 
@@ -58,7 +58,7 @@ python scripts/smoke_windows.py
 python scripts/package_release.py
 ```
 
-These commands do not publish releases. CI uses conservative change detection: listed general documents skip the test matrix and executable build; OpenSpec changes validate the approved schema, Specifications and active Changes. Distributed notices, code, tests, tooling and unknown files run the full Windows Python 3.11–3.13 / Ubuntu 24.04 Python 3.12 matrix and Windows distribution checks. Manual runs, reusable calls and releases always run full validation. The stable `CI result` check verifies required jobs and intentional skips. See [CI policy and branch-protection migration](docs/architecture.md#ci-validation). Releases require a matching version tag on a commit integrated into main and successful full validation.
+These commands do not publish releases. CI uses conservative change detection: listed general documents skip the test matrix and executable build; OpenSpec changes validate the approved schema, Specifications and active Changes. Distributed notices, code, tests, tooling and unknown files run the full Windows Python 3.11–3.13 / Ubuntu 24.04 Python 3.12 matrix and Windows distribution checks. Manual runs, reusable calls and releases always run full validation. The stable `CI result` check verifies required jobs and intentional skips. See [CI policy and branch protection](docs/architecture.md#ci-validation). Releases require a matching version tag on a commit integrated into main and successful full validation.
 
 ## Documentation
 - [Architecture](docs/architecture.md)

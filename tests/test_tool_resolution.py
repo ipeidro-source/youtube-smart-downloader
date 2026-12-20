@@ -22,7 +22,12 @@ from youtube_smart_downloader.tools import (
     find_other_copies,
     resolve_yt_dlp,
 )
-from youtube_smart_downloader.tools_view import SHADOWED_NOTICE, advanced_details, tool_notices
+from youtube_smart_downloader.tools_view import (
+    SHADOWED_NOTICE,
+    ToolsContent,
+    advanced_details,
+    tool_notices,
+)
 
 CHECKED = UpdateState(pins=PinState())
 FILE_NAME = "yt-dlp.exe" if os.name == "nt" else "yt-dlp"
@@ -260,9 +265,11 @@ def test_main_window_warns_about_a_shadowed_winget_copy(shadowed):
 
 def test_open_tools_window_is_refreshed_after_a_check():
     window = Mock()
-    app = SimpleNamespace(_tools_window=window)
+    app = SimpleNamespace(_tools_window=window, _busy=False, _tool_result="")
+    app._tools_content = lambda: App._tools_content(app)
+    app._refresh_tools_window = lambda: App._refresh_tools_window(app)
     App._set_tool_statuses(app, [status()], CHECKED)
-    window.refresh.assert_called_once_with(app.tool_statuses, CHECKED)
+    window.refresh.assert_called_once_with(ToolsContent(app.tool_statuses, CHECKED))
     window.winfo_exists.return_value = False
     App._set_tool_statuses(app, [], CHECKED)
     window.refresh.assert_called_once()
