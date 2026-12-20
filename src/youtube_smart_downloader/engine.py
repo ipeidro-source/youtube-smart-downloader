@@ -31,7 +31,7 @@ from .requests import DownloadRequest, TimeRange
 from .processes import ProcessRunner
 from .subtitles import clip_subrip
 from .languages import container_language
-from .tools import ToolManager
+from .tools import ToolManager, resolve_yt_dlp
 from .storage import (
     DownloadReport,
     archive_video,
@@ -48,17 +48,25 @@ from .storage import (
 class DownloadEngine:
     """One engine per job. A cancelled engine is never reset or reused."""
 
-    def __init__(self, status: Callable[[str], None], progress: Callable[[int, int, str], None]):
+    def __init__(
+        self,
+        status: Callable[[str], None],
+        progress: Callable[[int, int, str], None],
+        *,
+        yt_dlp: str = "",
+    ) -> None:
         self.status = status
+        # Fixed for the whole job, so every step runs the executable that was checked.
+        self.yt_dlp = yt_dlp or resolve_yt_dlp()
         self.progress = progress
         self.cancel_event = threading.Event()
         self.runner = ProcessRunner(self.cancel_event)
         self.report: DownloadReport | None = None
         self.impersonation = "auto"
 
-    @staticmethod
-    def missing_tools() -> list[str]:
-        return [tool for tool in ("yt-dlp", "ffmpeg", "ffprobe", "deno") if not shutil.which(tool)]
+    def missing_tools(self) -> list[str]:
+        missing = [] if self.yt_dlp and Path(self.yt_dlp).is_file() else ["yt-dlp"]
+        return missing + [tool for tool in ("ffmpeg", "ffprobe", "deno") if not shutil.which(tool)]
 
     def cancel(self) -> None:
         self.cancel_event.set()
@@ -93,7 +101,7 @@ class DownloadEngine:
         try:
             return self.runner.run(
                 [
-                    "yt-dlp",
+                    self.yt_dlp,
                     "--ignore-config",
                     "--encoding",
                     "utf-8",
@@ -612,7 +620,7 @@ class DownloadEngine:
             if missing:
                 raise RuntimeError("Missing tools: " + ", ".join(missing))
             if prefs.impersonation != "auto":
-                targets = ToolManager(self.cancel_event).impersonation_targets()
+                targets = ToolManager(self.cancel_event).impersonation_targets(self.yt_dlp)
                 if prefs.impersonation not in targets:
                     raise ValueError(
                         "Impersonation profile unavailable. Choose Automatic or update yt-dlp."

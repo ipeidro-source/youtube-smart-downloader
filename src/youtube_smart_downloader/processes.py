@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import Callable
 
 
@@ -66,6 +67,8 @@ class ProcessRunner:
     ) -> str:
         self.check_cancelled()
         flags = 0
+        # Errors reach the user and the reports, so they must not include private paths.
+        name = Path(command[0]).stem
         if sys.platform == "win32":
             flags = subprocess.CREATE_NO_WINDOW
         process = subprocess.Popen(
@@ -106,7 +109,7 @@ class ProcessRunner:
         def check() -> None:
             self.check_cancelled()
             if timeout is not None and time.monotonic() - started >= timeout:
-                raise TimeoutError(f"{command[0]} did not finish within {timeout:g} seconds")
+                raise TimeoutError(f"{name} did not finish within {timeout:g} seconds")
 
         lines: list[str] | deque[str] = [] if capture_all else deque(maxlen=30)
         error_line = ""
@@ -130,7 +133,7 @@ class ProcessRunner:
             self.check_cancelled()
             if process.returncode or error_line:
                 detail = error_line or " ".join(list(lines)[-5:])
-                raise RuntimeError(f"{command[0]} failed: {detail[-700:]}")
+                raise RuntimeError(f"{name} failed: {detail[-700:]}")
             return "\n".join(lines)
         finally:
             reader_stop.set()

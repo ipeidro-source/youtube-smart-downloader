@@ -45,8 +45,22 @@ SPECS = (
 )
 
 
+YT_DLP = SPECS[0]
+
+Origin = Literal["winget", "other"]
+
+
 def windows_supported() -> bool:
     return os.name == "nt"
+
+
+@dataclass(frozen=True)
+class ToolCopy:
+    """An installed copy of a tool that is not the one in use."""
+
+    path: str
+    origin: Origin
+    version: str = ""
 
 
 @dataclass(frozen=True)
@@ -58,10 +72,22 @@ class ToolStatus:
     update: Literal["unknown", "current", "available"] = "unknown"
     available_version: str = ""
     update_message: str = "Not checked"
+    other_copies: tuple[ToolCopy, ...] = ()
 
     @property
     def usable(self) -> bool:
         return bool(self.path and self.version and not self.error)
+
+    @property
+    def origin(self) -> Origin:
+        return executable_origin(self.path, self.spec.package)
+
+    @property
+    def shadows_winget(self) -> bool:
+        """True when winget maintenance would update a copy that is not in use."""
+        return self.origin != "winget" and any(
+            copy.origin == "winget" for copy in self.other_copies
+        )
 
 
 def parse_winget_row(output: str, package: str) -> tuple[str, str | None] | None:
@@ -79,12 +105,56 @@ def parse_winget_row(output: str, package: str) -> tuple[str, str | None] | None
     return None
 
 
-def winget_managed(status: ToolStatus) -> bool:
+def executable_origin(path: str, package: str) -> Origin:
+    """Classify by real location, so winget links count as winget copies."""
     try:
-        path = Path(status.path).resolve().as_posix().lower()
+        resolved = Path(path).resolve().as_posix().lower()
     except OSError:
-        return False
-    return f"/winget/packages/{status.spec.package.lower()}_" in path
+        return "other"
+    return "winget" if f"/winget/packages/{package.lower()}_" in resolved else "other"
+
+
+def resolve_yt_dlp() -> str:
+    """Return the absolute path of the yt-dlp to use, or an empty string.
+
+    Launching the bare name could start a different copy: Windows does not search in
+    the same order as shutil.which.
+    """
+    found = shutil.which(YT_DLP.name)
+    return os.path.abspath(found) if found else ""
+
+
+def active_yt_dlp(statuses: list[ToolStatus]) -> str:
+    """Return the yt-dlp path already resolved by a tool check, or an empty string."""
+    return next((s.path for s in statuses if s.spec.name == YT_DLP.name), "")
+
+
+def _file_identity(path: str) -> str:
+    """Identify a file regardless of links and, on Windows, of letter case."""
+    return os.path.normcase(os.path.realpath(path))
+
+
+def find_other_copies(spec: ToolSpec, active: str) -> tuple[ToolCopy, ...]:
+    """List the distinct copies in PATH other than the active one, in PATH order."""
+    extensions = (
+        os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if os.name == "nt" else [""]
+    )
+    seen = {_file_identity(active)}
+    copies = []
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if not directory:
+            continue
+        for extension in extensions:
+            path = os.path.abspath(os.path.join(directory, spec.name + extension))
+            if not os.path.isfile(path) or not os.access(path, os.X_OK):
+                continue
+            identity = _file_identity(path)
+            if identity not in seen:
+                seen.add(identity)
+                copies.append(ToolCopy(path, executable_origin(path, spec.package)))
+            # Like shutil.which, only the first matching extension of a folder counts.
+            break
+    return tuple(copies)
 
 
 class ToolManager:
@@ -94,11 +164,11 @@ class ToolManager:
         self.runner = ProcessRunner(cancel_event)
         self.cache_path = cache_path or config_file().with_name("tool-updates.json")
 
-    def impersonation_targets(self) -> list[str]:
+    def impersonation_targets(self, yt_dlp: str) -> list[str]:
         """Only advertise installed browser families; probing never needs the network."""
         try:
             output = self.runner.run(
-                ["yt-dlp", "--ignore-config", "--list-impersonate-targets"],
+                [yt_dlp, "--ignore-config", "--list-impersonate-targets"],
                 capture_all=True,
                 timeout=10,
             )
@@ -110,21 +180,44 @@ class ToolManager:
         result = []
         for spec in SPECS:
             self.runner.check_cancelled()
-            path = shutil.which(spec.name)
+            path = resolve_yt_dlp() if spec is YT_DLP else shutil.which(spec.name)
             if not path:
                 result.append(ToolStatus(spec, error="Not found on PATH"))
                 continue
+            copies = find_other_copies(spec, path) if spec is YT_DLP else ()
             try:
-                flag = "-version" if spec.name in {"ffmpeg", "ffprobe"} else "--version"
-                output = self.runner.run([path, flag], capture_all=True, timeout=5)
-                match = re.search(spec.version_pattern, output, re.M)
-                if not match:
-                    raise ValueError("Unrecognized version output")
-                result.append(ToolStatus(spec, path=path, version=match.group(1)))
+                version = self._version(spec, path)
+                result.append(ToolStatus(spec, path=path, version=version, other_copies=copies))
             except Cancelled:
                 raise
             except (OSError, RuntimeError, ValueError, TimeoutError) as exc:
-                result.append(ToolStatus(spec, path=path, error=str(exc)))
+                result.append(ToolStatus(spec, path=path, error=str(exc), other_copies=copies))
+        return result
+
+    def _version(self, spec: ToolSpec, path: str) -> str:
+        flag = "-version" if spec.name in {"ffmpeg", "ffprobe"} else "--version"
+        output = self.runner.run([path, flag], capture_all=True, timeout=5)
+        match = re.search(spec.version_pattern, output, re.M)
+        if not match:
+            raise ValueError("Unrecognized version output")
+        return match.group(1)
+
+    def inspect_copies(self, statuses: list[ToolStatus]) -> list[ToolStatus]:
+        """Add the version of the inactive copies; a copy that fails keeps it empty.
+
+        Separate from probe() so that extra copies do not delay readiness.
+        """
+        result = []
+        for status in statuses:
+            copies = []
+            for copy in status.other_copies:
+                try:
+                    copies.append(replace(copy, version=self._version(status.spec, copy.path)))
+                except Cancelled:
+                    raise
+                except (OSError, RuntimeError, ValueError, TimeoutError):
+                    copies.append(copy)
+            result.append(replace(status, other_copies=tuple(copies)))
         return result
 
     def check_updates(self, statuses: list[ToolStatus]) -> list[ToolStatus]:
@@ -174,7 +267,7 @@ class ToolManager:
         result = []
         for status in statuses:
             self.runner.check_cancelled()
-            if not status.usable or not winget_managed(status):
+            if not status.usable or status.origin != "winget":
                 result.append(
                     replace(
                         status,

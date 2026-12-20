@@ -1,6 +1,7 @@
 import sys
 import threading
 import time
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -17,6 +18,21 @@ def test_error_text_is_failure_even_if_child_returns_zero():
 def test_nonzero_return_is_failure():
     with pytest.raises(RuntimeError):
         ProcessRunner(threading.Event()).run([sys.executable, "-c", "raise SystemExit(2)"])
+
+
+@pytest.mark.parametrize(
+    "code,timeout,error",
+    [
+        ("raise SystemExit(2)", None, RuntimeError),
+        ("import time; time.sleep(30)", 0.2, TimeoutError),
+    ],
+)
+def test_errors_name_the_tool_without_its_path(code, timeout, error):
+    runner = ProcessRunner(threading.Event())
+    with pytest.raises(error) as caught:
+        runner.run([sys.executable, "-c", code], timeout=timeout)
+    assert str(caught.value).startswith(Path(sys.executable).stem + " ")
+    assert str(Path(sys.executable).parent) not in str(caught.value)
 
 
 def test_pre_cancelled_job_does_not_spawn(monkeypatch):

@@ -14,7 +14,7 @@ A free, open-source Windows desktop application powered by yt-dlp, FFmpeg and Cu
 
 ## Quick start
 1. Download and extract the Windows x64 portable ZIP, or use the standalone EXE. No Python installation is needed for the executable. It is unsigned; SmartScreen may prompt you to verify its origin.
-2. Launch the application. Follow startup checks for yt-dlp, FFmpeg/ffprobe and Deno, which are external tools. Install manually or confirm winget installation when available. Restart after PATH changes.
+2. Launch the application. Follow startup checks for yt-dlp, FFmpeg/ffprobe and Deno, which are external tools. Install manually or confirm winget installation when available. Restart after PATH changes. **Tools** shows notices about them and, under **Show advanced**, which yt-dlp is in use and where it comes from.
 3. Paste a YouTube video/playlist URL or import a TXT file. Resolve ambiguous video/playlist links when prompted.
 4. Choose audio languages and their order, preferred playback audio, optional subtitles, video quality, MKV or MP4, destination and optional subfolder. Click Download.
 
