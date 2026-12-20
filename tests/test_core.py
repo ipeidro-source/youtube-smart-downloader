@@ -8,6 +8,7 @@ from youtube_smart_downloader.core import (
     describe_format,
     language_matches,
     output_template,
+    player_challenge_failed,
     safe_name,
     select_audio,
     select_video,
@@ -148,3 +149,29 @@ def test_format_descriptions_do_not_guess_properties_from_ids():
     assert result["id"] == "625"
     assert result["height"] is None
     assert result["description"] == "Unknown resolution | Unknown frame rate | unknown"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'WARNING: [youtube] [jsc] Error solving n challenge request using "deno" provider: x',
+        "WARNING: [youtube] abcdefghijk: n challenge solving failed: Some formats may be missing.",
+        "WARNING: [youtube] abcdefghijk: Signature extraction failed: Some formats may be missing",
+        "WARNING: [youtube] abcdefghijk: nsig extraction failed: You may experience throttling",
+    ],
+)
+def test_player_challenge_failure_lines_are_detected(line):
+    assert player_challenge_failed(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "[youtube] [jsc:deno] Solving JS challenges using deno",
+        "[debug] [youtube] [jsc] JS Challenge Providers: bun (unavailable), deno",
+        "ERROR: [youtube] abcdefghijk: This video is not available",
+        "WARNING: [youtube] abcdefghijk: Some web client https formats have been skipped",
+    ],
+)
+def test_unrelated_lines_are_not_player_challenge_failures(line):
+    assert not player_challenge_failed(line)

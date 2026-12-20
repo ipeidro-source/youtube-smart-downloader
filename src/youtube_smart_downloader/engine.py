@@ -16,6 +16,8 @@ from .core import (
     Preferences,
     download_args,
     describe_format,
+    PLAYER_CHALLENGE_HINT,
+    player_challenge_failed,
     safe_name,
     select_audio,
     resolve_tracks,
@@ -74,25 +76,42 @@ class DownloadEngine:
     def _run(
         self, arguments: list[str], *, json_output: bool = False, current: int = 0, total: int = 1
     ) -> str:
+        challenge_failed = False
+
         def on_line(line: str) -> None:
+            nonlocal challenge_failed
+            if player_challenge_failed(line):
+                challenge_failed = True
+            if json_output:
+                return
             match = re.search(r"^YTSD_PROGRESS:\s*([\d.]+)%$", line)
             if match:
                 self.progress(current, total, match.group(1) + "%")
             elif line.startswith(("ERROR:", "WARNING:", "[Merger]", "[VideoConvertor]")):
                 self.status(line[:500])
 
-        return self.runner.run(
-            [
-                "yt-dlp",
-                "--ignore-config",
-                "--encoding",
-                "utf-8",
-                *(["--impersonate", self.impersonation] if self.impersonation != "auto" else []),
-                *arguments,
-            ],
-            capture_all=json_output,
-            on_line=None if json_output else on_line,
-        )
+        try:
+            return self.runner.run(
+                [
+                    "yt-dlp",
+                    "--ignore-config",
+                    "--encoding",
+                    "utf-8",
+                    *(
+                        ["--impersonate", self.impersonation]
+                        if self.impersonation != "auto"
+                        else []
+                    ),
+                    *arguments,
+                ],
+                capture_all=json_output,
+                on_line=on_line,
+            )
+        except RuntimeError as exc:
+            if challenge_failed:
+                # Lead with the actionable cause; keep yt-dlp's own error for diagnosis.
+                raise RuntimeError(f"{PLAYER_CHALLENGE_HINT} Details: {exc}") from exc
+            raise
 
     def _metadata(self, url: str, flat: bool = False) -> dict[str, Any]:
         args = [
