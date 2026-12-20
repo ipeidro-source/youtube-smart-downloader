@@ -79,7 +79,7 @@ The state file records the source the user chose:
 | App-managed | The recorded managed file |
 | winget | The winget copy, even if another copy comes first in PATH |
 
-The explicit winget source is needed because, in a case like DEV-01, "return to winget" through PATH would activate the foreign copy. PATH itself is never modified. The path stays fixed during a download session.
+The explicit winget source is needed because the damaged copy dialog can activate the winget copy and, in a case like DEV-01, going through PATH would activate the foreign one. PATH itself is never modified. The path stays fixed during a download session.
 
 ### Origin
 
@@ -100,37 +100,6 @@ All copies in PATH are listed, and entries that resolve to the same file count o
 - When in doubt the package is excluded: an id that appears for any other reason also counts as pinned, and the cost is only a postponed update.
 - Exit code 0 without the id means "not pinned". If the command fails, the pins are unknown and nothing is updated: updating could override a decision of the user.
 - This Change never creates, changes or removes pins.
-
-### Version comparison
-
-Versions are compared as numeric tuples, component by component. yt-dlp uses the same rule in its own updater.
-
-| Catalog (stable) | Managed | Result |
-|---|---|---|
-| `2026.12.12` | `2026.12.12` | Equal: return offered |
-| `2026.12.12` | `2026.12.06` | Catalog newer: return offered |
-| `2026.12.12` | `2026.12.11.232715` | Catalog has a later date: return offered |
-| `2026.12.12` | `2026.12.12.232715` | Nightly counts as newer: not offered |
-
-On the same date the nightly counts as newer because it has one more component. The stable may lack a fix that the nightly has, so the application waits for a stable with a later date. If either version does not have the expected format, they are not comparable and nothing is offered.
-
-### Return to winget
-
-- It uses the catalog information that startup discovery already gets from winget. It adds no GitHub query.
-- If the installed winget copy is older than the managed one, returning first updates it through winget, and installs it if it is missing. The dialog says so.
-- If that update is needed but the package is pinned, or the pins cannot be read, the return is not offered. An installed winget copy that is already recent enough can be activated even if pinned.
-- The managed copy stays active until the winget copy has been checked and is not older. It is then kept as the previous source.
-- "Return to winget" is separate from "Update now", which never changes the chosen source.
-- "Use the winget copy", in the advanced section, follows the same rules while the active managed copy is usable. If the winget copy is older, it is updated first. If it cannot reach the managed version, because the catalog is behind, a pin prevents it, the update fails or the versions are not comparable, nothing changes and the reason is shown. Unlike the notice, the action is always visible, so it has to explain why it cannot proceed.
-- Two cases can activate an older winget copy, because the user sees the version or already had it: the damaged copy dialog, and "Go back" when winget was the previous source.
-
-Proposed text, to be refined in the implementation:
-
-> You are using a copy of yt-dlp downloaded by this application. Windows' package manager (winget) now offers version X, which is the same or newer.
->
-> **Return to winget:** the application stops using its own copy and goes back to the one winget keeps up to date.
->
-> **If you don't:** you stay on version Y. The application will not tell you about newer versions of its own copy, so you may only notice when downloads start to fail.
 
 ### Age of the managed copy
 
@@ -157,12 +126,10 @@ Downloads are blocked and a dialog explains the problem. "Use the winget copy (v
 
 If there is no usable winget copy, that option does not appear and nothing is preselected. The application never switches by itself, because that would hide a version change.
 
-**Limit between PR 3 and PR 4.** PR 3 includes only the activation of the installed winget copy from this dialog, whatever its version, without updating or installing anything through winget. The "Use the winget copy" action of the advanced section, the version comparison, the update through winget before returning and the return offered in the notice belong to PR 4.
-
 ### Update notice
 
 - Shown once per session, when discovery finishes and no download or maintenance is running. It never opens over another dialog of the application.
-- It lists updates that are not pinned, the return to winget when it applies, and the last update error.
+- It lists updates that are not pinned and the last update error.
 - The last error is stored locally as tool, date and a short message without paths or URLs. It is cleared when an update of that tool succeeds, or when a later check finds the tool current, even if it was updated outside the application. An error alone does not open the notice; the tool view shows it.
 - If winget has an update for a yt-dlp copy that is shadowed by a foreign one, the notice says that it will not change the yt-dlp in use.
 - **To fix in PR 2.** `check_updates()` gives the same reason for every yt-dlp that is not a winget copy: "executable is not a recognized winget portable installation". When the active copy hides a winget one, that is misleading, because winget did install yt-dlp. The message must give the real cause: another copy comes first in PATH, so updating with winget does not change the one in use. The current text stays for the case where there is no winget copy.
@@ -176,17 +143,20 @@ If there is no usable winget copy, that option does not appear and nothing is pr
 | Notices: updates, damaged or old copy, shadowed copy, last error | Version, origin and path of the active yt-dlp and other copies |
 | "Try latest" | Channel: stable or nightly |
 | "Go back" | Pins reported by winget (read-only) |
-| | "Use the winget copy" |
 
-Default notices use plain language and do not include paths. The version selector and the hold controls will go in the advanced section when their own Change is implemented.
+Default notices use plain language and do not include paths.
 
 ## Known limitations
 
 - **No OpenPGP verification.** SHA-256 is the only check. The checksum file comes from the same release as the executable, so it detects corruption and partial tampering, but not a compromised upstream account. Upstream publishes a signature of the checksum file; checking it would need a new dependency or tool.
 - **The recorded SHA-256 is not a defense against local malware.** The state file is writable by the same user. It detects damage and manual changes.
-- **Managed copies get no new version notices**, because GitHub is not queried at startup. The age warning and the return to winget reduce the effect.
+- **Managed copies get no new version notices**, because GitHub is not queried at startup. Nor does the application say when winget catches up. What remains is the warning after 90 days and "Try latest". The release notes must include the text below.
 - **A chosen winget copy that disappears can only be restored through winget.** It is handled as a missing tool, so the application offers to install it or exit. If winget cannot install it, the way out is to delete `%LOCALAPPDATA%\YouTubeSmartDownloader`, which returns to the first copy in PATH.
 - **Repairing a pinned tool ignores the pin.** If a required tool does not work and the user accepts the repair, it is reinstalled with `--force` even when its package is pinned, and the version can change. Being broken and pinned at the same time is rare, so this stays as it is.
+
+### Text for the release notes
+
+> **Known limitation:** the yt-dlp copy downloaded with "Try latest" does not announce newer versions by itself. The Tools window warns when the copy is more than 90 days old. To look for a newer version at any time, open **Tools** and choose **Try latest**. **Go back** returns to the yt-dlp you used before.
 
 ## Discarded alternative: `yt-dlp --update-to`
 
@@ -202,30 +172,24 @@ Running it on a managed copy would also need the staging, checks and state descr
 
 ## Pull Request split
 
-One Change and five Pull Requests: four for implementation and one to close. Each one passes the full CI.
+One Change and four Pull Requests: three for implementation and one to close. Each one passes the full CI.
 
 | PR | Scope | Depends on |
 |---|---|---|
 | 1 | Resolve yt-dlp once and use that path everywhere; origin, shadowed copy warning and tool view with its advanced section | This Change approved |
 | 2 | Update notice, pins and last update error | PR 1 |
 | 3 | Managed channel, check in every `probe()`, damaged copy dialog, rollback, age warning, hint wording, and privacy, third-party and uninstall documents | PR 1 |
-| 4 | Return to winget: version comparison, notice and activation | PR 2 and PR 3 |
-| 5 | Consolidate the deltas, archive the Change and close #14 | PR 1–4 accepted |
+| 4 | Consolidate the deltas, archive the Change and close #14 | PR 1–3 accepted |
 
 PR 1 resolves yt-dlp from PATH only. The stored source choice, the channels, the pins and the actions of the tool view arrive with the Pull Request that makes them work, so the view never shows controls that do nothing.
 
-If a fix for a broken player is urgent, PR 3 can go before PR 2. Do not release with PR 3 but without PR 4: users of the managed copy would not be told when winget catches up.
+An earlier plan had one more implementation step, to offer the return to winget from a managed copy. The maintainer dropped it on 2026-12-20, because moving all tools to GitHub releases (#21) covers its purpose.
 
-Until PR 5, the consolidated Specifications do not include behavior that is already in main. Releases should wait for PR 5, or state which parts they include.
+Until the closing Pull Request, the consolidated Specifications do not include behavior that is already in main. A release made before it must state which parts it includes.
 
-## Follow-up Change: winget version selection
+## Follow-up: all tools from GitHub releases
 
-The version selector, holds and rollback through winget leave this Change and continue in [#17](https://github.com/ipeidro-source/youtube-smart-downloader/issues/17), which will have its own Change. Its first step is to test a real rollback of the portable package on DEV-02 or Windows Sandbox:
-
-- The exact downgrade arguments. According to its help, `winget install` tries to upgrade when the package is already installed, and `--force` performs a direct install.
-- The state after a failed or cancelled version change.
-
-That Change must keep `winget pin list` as the source of truth. PR 5 of this Change closes #14; the selector continues only in #17.
+[#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21) is the next step for the tools, with its own Change: yt-dlp, Deno and FFmpeg/ffprobe downloaded from their official GitHub releases into an app-managed folder, on Windows and Linux. It can reuse the managed channel of this Change. It supersedes the winget version selector, which was closed without being implemented (#17).
 
 ## Relation to other work
 

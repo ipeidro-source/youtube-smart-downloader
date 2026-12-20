@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Tool update notice
-The system SHALL show a modal notice when update discovery finds tool updates that are not pinned or a possible return to winget, listing installed and available versions and allowing the user to act now or later.
+The system SHALL show a modal notice when update discovery finds tool updates that are not pinned, listing installed and available versions and allowing the user to act now or later.
 
 #### Scenario: Updates available
 - **WHEN** startup discovery finds updates and no download or maintenance is running
@@ -14,10 +14,6 @@ The system SHALL show a modal notice when update discovery finds tool updates th
 #### Scenario: Later
 - **WHEN** the user chooses later or closes the notice
 - **THEN** no tool changes, downloads remain available and the notice is not shown again until the next start.
-
-#### Scenario: Return to winget
-- **WHEN** the return to winget applies
-- **THEN** the notice offers it as a separate action and explains in non-technical language that the application will stop using its own copy and go back to the one winget maintains, and that otherwise it stays on the current version without notices of newer versions until it fails.
 
 #### Scenario: Previous update error
 - **WHEN** the notice is shown and the last update of a tool failed
@@ -32,7 +28,7 @@ The system SHALL show a modal notice when update discovery finds tool updates th
 - **THEN** the notice states that this update will not change the yt-dlp in use.
 
 #### Scenario: Nothing to announce
-- **WHEN** every available update is pinned or there are none, and the return to winget does not apply
+- **WHEN** every available update is pinned or there are none
 - **THEN** no modal notice is shown, even if a previous update failed.
 
 ### Requirement: Damaged managed copy dialog
@@ -59,7 +55,7 @@ The system SHALL provide a tool view that shows by default only the notices and 
 
 #### Scenario: Advanced section
 - **WHEN** the user opens the advanced section
-- **THEN** it shows the version, origin and path of the active yt-dlp and of other copies, the stable or nightly channel, the pins reported by winget and the action to use the winget copy.
+- **THEN** it shows the version, origin and path of the active yt-dlp and of other copies, the stable or nightly channel and the pins reported by winget.
 
 #### Scenario: No previous source
 - **WHEN** there is no previous source to restore
