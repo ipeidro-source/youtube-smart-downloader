@@ -143,6 +143,7 @@ If there is no usable winget copy, that option does not appear and nothing is pr
 - It lists updates that are not pinned, the return to winget when it applies, and the last update error.
 - The last error is stored locally as tool, date and a short message without paths or URLs. It is cleared when an update of that tool succeeds. An error alone does not open the notice; the tool view shows it.
 - If winget has an update for a yt-dlp copy that is shadowed by a foreign one, the notice says that it will not change the yt-dlp in use.
+- **To fix in PR 2.** `check_updates()` gives the same reason for every yt-dlp that is not a winget copy: "executable is not a recognized winget portable installation". When the active copy hides a winget one, that is misleading, because winget did install yt-dlp. The message must give the real cause: another copy comes first in PATH, so updating with winget does not change the one in use. The current text stays for the case where there is no winget copy.
 - "Later" lasts until the next start. There is no "skip this version" option; a user who does not want an update can pin the package in winget.
 - "Update now" counts as the confirmation, since the dialog names every package and version.
 
