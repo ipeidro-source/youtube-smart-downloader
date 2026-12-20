@@ -4,13 +4,13 @@ YouTube Smart Downloader is maintained by **ipeidro**, GitHub account [@ipeidro-
 
 ## Application data
 
-The application has no account system, application backend, advertising or telemetry. Preferences and tool-update cache files are stored locally under `%APPDATA%\YouTubeSmartDownloader`. Downloaded media, reports, archives and resumable work files are stored in the destination selected by the user.
+The application has no account system, application backend, advertising or telemetry. Preferences, the tool-update cache and the last update error of each tool are stored locally under `%APPDATA%\YouTubeSmartDownloader`. That error keeps only the package, the date and a short message without paths or URLs, and it is removed when an update of that tool succeeds. Downloaded media, reports, archives and resumable work files are stored in the destination selected by the user.
 
 Local logs and reports can contain video URLs, IDs, titles, selected formats, filesystem paths and error messages. Interrupted download metadata may contain temporary signed media URLs; successful downloads remove their work files. These files are not uploaded to the maintainer. The application does not intentionally store passwords, authentication cookies or API keys, and ignores global yt-dlp configuration.
 
 ## Network connections
 
-- At startup, the application checks installed tool versions and available impersonation profiles locally and may automatically query the configured winget source for newer versions. Its short-lived cache can avoid a new query. These checks do not send the download URL to the maintainer.
+- At startup, the application checks installed tool versions and available impersonation profiles locally and may automatically query the configured winget source for newer versions. It also asks winget which packages are pinned, and never changes those pins. Its short-lived cache can avoid a new query. These checks do not send the download URL to the maintainer.
 - When the user starts a download, yt-dlp contacts YouTube and the related extraction, media-delivery and supporting services it requires. Those services receive the requested URLs and normal network information, such as the public IP address.
 - Installing or updating tools, after confirmation, contacts winget and the package distribution services. The affected packages are yt-dlp, FFmpeg (including ffprobe) and Deno. These operations may modify PATH or request Windows elevation through their installers.
 - If the user downloads the application or reports an issue on GitHub, GitHub processes those interactions. Windows may separately contact certificate-validation, SmartScreen or other security services according to the operating system's settings.

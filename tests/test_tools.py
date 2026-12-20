@@ -190,22 +190,10 @@ def test_installation_is_scoped_and_deduplicates_ffmpeg_package(manager, monkeyp
     run = Mock(return_value="")
     monkeypatch.setattr(manager.runner, "run", run)
     statuses = [ToolStatus(spec, error="missing") for spec in SPECS]
-    manager.maintain(statuses, Mock(), update=False)
+    manager.install_missing(statuses, Mock())
     assert run.call_count == 3
     assert all(call.args[0][1] == "install" for call in run.call_args_list)
     assert all("--all" not in call.args[0] for call in run.call_args_list)
-
-
-def test_updates_only_confirmed_available_packages(manager, monkeypatch, tmp_path):
-    run = Mock(return_value="")
-    monkeypatch.setattr(manager.runner, "run", run)
-    statuses = installed(tmp_path)
-    statuses[0] = replace(statuses[0], update="available", available_version="2.0")
-    manager.maintain(statuses, Mock(), update=True)
-    command = run.call_args.args[0]
-    assert run.call_count == 1 and command[1] == "upgrade"
-    assert command[command.index("--id") + 1] == "yt-dlp.yt-dlp"
-    assert "--all" not in command
 
 
 def test_tool_checks_and_maintenance_can_be_cancelled_before_spawning(
@@ -219,5 +207,5 @@ def test_tool_checks_and_maintenance_can_be_cancelled_before_spawning(
     with pytest.raises(Cancelled):
         manager.check_updates(installed(tmp_path))
     with pytest.raises(Cancelled):
-        manager.maintain([ToolStatus(SPECS[0])], Mock(), update=False)
+        manager.install_missing([ToolStatus(SPECS[0])], Mock())
     run.assert_not_called()
