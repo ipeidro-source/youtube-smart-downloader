@@ -9,10 +9,10 @@ import pytest
 
 from youtube_smart_downloader.release_metadata import load_release_metadata
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_release_identity_matches_project_owner_and_runtime():
+def test_release_identity_matches_project_owner_and_runtime() -> None:
     metadata = load_release_metadata(ROOT)
     assert metadata.company == "ipeidro"
     assert metadata.product == "YouTube Smart Downloader"
@@ -22,19 +22,19 @@ def test_release_identity_matches_project_owner_and_runtime():
 
 
 @pytest.mark.parametrize("version", ["1.2", "1.2.3rc1", "1.2.3.4", "65536.0.0", "1.-2.0"])
-def test_reject_versions_that_cannot_represent_a_stable_windows_release(version):
+def test_reject_versions_that_cannot_represent_a_stable_windows_release(version: str) -> None:
     with pytest.raises(ValueError):
         _ = replace(load_release_metadata(ROOT), version=version).version_tuple
 
 
-def test_resource_preserves_unicode_quotes_and_backslashes():
+def test_resource_preserves_unicode_quotes_and_backslashes() -> None:
     metadata = replace(load_release_metadata(ROOT), company="Ipeidro's \\ café")
     tree = ast.parse(metadata.version_resource())
     strings = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)]
     assert metadata.company in strings
 
 
-def test_build_rejects_runtime_version_different_from_package(tmp_path):
+def test_build_rejects_runtime_version_different_from_package(tmp_path: Path) -> None:
     shutil.copyfile(ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
     module = tmp_path / "src/youtube_smart_downloader/__init__.py"
     module.parent.mkdir(parents=True)

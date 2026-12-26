@@ -9,13 +9,13 @@ import pytest
 from youtube_smart_downloader.processes import Cancelled, ProcessRunner
 
 
-def test_error_text_is_failure_even_if_child_returns_zero():
+def test_error_text_is_failure_even_if_child_returns_zero() -> None:
     runner = ProcessRunner(threading.Event())
     with pytest.raises(RuntimeError, match="fixture"):
         runner.run([sys.executable, "-c", "print('ERROR: fixture')"])
 
 
-def test_nonzero_return_is_failure():
+def test_nonzero_return_is_failure() -> None:
     with pytest.raises(RuntimeError):
         ProcessRunner(threading.Event()).run([sys.executable, "-c", "raise SystemExit(2)"])
 
@@ -27,7 +27,9 @@ def test_nonzero_return_is_failure():
         ("import time; time.sleep(30)", 0.2, TimeoutError),
     ],
 )
-def test_errors_name_the_tool_without_its_path(code, timeout, error):
+def test_errors_name_the_tool_without_its_path(
+    code: str, timeout: float | None, error: type[Exception]
+) -> None:
     runner = ProcessRunner(threading.Event())
     with pytest.raises(error) as caught:
         runner.run([sys.executable, "-c", code], timeout=timeout)
@@ -35,7 +37,7 @@ def test_errors_name_the_tool_without_its_path(code, timeout, error):
     assert str(Path(sys.executable).parent) not in str(caught.value)
 
 
-def test_pre_cancelled_job_does_not_spawn(monkeypatch):
+def test_pre_cancelled_job_does_not_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
     spawn = Mock()
     monkeypatch.setattr("subprocess.Popen", spawn)
     event = threading.Event()
@@ -45,7 +47,7 @@ def test_pre_cancelled_job_does_not_spawn(monkeypatch):
     spawn.assert_not_called()
 
 
-def test_cancel_stops_silent_child_without_waiting_for_output():
+def test_cancel_stops_silent_child_without_waiting_for_output() -> None:
     event = threading.Event()
     timer = threading.Timer(0.3, event.set)
     timer.start()
@@ -56,14 +58,14 @@ def test_cancel_stops_silent_child_without_waiting_for_output():
         timer.cancel()
 
 
-def test_output_is_bounded_except_metadata():
+def test_output_is_bounded_except_metadata() -> None:
     runner = ProcessRunner(threading.Event())
     command = [sys.executable, "-c", "for i in range(100): print(i)"]
     assert len(runner.run(command).splitlines()) == 30
     assert len(runner.run(command, capture_all=True).splitlines()) == 100
 
 
-def test_cancellation_also_stops_descendants(tmp_path):
+def test_cancellation_also_stops_descendants(tmp_path: Path) -> None:
     event = threading.Event()
     survivor = tmp_path / "surviving-child.txt"
     child = (
@@ -90,7 +92,7 @@ def test_cancellation_also_stops_descendants(tmp_path):
     assert not survivor.exists(), "A descendant process survived cancellation"
 
 
-def test_timeout_stops_a_silent_process():
+def test_timeout_stops_a_silent_process() -> None:
     with pytest.raises(TimeoutError, match="within"):
         ProcessRunner(threading.Event()).run(
             [sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.2

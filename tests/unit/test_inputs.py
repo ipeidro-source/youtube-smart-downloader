@@ -17,7 +17,7 @@ from youtube_smart_downloader.requests import DownloadRequest, TimeRange, parse_
         ("https://youtu.be/abcdefghijk?list=PL_test", "ambiguous"),
     ],
 )
-def test_automatic_classification(url, kind):
+def test_automatic_classification(url: str, kind: str) -> None:
     result = classify_url(url)
     assert result.kind == kind
     if kind in {"video", "ambiguous"}:
@@ -38,12 +38,12 @@ def test_automatic_classification(url, kind):
         "",
     ],
 )
-def test_unsupported_inputs_are_rejected(url):
+def test_unsupported_inputs_are_rejected(url: str) -> None:
     with pytest.raises(ValueError):
         classify_url(url)
 
 
-def test_txt_preserves_order_and_reports_line_numbers_and_duplicates():
+def test_txt_preserves_order_and_reports_line_numbers_and_duplicates() -> None:
     result = parse_text_links(
         "\ufeff# My links\n\nhttps://youtu.be/abcdefghijk\n"
         "https://www.youtube.com/watch?v=12345678901\n"
@@ -61,7 +61,7 @@ def test_txt_preserves_order_and_reports_line_numbers_and_duplicates():
     assert [issue.split(":")[0] for issue in result.issues] == ["Line 6", "Line 7", "Line 8"]
 
 
-def test_empty_txt_does_not_create_a_queue():
+def test_empty_txt_does_not_create_a_queue() -> None:
     assert parse_text_links("# comment\n\n").links == []
 
 
@@ -76,7 +76,7 @@ def test_empty_txt_does_not_create_a_queue():
         ("", "10", TimeRange(0, 10)),
     ],
 )
-def test_time_ranges(start, end, expected):
+def test_time_ranges(start: str, end: str, expected: TimeRange | None) -> None:
     assert parse_time_range(start, end) == expected
 
 
@@ -94,12 +94,12 @@ def test_time_ranges(start, end, expected):
         ("2", "1"),
     ],
 )
-def test_invalid_ranges(start, end):
+def test_invalid_ranges(start: str, end: str) -> None:
     with pytest.raises(ValueError):
         parse_time_range(start, end)
 
 
-def test_txt_ranges_preserve_distinct_clips_and_normalize_duplicates():
+def test_txt_ranges_preserve_distinct_clips_and_normalize_duplicates() -> None:
     url = "https://youtu.be/abcdefghijk"
     result = parse_text_links(
         "\n".join(

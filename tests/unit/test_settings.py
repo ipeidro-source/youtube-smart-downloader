@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -6,7 +8,7 @@ from youtube_smart_downloader import settings
 
 
 @pytest.fixture
-def config(monkeypatch, tmp_path):
+def config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     path = tmp_path / "settings.json"
     monkeypatch.setattr(settings, "config_file", lambda: path)
     return path
@@ -21,7 +23,7 @@ def config(monkeypatch, tmp_path):
         '"playlist_subfolder": "false", "destination": {}}',
     ],
 )
-def test_invalid_settings_are_normalized(config, text):
+def test_invalid_settings_are_normalized(config: Path, text: str) -> None:
     config.write_text(text, encoding="utf-8")
     data = settings.load()
     assert data["language"] == "es-ES" and data["quality"] == "best"
@@ -30,7 +32,7 @@ def test_invalid_settings_are_normalized(config, text):
     assert isinstance(data["destination"], str)
 
 
-def test_atomic_preferences_round_trip(config):
+def test_atomic_preferences_round_trip(config: Path) -> None:
     settings.save({"language": "es-ES", "playlist_subfolder": False, "destination": "C:/Videos"})
     assert settings.load()["language"] == "es-ES"
     assert settings.load()["playlist_subfolder"] is False
@@ -38,10 +40,12 @@ def test_atomic_preferences_round_trip(config):
     assert not list(config.parent.glob("*.tmp"))
 
 
-def test_failed_atomic_replace_preserves_previous_settings(config, monkeypatch):
+def test_failed_atomic_replace_preserves_previous_settings(
+    config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings.save({"language": "en"})
 
-    def fail(*args):
+    def fail(*args: Any) -> None:
         raise PermissionError("fixture")
 
     monkeypatch.setattr(type(config), "replace", fail)
@@ -51,7 +55,7 @@ def test_failed_atomic_replace_preserves_previous_settings(config, monkeypatch):
     assert not list(config.parent.glob("*.tmp"))
 
 
-def test_multi_track_preferences_round_trip(config):
+def test_multi_track_preferences_round_trip(config: Path) -> None:
     prefs = {
         "audio_languages": ["original", "es-ES", "fr"],
         "subtitle_languages": ["es", "en"],
@@ -64,7 +68,7 @@ def test_multi_track_preferences_round_trip(config):
     assert all(loaded[key] == value for key, value in prefs.items())
 
 
-def test_initial_languages_and_playback_default(config):
+def test_initial_languages_and_playback_default(config: Path) -> None:
     data = settings.load()
     assert data["container"] == "mkv"
     assert data["audio_languages"] == ["es-ES", "en"]
@@ -72,7 +76,7 @@ def test_initial_languages_and_playback_default(config):
     assert data["subtitle_languages"] == ["es", "en"]
 
 
-def test_saved_language_selections_are_preserved(config):
+def test_saved_language_selections_are_preserved(config: Path) -> None:
     settings.save({"audio_languages": ["fr"], "default_audio": "fr", "subtitle_languages": []})
     data = settings.load()
     assert data["audio_languages"] == ["fr"]
@@ -80,7 +84,7 @@ def test_saved_language_selections_are_preserved(config):
     assert data["subtitle_languages"] == []
 
 
-def test_legacy_spanish_setup_adopts_new_initial_languages(config):
+def test_legacy_spanish_setup_adopts_new_initial_languages(config: Path) -> None:
     config.write_text(json.dumps({"language": "es-ES"}), encoding="utf-8")
     data = settings.load()
     assert data["container"] == "mkv"

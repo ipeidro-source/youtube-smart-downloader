@@ -3,6 +3,7 @@
 import sys
 import time
 from types import SimpleNamespace
+from typing import Any
 
 import customtkinter as ctk
 import pytest
@@ -13,17 +14,17 @@ from youtube_smart_downloader.language_picker import LanguagePicker
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows desktop Tk")
 
 
-def settle(root):
+def settle(root: Any) -> None:
     deadline = time.monotonic() + 0.25
     while time.monotonic() < deadline:
         root.update()
         time.sleep(0.01)
 
 
-def test_repeated_keyboard_search_across_both_pickers():
+def test_repeated_keyboard_search_across_both_pickers() -> None:
     root = ctk.CTk()
     root.attributes("-alpha", 0.0)
-    selected = []
+    selected: list[str] = []
     pickers = [
         LanguagePicker(root, language_options(audio), selected.append) for audio in (True, False)
     ]
