@@ -84,7 +84,7 @@ The folder stays `%LOCALAPPDATA%\YouTubeSmartDownloader\tools`, with one folder 
 
 ### Integrity in use
 
-Every tool check compares each file with its recorded hash before running anything, and any unexpected file in the folder counts as altered, because Windows would load an added DLL and yt-dlp an added plugin. Only the files that Windows Explorer creates are ignored. This means hashing about 325 MB per check. It took 0.25 seconds in total on a Linux container; it must still be measured on Windows before PR 2 is accepted. If it delays startup noticeably, the tools are hashed in parallel; the check is not dropped.
+Every tool check compares each file with its recorded hash before running anything, and any unexpected file in the folder counts as altered, because Windows would load an added DLL and yt-dlp an added plugin. Only the files that Windows Explorer creates are ignored. This means hashing about 325 MB per check. It took 0.25 seconds in total on a Linux container; on DEV-01, with Windows, it took 0.8 seconds. The check runs in the background, so the tools are not hashed in parallel.
 
 ### Absolute paths
 
