@@ -26,7 +26,13 @@ URL = "https://www.youtube.com/watch?v=abcdefghijk"
 
 
 @pytest.fixture
-def media(tmp_path):
+def stalled_files():
+    """Names of files whose first request never completes, so a test can cancel it."""
+    return set()
+
+
+@pytest.fixture
+def media(tmp_path, stalled_files):
     def ffmpeg(arguments):
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", *arguments], check=True, capture_output=True, timeout=30
@@ -96,13 +102,24 @@ def media(tmp_path):
             with path.open("rb") as stream:
                 stream.seek(start)
                 try:
+                    if path.name in stalled_files and not start:
+                        self.send_incomplete(stream, size)
+                        return
                     shutil.copyfileobj(stream, self.wfile)
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
+        def send_incomplete(self, stream, size):
+            """Send half of the file, then a little at a time, and never the last quarter."""
+            self.wfile.write(stream.read(size // 2))
+            while stream.tell() < size * 3 // 4 and not closing.wait(0.05):
+                self.wfile.write(stream.read(512))
+            closing.wait(30)
+
         def log_message(self, *args):
             pass
 
+    closing = threading.Event()
     requests = []
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(Handler, directory=str(tmp_path))
@@ -116,7 +133,8 @@ def media(tmp_path):
         "duration": 3,
         "extractor": "youtube",
         "extractor_key": "Youtube",
-        "webpage_url": URL,
+        # When a download fails, yt-dlp tries this address: it must not be a real one.
+        "webpage_url": base + "/watch",
         "formats": [
             {
                 "format_id": "v",
@@ -147,21 +165,25 @@ def media(tmp_path):
     try:
         yield info, info_path, requests
     finally:
+        closing.set()
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
 
 
-def local_engine(monkeypatch, media, *, progress=None, rate_limit=False):
+def local_engine(monkeypatch, media, *, progress=None, small_reads=False):
     info, _info_path, _requests = media
     engine = DownloadEngine(Mock(), progress or Mock())
     monkeypatch.setattr(engine, "missing_tools", lambda: [])
     monkeypatch.setattr(engine, "_metadata", lambda *args, **kwargs: info)
-    if rate_limit:
+    if small_reads:
+        # Frequent progress, without waiting for a large block that the server never completes.
         original_run = engine._run
 
         def run(arguments, **kwargs):
-            return original_run(["--limit-rate", "300K", *arguments], **kwargs)
+            return original_run(
+                ["--buffer-size", "1024", "--no-resize-buffer", *arguments], **kwargs
+            )
 
         monkeypatch.setattr(engine, "_run", run)
     return engine
@@ -200,43 +222,38 @@ def test_real_local_download_selects_only_requested_audio(monkeypatch, media, tm
     assert len(again["archived"]) == 1 and not again["downloaded"]
 
 
-def test_real_cancellation_then_retry(monkeypatch, media, tmp_path):
-    engine = local_engine(monkeypatch, media, rate_limit=True)
+def cancel_video_download(monkeypatch, media, stalled_files, destination):
+    """Cancel while the video is incomplete and return its partial file."""
+    stalled_files.add("video.mp4")
+    engine = local_engine(monkeypatch, media, small_reads=True)
+    work = destination / "Local sample/.ytsd-work"
 
     def cancel_after_data(_number, _total, percentage):
         if float(percentage.rstrip("%")) >= 30 and any(
-            path.stat().st_size > 0
-            for path in (destination / "Local sample/.ytsd-work").glob("*/*.part")
+            path.stat().st_size > 0 for path in work.glob("*/*.part")
         ):
             engine.cancel()
 
     engine.progress = cancel_after_data
-    destination = tmp_path / "output"
     with pytest.raises(Cancelled):
-        engine.download(
-            URL,
-            destination,
-            False,
-            Preferences(
-                container="mp4",
-            ),
-        )
-    assert any(
-        path.stat().st_size > 0
-        for path in (destination / "Local sample/.ytsd-work").glob("*/*.part")
-    )
+        engine.download(URL, destination, False, Preferences(container="mp4"))
+    stalled_files.clear()
     assert not (destination / "Local sample/.ytsd-archive.txt").exists()
+    (partial,) = work.glob("*/*.part")
+    return partial
+
+
+def test_real_cancellation_then_retry(monkeypatch, media, stalled_files, tmp_path):
+    destination = tmp_path / "output"
+    partial = cancel_video_download(monkeypatch, media, stalled_files, destination)
+    received = partial.stat().st_size
+    assert 0 < received < (tmp_path / "video.mp4").stat().st_size
     report = local_engine(monkeypatch, media).download(
-        URL,
-        destination,
-        False,
-        Preferences(
-            container="mp4",
-        ),
+        URL, destination, False, Preferences(container="mp4")
     )
     assert report["downloaded"], report
     assert Path(report["items"][0]["output"]).is_file()
-    assert any(start > 0 for _name, start in media[2]), "yt-dlp must request the remaining bytes"
+    assert ("video.mp4", received) in media[2], "yt-dlp must request only the remaining bytes"
 
 
 def test_probe_rejects_audio_only_output(monkeypatch, media, tmp_path):
