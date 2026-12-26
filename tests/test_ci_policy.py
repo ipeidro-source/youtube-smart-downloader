@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ VALIDATION = runpy.run_path(str(ROOT / "scripts/validate_openspec.py"))
 def needs(full="false", openspec="false"):
     return {
         "changes": {"result": "success", "outputs": {"full": full, "openspec": openspec}},
+        "workflows": {"result": "success"},
         "test": {"result": "success" if full == "true" else "skipped"},
         "windows-executable": {"result": "success" if full == "true" else "skipped"},
         "openspec": {"result": "success" if openspec == "true" else "skipped"},
@@ -106,6 +108,14 @@ class ResultTests(unittest.TestCase):
                 with self.subTest(job=job, result=result):
                     state = needs("true", "true")
                     state[job]["result"] = result
+                    self.assertTrue(POLICY["evaluate"](state))
+
+    def test_workflow_validation_is_always_required(self):
+        for full in ("false", "true"):
+            for result in ("failure", "cancelled", "skipped", None):
+                with self.subTest(full=full, result=result):
+                    state = needs(full, "true")
+                    state["workflows"]["result"] = result
                     self.assertTrue(POLICY["evaluate"](state))
 
     def test_optional_job_failure_is_not_hidden(self):
@@ -249,10 +259,34 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("pull_request_target:", ci)
         self.assertIn("value: ${{ jobs.windows-executable.outputs.artifact-id }}", ci)
         self.assertIn("uses: ./.github/workflows/ci.yml", release)
-        self.assertIn("needs: [changes, openspec, test, windows-executable]", ci)
+        self.assertIn("needs: [changes, workflows, openspec, test, windows-executable]", ci)
         self.assertIn("CI_REUSABLE: ${{ toJSON(inputs) != '{}' }}", ci)
         for command in ("build_windows", "check_windows_exe", "smoke_windows", "package_release"):
             self.assertIn(f"python scripts/{command}.py", ci)
+        for workflow in (ci, release):
+            actions = re.findall(r"uses: (?!\./)(\S+)(.*)", workflow)
+            self.assertTrue(actions)
+            for action, comment in actions:
+                self.assertRegex(action, r"@[0-9a-f]{40}$")
+                self.assertRegex(comment, r"^ # v\d+\.\d+\.\d+$")
+            self.assertEqual(
+                workflow.count("uses: actions/checkout@"),
+                workflow.count("persist-credentials: false"),
+            )
+
+    def test_workflows_use_the_pinned_uv(self):
+        version = (ROOT / "tools/uv/version").read_text().strip()
+        pins = {line.split()[0] for line in (ROOT / "tools/uv/SHA256SUMS").read_text().splitlines()}
+        used = set()
+        for name in ("ci.yml", "release.yml"):
+            workflow = (ROOT / ".github/workflows" / name).read_text()
+            self.assertEqual(
+                workflow.count("uses: astral-sh/setup-uv@"),
+                workflow.count(f"version: '{version}'"),
+            )
+            for line in re.findall(r"checksum: .*", workflow):
+                used.update(re.findall(r"[0-9a-f]{64}", line))
+        self.assertEqual(used, pins)
 
 
 if __name__ == "__main__":

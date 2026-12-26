@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels:
+      - type:dependencies
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels:
+      - type:dependencies
+    groups:
+      development-minor-patch:
+        applies-to: version-updates
+        dependency-type: development
+        # PyInstaller builds the published executable and yt-dlp releases can change
+        # extraction behavior, so each one gets its own PR.
+        exclude-patterns:
+          - pyinstaller*
+          - yt-dlp
+        update-types:
+          - minor
+          - patch

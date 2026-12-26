@@ -98,6 +98,8 @@ def evaluate(needs: dict[str, Any]) -> list[str]:
             errors.append(f"Missing or invalid plan: {flag}")
     if outputs.get("full") == "true" and outputs.get("openspec") != "true":
         errors.append("Full validation must include OpenSpec")
+    if needs.get("workflows", {}).get("result") != "success":
+        errors.append("Workflow validation did not succeed")
     for job, flag in (("test", "full"), ("windows-executable", "full"), ("openspec", "openspec")):
         required = outputs.get(flag) != "false" or detection.get("result") != "success"
         result = needs.get(job, {}).get("result")
