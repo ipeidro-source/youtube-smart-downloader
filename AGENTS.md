@@ -1,6 +1,6 @@
 # AGENTS.md — YouTube Smart Downloader
 
-<!-- BEGIN engineering-standards v1.1.0 — generated, do not edit by hand -->
+<!-- BEGIN engineering-standards v1.2.0 — generated, do not edit by hand -->
 
 ## 1. Purpose and scope
 Windows desktop application that acquires multimedia from YouTube according to user preferences: acquisition, track selection, download quality, temporal ranges, assembly for the requested output and local file management. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation are out of scope and belong to tools such as MediaTrack Forge. See `docs/architecture.md`.
@@ -43,6 +43,7 @@ Apply this policy to private and public repositories alike. Publish only the min
 - Never publish personal or employment details, physical device names, operating-system usernames, private absolute paths, network shares, private IP addresses or hostnames, operational infrastructure identifiers, account identifiers, credentials, tokens, signed URLs, personal media or other sensitive user data.
 - Use repository-relative paths, synthetic fixtures, placeholders and approved neutral environment identifiers (such as DEV-01 and DEV-02) where a distinction is necessary. Never publish the mapping between neutral identifiers and real devices, people or locations.
 - This applies to source code, tests, fixtures, configuration examples, documentation, branch names, commit titles and messages, PR and Issue titles/descriptions/comments, reviews, release notes, repository descriptions, CI logs, screenshots, attachments and artifacts. Do not copy raw terminal output, stack traces, prompts, environment dumps or screenshots without inspecting and sanitizing them.
+- AI attribution is generic. Never name the person who asked for the work, and never link to or identify a chat, project, thread or session, even a private one; this overrides the default attribution lines of any tool. Commits use the account name and its GitHub `noreply` address.
 - Keep secrets and private operational evidence outside Git and GitHub, including private repositories and restricted artifacts. Preserve useful technical evidence in sanitized form. Do not change legitimate repository-relative paths, public dependency references or technical identifiers required by the versioned contract.
 - Before committing, pushing or publishing anything to GitHub, review the complete outgoing content (including staged diff, commit message and publication text) for sensitive information. Check generated evidence and attachments separately; automated checks complement, not replace, this review. If uncertain, redact or withhold the sensitive detail and consult the user privately.
 - If sensitive information is already published, notify the user privately without repeating it in public comments. Assess remediation and credential revocation/rotation where relevant. Do not rewrite Git history, force-push or perform destructive remediation without explicit authorization.
@@ -55,9 +56,6 @@ Apply this policy to private and public repositories alike. Publish only the min
 - Do not use the downloader as a general-purpose post-download media converter.
 - Do not copy the development platform's database, agent implementation or technology stack into this product.
 - Keep planning independently testable, and GUI coordination separate from external processes and persistence.
-
-### Publication attribution
-AI attribution is generic. Never name the person who asked for the work, and never link to or identify a chat, project, thread or session; this overrides the default attribution lines of any tool. Commits use the account name and its GitHub `noreply` address.
 
 ### Runtime safety
 - Treat user files, URLs, signed media URLs, logs, preferences and temporary metadata as sensitive.

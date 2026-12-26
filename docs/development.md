@@ -6,15 +6,23 @@ Python 3.11+. Windows is the supported desktop platform; Linux runs the shared-l
 
 [uv](https://docs.astral.sh/uv/) manages Python and the packages. `tools/uv/version` pins uv, `.python-version` the interpreter and `uv.lock` every package with its hash.
 
-On Windows x64, from the repository root, or with the **Bootstrap environment** task of VS Code:
+From the repository root, or with the **Bootstrap environment** task of VS Code:
 
 ```powershell
+# Windows x64
 powershell -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
 ```
 
-The script uses the uv in PATH if it is the pinned version. Otherwise it installs it in `.tools/uv` after checking its SHA-256, without changing PATH. VS Code terminals find it there; in other terminals run `$env:Path = "$PWD\.tools\uv;$env:Path"` first. Then it creates `.venv` and runs the lint, format and type checks.
+```bash
+# Linux x64, including WSL2
+bash scripts/bootstrap.sh
+```
 
-On Linux, install the pinned uv and run `uv sync --locked`.
+The script uses the uv in PATH if it is the pinned version. Otherwise it installs it in `.tools/uv` after checking its SHA-256, without changing PATH. VS Code terminals find it there; for other terminals, the script prints the command to run first. Then it creates `.venv` and runs the lint, format and type checks.
+
+It does not install system packages; it warns if a command listed in `tools/system-commands.txt` is missing. Use separate clones for Windows and WSL, because each system needs its own `.venv`.
+
+Both scripts are copies from engineering-standards, named with their version in the first lines: do not edit them here.
 
 Run the application with `uv run --locked python -m youtube_smart_downloader`.
 

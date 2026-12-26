@@ -1,3 +1,5 @@
+# engineering-standards bootstrap v1.2.0
+# Copied verbatim: do not edit.
 <#
 .SYNOPSIS
 Prepare the development environment on Windows x64 with the pinned tools.
@@ -17,6 +19,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path -Parent $PSScriptRoot
+# A clone shared by Windows and WSL would replace the environment of the other system.
+if (Test-Path (Join-Path $root '.venv/bin')) {
+    throw '.venv belongs to Linux; use a separate clone for Windows'
+}
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
@@ -63,7 +69,7 @@ else {
 
 Push-Location $root
 try {
-    Invoke-Checked $uv @('python', 'install')
+    Invoke-Checked $uv @('python', 'install', '--no-bin', '--no-registry')
     Invoke-Checked $uv @('sync', '--locked')
     if (-not $SkipChecks) {
         Invoke-Checked $uv @('run', '--locked', 'ruff', 'check', '.')
@@ -74,9 +80,12 @@ try {
 finally { Pop-Location }
 
 Write-Host "Environment ready: uv $version, Python $((Get-Content (Join-Path $root '.python-version')).Trim())"
-foreach ($tool in 'ffmpeg', 'ffprobe') {
-    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-        Write-Warning "$tool is not in PATH: the media integration tests will be skipped"
+$commands = Join-Path $root 'tools/system-commands.txt'
+if (Test-Path $commands) {
+    foreach ($name in (Get-Content $commands | Where-Object { $_.Trim() })) {
+        if (-not (Get-Command $name.Trim() -ErrorAction SilentlyContinue)) {
+            Write-Warning "$name is not in PATH"
+        }
     }
 }
 if ($uv -eq $local) {
