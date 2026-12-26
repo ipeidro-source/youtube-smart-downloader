@@ -126,6 +126,8 @@ def main() -> None:
             "customtkinter",
             "--collect-data",
             "youtube_smart_downloader",
+            "--copy-metadata",
+            "youtube-smart-downloader",
             "--specpath",
             str(root / "build"),
             str(root / "src/youtube_smart_downloader/__main__.py"),

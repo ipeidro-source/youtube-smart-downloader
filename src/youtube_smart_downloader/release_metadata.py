@@ -80,7 +80,7 @@ def load_release_metadata(root: Path) -> ReleaseMetadata:
     metadata.version_tuple
     module = runpy.run_path(str(root / "src/youtube_smart_downloader/__init__.py"))
     if module["__version__"] != metadata.version:
-        raise ValueError("pyproject.toml and __version__ must declare the same version")
+        raise ValueError("The installed version differs from pyproject.toml: run uv sync")
     for key, value in {
         "APP_NAME": metadata.product,
         "AUTHOR": metadata.company,

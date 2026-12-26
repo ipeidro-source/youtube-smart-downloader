@@ -4,24 +4,35 @@ Python 3.11+. Windows is the supported desktop platform; Linux runs the shared-l
 
 ## Environment
 
-PowerShell, from the repository root:
+[uv](https://docs.astral.sh/uv/) manages Python and the packages. `pyproject.toml` pins the uv version, `.python-version` the interpreter and `uv.lock` every package with its hash.
+
+On Windows x64, from the repository root, or with the **Bootstrap environment** task of VS Code:
 
 ```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements-ci.txt -e ".[dev]"
-python -m youtube_smart_downloader
+powershell -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
 ```
 
-`requirements-ci.txt` adds the yt-dlp version validated by the media tests to `requirements-dev.txt`. Media integration tests also need FFmpeg and ffprobe on PATH and use local synthetic media. Windows GUI tests require Windows.
+The script uses the uv in PATH if it is the pinned version. Otherwise it installs it in `.tools/uv` after checking its SHA-256, without changing PATH. VS Code terminals find it there; in other terminals run `$env:Path = "$PWD\.tools\uv;$env:Path"` first. Then it creates `.venv` and runs the lint, format and type checks.
+
+On Linux, install the pinned uv and run `uv sync --locked`.
+
+Run the application with `uv run --locked python -m youtube_smart_downloader`.
+
+Media integration tests also need FFmpeg and ffprobe in PATH and use local synthetic media; the environment includes the yt-dlp version that they validate. Windows GUI tests require Windows.
+
+### Updates
+
+- **Packages:** `uv lock --upgrade-package <name>`, then `uv sync --locked`.
+- **Python:** change `.python-version`. The executable includes that interpreter, so review `docs/THIRD_PARTY.md` and test the executable.
+- **uv:** change `required-version` in `pyproject.toml`, `tools/uv/SHA256SUMS` and the checksums in the workflows.
 
 ## Validation commands
 
 ```powershell
-ruff check .
-ruff format --check .
-python -m mypy
-pytest -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+uv run --locked pytest -q
 ```
 
 OpenSpec, on Linux x64 or WSL2:
@@ -34,17 +45,17 @@ python scripts/validate_openspec.py
 ## Windows executable
 
 ```powershell
-python scripts/build_windows.py
-python scripts/check_windows_exe.py
-python scripts/smoke_windows.py
-python scripts/package_release.py
+uv run --locked python scripts/build_windows.py
+uv run --locked python scripts/check_windows_exe.py
+uv run --locked python scripts/smoke_windows.py
+uv run --locked python scripts/package_release.py
 ```
 
 These commands do not publish anything.
 
 ## Releases
 
-The owner creates a `vX.Y.Z` tag that matches the version in `pyproject.toml` and `src/youtube_smart_downloader/__init__.py`, on a commit already merged into `main`. The release workflow runs full validation before publishing.
+The owner creates a `vX.Y.Z` tag that matches the version in `pyproject.toml`, the only place that declares it, on a commit already merged into `main`. The release workflow runs full validation before publishing.
 
 ## CI validation
 
@@ -60,7 +71,7 @@ The CI workflow remains subscribed to every pull request, pushes to main, manual
 | Mixed with any full-validation path, detection uncertainty or empty comparison | Yes | Yes | Yes | Yes |
 | Manual, reusable (including release), tags or unsupported event | Yes | Yes | Yes | Yes |
 
-README.md is an explicit exception: setuptools reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
+README.md is an explicit exception: the package build reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
 
 The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all four environment results. The release workflow and `windows-artifact-id` output are unchanged; a failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
 
@@ -72,7 +83,7 @@ OpenSpec installation copies only the standalone installer, version and SHA-256 
 
 ### Actions and runners
 
-Existing Actions versions remain pinned: checkout 7.0.1, setup-python 7.1.0, upload-artifact 7.0.2, download-artifact 8.0.2 and softprops/action-gh-release 3.0.4. Their published action.yml files all declare Node.js 24. Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available. The release publisher retains its existing runner to avoid unrelated publication changes.
+Existing Actions versions remain pinned: checkout 7.0.1, setup-python 7.1.0 (jobs that only need the standard library), setup-uv 10.3.0, upload-artifact 7.0.2, download-artifact 8.0.2 and softprops/action-gh-release 3.0.4. Their published action.yml files all declare Node.js 24. Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available. The release publisher retains its existing runner to avoid unrelated publication changes.
 
 ### Branch protection
 

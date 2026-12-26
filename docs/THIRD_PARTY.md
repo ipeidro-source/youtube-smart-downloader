@@ -6,7 +6,7 @@ The application source and original project assets are MIT licensed, copyright (
 
 | Component | License / notices | Role |
 | --- | --- | --- |
-| Python and standard library | PSF license and included third-party terms | Embedded interpreter; its complete Windows `LICENSE.txt` is copied from the build installation |
+| Python and standard library | PSF license and included third-party terms | Embedded interpreter; the Windows build that uv installs ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)); its complete `LICENSE.txt` is copied from the build installation |
 | Tcl/Tk | Tcl/Tk permissive license | Tkinter runtime, native list controls and language popup windows; installed Tk terms and the upstream Tcl terms are included |
 | CustomTkinter | MIT | UI and shapes font; its installed `LICENSE` is authoritative despite the inconsistent `License` field in version 5.2.2's package metadata |
 | Roboto Regular and Medium | Apache-2.0; copyright 2011 Google Inc. All Rights Reserved. | Fonts included by CustomTkinter; license also identified in the fonts' name tables |
@@ -16,7 +16,7 @@ The application source and original project assets are MIT licensed, copyright (
 | typing_extensions | PSF-2.0 | Compatibility helpers, where collected |
 | PyInstaller bootloader and runtime hooks | GPL-2.0-or-later WITH Bootloader-exception | Packaging runtime; the complete license and distribution exception are retained |
 | OpenSSL 3 | Apache-2.0 | Runtime libraries from the Python installation; upstream license retained |
-| Microsoft Windows runtime libraries | Microsoft runtime distribution terms | System/runtime dependencies supplied with Windows or the official Python installation; not claimed as project-owned OSS |
+| Microsoft Windows runtime libraries | Microsoft runtime distribution terms | System/runtime dependencies supplied with Windows or the Python distribution; not claimed as project-owned OSS |
 
 Pillow's bundled FreeType code is used under the FreeType License option: portions of this software are copyright The FreeType Project (https://freetype.org). All rights reserved. Its other native-library notices remain in the complete Pillow wheel license. Python's distribution notices cover additional interpreter components, including libffi, compression and other standard-library dependencies.
 

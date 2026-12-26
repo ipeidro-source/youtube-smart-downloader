@@ -11,6 +11,5 @@ dist/
 *.egg-info/
 .coverage
 .idea/
-.vscode/
 *.log
 assets/icon-proposals/
