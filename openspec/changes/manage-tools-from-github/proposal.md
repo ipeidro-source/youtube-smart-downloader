@@ -10,10 +10,10 @@ The application already downloads yt-dlp from GitHub on request. This Change ext
 
 ## What Changes
 
-1. **One channel.** yt-dlp, Deno and FFmpeg/ffprobe are downloaded from their official GitHub releases, checked against the published SHA-256, stored in an app-managed folder and run by absolute path.
+1. **One channel.** yt-dlp and Deno are downloaded from their official GitHub releases, and FFmpeg/ffprobe from the stable builds of `BtbN/FFmpeg-Builds`, which ffmpeg.org links for Windows. They are checked against the published SHA-256, stored in an app-managed folder and run by absolute path.
 2. **Discovery on GitHub.** At startup, with the existing six-hour cache, the application looks for newer releases of the managed tools. Every download still needs confirmation.
-3. **Waiting period.** Maintenance offers a release only when it has been public for at least three days, so that a malicious or broken one can be found and withdrawn first. "Try latest" remains the explicit way to get a newer yt-dlp.
-4. **FFmpeg cadence.** Upstream builds every day. A new build is offered only when the managed one is more than 90 days old.
+3. **Stable releases with a waiting period.** Maintenance offers only stable releases that have been public for at least three days, so that a malicious or broken one can be found and withdrawn first.
+4. **"Try latest" for every tool.** An explicit action installs the latest stable release without waiting, after showing how long it has been public. Nightly remains an advanced option of yt-dlp only.
 5. **Rollback for every tool.** The active and the previous version are kept.
 6. **Migration by consent.** Existing copies, including those installed by winget, keep working until the user accepts the switch.
 7. **winget is disabled, not deleted.** Its installation, update and pin logic stays in the code base, tested but inactive, so that a later Change can enable it again. **BREAKING**: the application no longer updates copies installed by winget.
@@ -26,7 +26,7 @@ None.
 
 ### Modified Capabilities
 
-- `tool-management`: managed installation, integrity and rollback cover every tool; adds release discovery, the waiting period, the FFmpeg cadence, the switch to managed tools and the inactive state of winget maintenance.
+- `tool-management`: managed installation, integrity and rollback cover every tool; adds release discovery, the waiting period, the FFmpeg version rule, the switch to managed tools and the inactive state of winget maintenance.
 - `desktop-interface`: the update notice, the damaged copy dialog and the tool view cover every managed tool; adds the offers to download missing tools and to switch.
 
 ## Impact
@@ -63,8 +63,8 @@ The technical decisions, evidence and proposed Pull Requests are in [design.md](
 
 - On a computer without any tool and without winget, the user can install all of them from the application with one confirmation and then download a video, without a restart, elevation or PATH changes.
 - With working winget or PATH copies, nothing changes until the user accepts the switch.
-- A release that has been public for less than three days is not offered by maintenance. "Try latest" can install it after showing its age.
-- FFmpeg is offered only when the managed build is more than 90 days old.
+- A release that has been public for less than three days is not offered by maintenance. "Try latest" can install it, for any of the tools, after showing its age.
+- FFmpeg is offered when its stable version number increases, not for each daily build.
 - A checksum mismatch, a missing checksum, an unexpected archive, a network failure or a cancellation leaves every active tool unchanged.
 - A managed file changed, removed or added after installation blocks downloads, and is not executed.
 - Each tool can go back to its previous source with one action and without a network connection.

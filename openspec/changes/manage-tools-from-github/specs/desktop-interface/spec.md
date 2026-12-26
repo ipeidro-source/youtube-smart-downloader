@@ -75,7 +75,7 @@ The system SHALL explain which app-managed tool is altered, missing or unusable 
 - **THEN** no source changes, downloads remain blocked and the alternatives are still accessible.
 
 ### Requirement: Tool view
-The system SHALL provide a tool view that shows by default only the notices and the actions to try the latest yt-dlp, switch to app-managed tools and go back, and places technical details and options in an advanced section.
+The system SHALL provide a tool view that shows by default only the notices and the actions to try the latest release of each tool, switch to app-managed tools and go back, and places technical details and options in an advanced section.
 
 #### Scenario: Default view
 - **WHEN** the user opens the tool view

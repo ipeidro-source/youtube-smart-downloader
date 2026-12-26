@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Release discovery
-The system SHALL look for newer official GitHub releases of the active app-managed tools at startup, in the background, and reuse successful results for six hours.
+The system SHALL look for newer GitHub releases of the active app-managed tools at startup, in the background, and reuse successful results for six hours.
 
 #### Scenario: Newer release
 - **WHEN** discovery finds an eligible release newer than the active managed version
@@ -24,7 +24,7 @@ The system SHALL look for newer official GitHub releases of the active app-manag
 - **THEN** GitHub is not queried for that tool, and its update state is reported as not managed by the application.
 
 ### Requirement: Release waiting period
-The system SHALL offer in installation and updates only releases that have been public for at least three days, except when the user explicitly requests the latest yt-dlp.
+The system SHALL offer in installation and updates only stable releases that have been public for at least three days, or nightly ones for a yt-dlp in the nightly channel, except when the user explicitly requests the latest release of a tool.
 
 #### Scenario: Recent release
 - **WHEN** the newest release of a tool has been public for less than three days
@@ -34,20 +34,24 @@ The system SHALL offer in installation and updates only releases that have been 
 - **WHEN** every release newer than the active version has been public for less than three days
 - **THEN** no update is offered for that tool.
 
-#### Scenario: Latest yt-dlp requested
-- **WHEN** the user requests the latest yt-dlp and it has been public for less than three days
+#### Scenario: Latest release requested
+- **WHEN** the user requests the latest release of yt-dlp, Deno or FFmpeg and it has been public for less than three days
 - **THEN** the confirmation states how long it has been public and warns about the risk, and the user can still install it.
 
-### Requirement: FFmpeg update cadence
-The system SHALL offer a newer FFmpeg build only when the active app-managed build is more than 90 days old according to its release date.
+### Requirement: FFmpeg stable versions
+The system SHALL use only stable FFmpeg builds and SHALL offer an update only when the stable version number is higher than the active app-managed one.
 
-#### Scenario: Recent build
-- **WHEN** the active managed FFmpeg build is 90 days old or less and a newer one exists
-- **THEN** no FFmpeg update is offered.
-
-#### Scenario: Old build
-- **WHEN** the active managed FFmpeg build is more than 90 days old and a newer eligible one exists
+#### Scenario: New stable version
+- **WHEN** an eligible build has a higher stable version, for example 9.1.1 when 9.1 is active
 - **THEN** the update is offered for FFmpeg and ffprobe together.
+
+#### Scenario: New build of the same version
+- **WHEN** a newer build exists with the same stable version number
+- **THEN** no update is offered, and the user can still request it with "Try latest".
+
+#### Scenario: Development builds
+- **WHEN** upstream publishes development builds next to the stable ones
+- **THEN** they are never offered or installed.
 
 ### Requirement: Switch to managed tools
 The system SHALL keep using the working copies the user already has until the user accepts replacing them with app-managed ones.
@@ -82,7 +86,7 @@ The system SHALL check availability and usable version responses for yt-dlp, FFm
 
 #### Scenario: Missing tool
 - **WHEN** a required tool is absent or unusable
-- **THEN** downloads are blocked and the application offers to download it from its official GitHub release.
+- **THEN** downloads are blocked and the application offers to download it from GitHub.
 
 #### Scenario: Working tools
 - **WHEN** all required local tools are usable
@@ -181,10 +185,10 @@ While winget maintenance is enabled, the system SHALL use the pins reported by w
 - **THEN** no package is updated, the reason is reported and working tools remain usable.
 
 ### Requirement: App-managed tool installation
-The system SHALL install official GitHub releases of yt-dlp, Deno and FFmpeg/ffprobe only after user confirmation, and SHALL activate a tool only after the SHA-256 of the downloaded file matches the checksum published for the same release and its executables report a usable version.
+The system SHALL install yt-dlp and Deno from their official GitHub releases, and FFmpeg/ffprobe from the GitHub builds linked by ffmpeg.org, only after user confirmation, and SHALL activate a tool only after the SHA-256 of the downloaded file matches the checksum published for the same release and its executables report a usable version.
 
 #### Scenario: Confirmation
-- **WHEN** the user requests an installation or the latest yt-dlp
+- **WHEN** the user requests an installation or the latest release of a tool
 - **THEN** the tools, versions, source and approximate download size are shown, and they are downloaded only after confirmation.
 
 #### Scenario: Nightly
