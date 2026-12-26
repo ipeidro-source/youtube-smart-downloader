@@ -12,7 +12,7 @@ import pytest
 from youtube_smart_downloader.app import App, language_options
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
 from youtube_smart_downloader.tool_updates import PinState, UpdateState
-from youtube_smart_downloader.tools import SPECS, ToolStatus
+from youtube_smart_downloader.tools import SPECS, ToolPaths, ToolStatus
 
 
 def test_close_waits_for_worker_and_requests_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -270,7 +270,7 @@ def test_txt_name_is_forwarded_to_the_download_job(
     )
     App._start(app)
     # The job runs the executable that the tool check approved.
-    assert create.call_args.kwargs == {"yt_dlp": "/checked/yt-dlp"}
+    assert create.call_args.kwargs == {"tools": ToolPaths(yt_dlp="/checked/yt-dlp")}
     assert engine.download.call_args.kwargs["batch_name"] == "My links"
     assert engine.download.call_args.args[3].playlist_subfolder
 

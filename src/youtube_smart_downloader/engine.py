@@ -43,7 +43,7 @@ from .storage import (
     write_report,
 )
 from .subtitles import clip_subrip
-from .tools import ToolManager, resolve_yt_dlp
+from .tools import ToolManager, ToolPaths
 
 
 class DownloadEngine:
@@ -54,11 +54,11 @@ class DownloadEngine:
         status: Callable[[str], None],
         progress: Callable[[int, int, str], None],
         *,
-        yt_dlp: str = "",
+        tools: ToolPaths | None = None,
     ) -> None:
         self.status = status
-        # Fixed for the whole job, so every step runs the executable that was checked.
-        self.yt_dlp = yt_dlp or resolve_yt_dlp()
+        # Fixed for the whole job, so every step runs the executables that were checked.
+        self.tools = tools or ToolPaths.in_path()
         self.progress = progress
         self.cancel_event = threading.Event()
         self.runner = ProcessRunner(self.cancel_event)
@@ -67,8 +67,7 @@ class DownloadEngine:
 
     def missing_tools(self) -> list[str]:
         """Return the names of the required tools that were not found."""
-        missing = [] if self.yt_dlp and Path(self.yt_dlp).is_file() else ["yt-dlp"]
-        return missing + [tool for tool in ("ffmpeg", "ffprobe", "deno") if not shutil.which(tool)]
+        return self.tools.missing()
 
     def cancel(self) -> None:
         """Ask the running job to stop. It can be called from another thread."""
@@ -83,6 +82,17 @@ class DownloadEngine:
             directory.mkdir(parents=True, exist_ok=True)
         report["directory"] = str(directory)
         return directory
+
+    def _tool_locations(self) -> list[str]:
+        """Make yt-dlp use the same copies as the application, whatever PATH contains."""
+        arguments = []
+        # yt-dlp looks for ffprobe next to ffmpeg. Copies in separate folders can only come
+        # from PATH, where yt-dlp finds them by itself.
+        if self.tools.ffmpeg and Path(self.tools.ffmpeg).parent == Path(self.tools.ffprobe).parent:
+            arguments += ["--ffmpeg-location", self.tools.ffmpeg]
+        if self.tools.deno:
+            arguments += ["--js-runtimes", f"deno:{self.tools.deno}"]
+        return arguments
 
     def _run(
         self, arguments: list[str], *, json_output: bool = False, current: int = 0, total: int = 1
@@ -104,10 +114,11 @@ class DownloadEngine:
         try:
             return self.runner.run(
                 [
-                    self.yt_dlp,
+                    self.tools.yt_dlp,
                     "--ignore-config",
                     "--encoding",
                     "utf-8",
+                    *self._tool_locations(),
                     *(
                         ["--impersonate", self.impersonation]
                         if self.impersonation != "auto"
@@ -166,7 +177,16 @@ class DownloadEngine:
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("No final media file was produced")
         output = self.runner.run(
-            ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
+            [
+                self.tools.ffprobe,
+                "-v",
+                "error",
+                "-show_format",
+                "-show_streams",
+                "-of",
+                "json",
+                str(path),
+            ],
             capture_all=True,
         )
         data = json.loads(output)
@@ -507,7 +527,7 @@ class DownloadEngine:
                 path = clipped
             subtitle_files.append(path)
         command = [
-            "ffmpeg",
+            self.tools.ffmpeg,
             "-nostdin",
             "-y",
             "-v",
@@ -630,7 +650,7 @@ class DownloadEngine:
             if missing:
                 raise RuntimeError("Missing tools: " + ", ".join(missing))
             if prefs.impersonation != "auto":
-                targets = ToolManager(self.cancel_event).impersonation_targets(self.yt_dlp)
+                targets = ToolManager(self.cancel_event).impersonation_targets(self.tools.yt_dlp)
                 if prefs.impersonation not in targets:
                     raise ValueError(
                         "Impersonation profile unavailable. Choose Automatic or update yt-dlp."

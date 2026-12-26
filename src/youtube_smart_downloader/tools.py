@@ -17,34 +17,58 @@ from typing import Literal
 from .processes import Cancelled, ProcessRunner
 from .settings import config_file
 from .storage import atomic_text
-from .yt_dlp_source import Source, SourceState, SourceStore
+from .tool_source import (
+    DENO_DISTRIBUTION,
+    FFMPEG_DISTRIBUTION,
+    YT_DLP_DISTRIBUTION,
+    Distribution,
+    Source,
+    SourceState,
+    SourceStore,
+)
 
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """External tool that the application needs, and its winget package."""
+    """External tool that the application needs, and where it can come from."""
 
     name: str
+    # Its winget package.
     package: str
     description: str
     version_pattern: str
+    # What the application downloads from GitHub to provide it.
+    distribution: Distribution
 
 
 SPECS = (
     ToolSpec(
-        "yt-dlp", "yt-dlp.yt-dlp", "YouTube metadata and downloads", r"^(\d{4}\.\d{2}\.\d{2}\S*)"
+        "yt-dlp",
+        "yt-dlp.yt-dlp",
+        "YouTube metadata and downloads",
+        r"^(\d{4}\.\d{2}\.\d{2}\S*)",
+        YT_DLP_DISTRIBUTION,
     ),
     ToolSpec(
-        "ffmpeg", "yt-dlp.FFmpeg", "Video/audio merging and conversion", r"^ffmpeg version (\S+)"
+        "ffmpeg",
+        "yt-dlp.FFmpeg",
+        "Video/audio merging and conversion",
+        r"^ffmpeg version (\S+)",
+        FFMPEG_DISTRIBUTION,
     ),
     ToolSpec(
         "ffprobe",
         "yt-dlp.FFmpeg",
         "Downloaded media validation (included with FFmpeg)",
         r"^ffprobe version (\S+)",
+        FFMPEG_DISTRIBUTION,
     ),
     ToolSpec(
-        "deno", "DenoLand.Deno", "JavaScript runtime used by yt-dlp", r"^deno (\d+\.\d+\.\d+\S*)"
+        "deno",
+        "DenoLand.Deno",
+        "JavaScript runtime used by yt-dlp",
+        r"^deno (\d+\.\d+\.\d+\S*)",
+        DENO_DISTRIBUTION,
     ),
 )
 
@@ -87,7 +111,6 @@ class ToolStatus:
     other_copies: tuple[ToolCopy, ...] = ()
     # Version that winget offers for its own copy when another one hides it.
     inactive_update: str = ""
-    # Only meaningful for yt-dlp; the other tools always come from PATH.
     source: Source = Source()
 
     @property
@@ -147,24 +170,50 @@ def executable_origin(path: str, package: str) -> Origin:
     return "winget" if f"/winget/packages/{package.lower()}_" in resolved else "other"
 
 
-def resolve_yt_dlp() -> str:
-    """Return the absolute path of the first yt-dlp in PATH, or an empty string.
+def resolve_in_path(name: str) -> str:
+    """Return the absolute path of the first copy of a tool in PATH, or an empty string.
 
     Launching the bare name could start a different copy: Windows does not search in
     the same order as shutil.which.
     """
-    found = shutil.which(YT_DLP.name)
+    found = shutil.which(name)
     return os.path.abspath(found) if found else ""
 
 
-def active_yt_dlp(statuses: list[ToolStatus]) -> str:
-    """Return the yt-dlp path already resolved by a tool check, or an empty string."""
-    return next((s.path for s in statuses if s.spec.name == YT_DLP.name), "")
+@dataclass(frozen=True)
+class ToolPaths:
+    """Absolute path of the active copy of each tool; empty when there is none."""
+
+    yt_dlp: str = ""
+    ffmpeg: str = ""
+    ffprobe: str = ""
+    deno: str = ""
+
+    @classmethod
+    def in_path(cls) -> ToolPaths:
+        """Resolve every tool from PATH, without checking them."""
+        return cls(*(resolve_in_path(n) for n in ("yt-dlp", "ffmpeg", "ffprobe", "deno")))
+
+    @classmethod
+    def active(cls, statuses: list[ToolStatus]) -> ToolPaths:
+        """Collect the paths already resolved by a tool check."""
+        paths = {status.spec.name: status.path for status in statuses}
+        return cls(*(paths.get(n, "") for n in ("yt-dlp", "ffmpeg", "ffprobe", "deno")))
+
+    def missing(self) -> list[str]:
+        """Return the names of the tools whose file does not exist."""
+        paths = {
+            "yt-dlp": self.yt_dlp,
+            "ffmpeg": self.ffmpeg,
+            "ffprobe": self.ffprobe,
+            "deno": self.deno,
+        }
+        return [name for name, path in paths.items() if not path or not Path(path).is_file()]
 
 
-def find_winget_yt_dlp() -> str:
+def find_winget_copy(spec: ToolSpec) -> str:
     """Return the winget copy even if another one comes first in PATH, or an empty string."""
-    copies = find_other_copies(YT_DLP, "")
+    copies = find_other_copies(spec, "")
     return next((copy.path for copy in copies if copy.origin == "winget"), "")
 
 
@@ -205,11 +254,23 @@ class ToolManager:
         self,
         cancel_event: threading.Event,
         cache_path: Path | None = None,
-        store: SourceStore | None = None,
+        tools_folder: Path | None = None,
     ) -> None:
         self.runner = ProcessRunner(cancel_event)
-        self.store = store or SourceStore()
+        self.stores = {
+            spec.distribution: SourceStore(spec.distribution, tools_folder) for spec in SPECS
+        }
         self.cache_path = cache_path or config_file().with_name("tool-updates.json")
+
+    def store(self, distribution: Distribution) -> SourceStore:
+        """Return the record of the chosen source of a distribution."""
+        return self.stores[distribution]
+
+    @staticmethod
+    def programs(distribution: Distribution) -> list[tuple[ToolSpec, str]]:
+        """List the tools of a distribution with their file names."""
+        specs = [spec for spec in SPECS if spec.distribution is distribution]
+        return list(zip(specs, distribution.executables, strict=True))
 
     def impersonation_targets(self, yt_dlp: str) -> list[str]:
         """Only advertise installed browser families; probing never needs the network."""
@@ -226,38 +287,42 @@ class ToolManager:
     def probe(self) -> list[ToolStatus]:
         """Run every tool to get its version. It does not use the network."""
         result = []
-        for spec in SPECS:
+        for distribution in dict.fromkeys(spec.distribution for spec in SPECS):
             self.runner.check_cancelled()
-            if spec is YT_DLP:
-                state = self.store.load()
-                status = self.check_yt_dlp(state, state.chosen)
-                # Without the chosen copy, the others are what can replace it.
-                if status.path or state.chosen.kind != "path":
-                    copies = find_other_copies(spec, status.path)
+            state = self.store(distribution).load()
+            for status in self.check_distribution(distribution, state, state.chosen):
+                # Without the chosen copy, the others are what can replace it. Only yt-dlp
+                # has copies worth listing: the others are not offered as managed tools yet.
+                if status.spec is YT_DLP and (status.path or state.chosen.kind != "path"):
+                    copies = find_other_copies(status.spec, status.path)
                     status = replace(status, other_copies=copies)
                 result.append(status)
-                continue
-            path = shutil.which(spec.name)
-            result.append(
-                self._check(ToolStatus(spec, path=path))
-                if path
-                else ToolStatus(spec, error="Not found on PATH")
-            )
         return result
 
-    def check_yt_dlp(self, state: SourceState, source: Source) -> ToolStatus:
-        """Check one source of yt-dlp; a managed copy only runs if it is intact."""
-        if source.kind == "managed":
-            path = str(self.store.path(source)) if source.version else ""
-            status = ToolStatus(YT_DLP, path=path, source=source)
-            problem = self.store.problem(state, source)
-            return replace(status, error=problem) if problem else self._check(status)
-        if source.kind == "winget":
-            path, missing = find_winget_yt_dlp(), "The copy installed by winget was not found"
-        else:
-            path, missing = resolve_yt_dlp(), "Not found on PATH"
-        status = ToolStatus(YT_DLP, path=path, source=source)
-        return self._check(status) if path else replace(status, error=missing)
+    def check_distribution(
+        self, distribution: Distribution, state: SourceState, source: Source
+    ) -> list[ToolStatus]:
+        """Check one source of the tools of a distribution.
+
+        The programs of a managed copy only run if all its files are intact.
+        """
+        store = self.store(distribution)
+        problem = store.problem(state, source) if source.kind == "managed" else ""
+        result = []
+        for spec, executable in self.programs(distribution):
+            missing = ""
+            if source.kind == "managed":
+                path = str(store.path(source, executable)) if source.version else ""
+            elif source.kind == "winget":
+                path, missing = find_winget_copy(spec), "The copy installed by winget was not found"
+            else:
+                path, missing = resolve_in_path(spec.name), "Not found on PATH"
+            status = ToolStatus(spec, path=path, source=source)
+            if problem or not path:
+                result.append(replace(status, error=problem or missing))
+            else:
+                result.append(self._check(status))
+        return result
 
     def _check(self, status: ToolStatus) -> ToolStatus:
         """Run the tool to complete its version, or the error that prevents using it."""

@@ -21,7 +21,7 @@ From the upstream repositories:
 - The release workflow of yt-dlp signs the checksum file with a key stored as a secret of the same GitHub repository.
 - yt-dlp accepts `--ffmpeg-location` and `--js-runtimes deno:PATH`.
 
-**Not verified:** the GitHub API responses for these repositories, because the environment where this was written cannot reach them. PR 1 must confirm the fields used below before relying on them.
+The GitHub API returns `tag_name`, `draft`, `prerelease` and `published_at` for the releases of the four repositories. The yt-dlp and Deno releases are marked immutable, so their files cannot change after publication; the FFmpeg ones are not.
 
 ## Decisions
 
@@ -75,16 +75,16 @@ The publication date is needed for the waiting period, and dated tags for FFmpeg
 
 ### Storage
 
-The folder stays `%LOCALAPPDATA%\YouTubeSmartDownloader\tools`, with one folder per tool and version. The state records, for each tool, the chosen source, the previous one and the SHA-256 of **every** extracted file. The state of version 0.3 is read as the yt-dlp part of the new one, so that a chosen source survives the update.
+The folder stays `%LOCALAPPDATA%\YouTubeSmartDownloader\tools`, with one folder per tool and version. Each download (yt-dlp, Deno, FFmpeg with ffprobe) has its own state file, which records the chosen source, the previous one and the SHA-256 of **every** extracted file. Separate files keep a damaged record from affecting the other tools, and yt-dlp keeps the location of version 0.3, whose state is still read. Version 0.3 cannot read the new format: going back to it asks the user to choose yt-dlp again.
 
-- Archives are extracted only after their checksum matches, to a temporary folder in the same volume. Only the expected executables, DLL files and license are extracted; absolute paths, `..` and oversize entries reject the archive.
+- Archives are extracted only after their checksum matches, to the folder of that version, which is not used until the state names it. Only the expected executables, DLL files and license are extracted; absolute paths, `..` and oversize entries reject the archive.
 - A tool becomes active by replacing the state file atomically, after it has run and reported a version.
 - When several tools are installed together, each one is activated on its own. If one fails, those already activated stay and the failure names the tool.
 - The active and the previous versions are kept, which can reach about 700 MB for all tools. Older ones are deleted after a successful activation.
 
 ### Integrity in use
 
-Every tool check compares each file with its recorded hash before running anything, and an unexpected executable or DLL in the folder counts as altered, because Windows would load it. This means hashing about 325 MB per check. PR 1 must measure it on Windows. If it delays startup noticeably, the tools are hashed in parallel; the check is not dropped.
+Every tool check compares each file with its recorded hash before running anything, and any unexpected file in the folder counts as altered, because Windows would load an added DLL and yt-dlp an added plugin. Only the files that Windows Explorer creates are ignored. This means hashing about 325 MB per check. It took 0.25 seconds in total on a Linux container; it must still be measured on Windows before PR 2 is accepted. If it delays startup noticeably, the tools are hashed in parallel; the check is not dropped.
 
 ### Absolute paths
 

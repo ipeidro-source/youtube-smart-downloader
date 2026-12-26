@@ -9,6 +9,7 @@ from pathlib import Path
 import customtkinter as ctk
 
 from . import APP_NAME
+from .tool_source import CHANNELS, Channel, Source
 from .tool_updates import (
     ToolUpdate,
     UpdateError,
@@ -18,7 +19,6 @@ from .tool_updates import (
     tool_label,
 )
 from .tools import YT_DLP, Origin, ToolStatus
-from .yt_dlp_source import CHANNELS, Channel, Source
 
 SHADOWED_NOTICE = (
     "This app is using another copy of yt-dlp, not the one winget keeps up to date. "

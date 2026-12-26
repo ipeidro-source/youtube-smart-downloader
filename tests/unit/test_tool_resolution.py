@@ -20,10 +20,11 @@ from youtube_smart_downloader.tools import (
     Origin,
     ToolCopy,
     ToolManager,
+    ToolPaths,
     ToolStatus,
     executable_origin,
     find_other_copies,
-    resolve_yt_dlp,
+    resolve_in_path,
 )
 from youtube_smart_downloader.tools_view import (
     SHADOWED_NOTICE,
@@ -87,8 +88,8 @@ FOREIGN_COPY = ToolCopy(f"/synthetic/pip/{FILE_NAME}", "other")
 
 def test_first_copy_in_path_is_active_and_absolute(folders: Folders) -> None:
     first, _second = folders("venv", WINGET_FOLDER)
-    assert same(resolve_yt_dlp(), first)
-    assert os.path.isabs(resolve_yt_dlp())
+    assert same(resolve_in_path("yt-dlp"), first)
+    assert os.path.isabs(resolve_in_path("yt-dlp"))
 
 
 def test_missing_yt_dlp_resolves_to_nothing(
@@ -96,7 +97,7 @@ def test_missing_yt_dlp_resolves_to_nothing(
 ) -> None:
     folders()
     monkeypatch.setenv("PATH", str(tmp_path / "absent"))
-    assert resolve_yt_dlp() == ""
+    assert resolve_in_path("yt-dlp") == ""
 
 
 def test_relative_path_entry_is_made_absolute(
@@ -105,7 +106,7 @@ def test_relative_path_entry_is_made_absolute(
     add_copy(tmp_path / "tools")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", "tools")
-    assert os.path.isabs(resolve_yt_dlp())
+    assert os.path.isabs(resolve_in_path("yt-dlp"))
 
 
 def test_origin_depends_on_the_exact_package_folder() -> None:
@@ -212,7 +213,7 @@ def test_impersonation_query_uses_the_given_executable() -> None:
 
 
 def test_engine_runs_the_given_executable_for_metadata_and_downloads() -> None:
-    engine = DownloadEngine(Mock(), Mock(), yt_dlp="/synthetic/yt-dlp")
+    engine = DownloadEngine(Mock(), Mock(), tools=ToolPaths(yt_dlp="/synthetic/yt-dlp"))
     engine.runner.run = Mock(return_value="{}")  # type: ignore[method-assign]
     engine._metadata("https://youtu.be/abcdefghijk")
     engine._run(["--load-info-json", "media.json"])
@@ -227,12 +228,12 @@ def test_engine_keeps_its_executable_when_path_changes(
     active, *_ = folders("venv")
     engine = DownloadEngine(Mock(), Mock())
     monkeypatch.setenv("PATH", str(Path(add_copy(tmp_path / "later")).parent))
-    assert same(engine.yt_dlp, active)
+    assert same(engine.tools.yt_dlp, active)
 
 
 def test_engine_reports_yt_dlp_missing_if_the_file_disappears(folders: Folders) -> None:
     active, *_ = folders("venv")
-    engine = DownloadEngine(Mock(), Mock(), yt_dlp=active)
+    engine = DownloadEngine(Mock(), Mock(), tools=ToolPaths(yt_dlp=active))
     assert "yt-dlp" not in engine.missing_tools()
     Path(active).unlink()
     assert "yt-dlp" in engine.missing_tools()
