@@ -13,12 +13,15 @@ from .requests import DownloadRequest, parse_time_range
 
 @dataclass(frozen=True)
 class YouTubeInput:
+    """Kind of a YouTube link, with a canonical URL for each possible meaning."""
+
     kind: Literal["video", "playlist", "ambiguous"]
     video_url: str = ""
     playlist_url: str = ""
 
 
 def classify_url(url: str) -> YouTubeInput:
+    """Identify the video or playlist of a link. Raise ValueError if it has none."""
     if not valid_youtube_url(url):
         raise ValueError("Enter a YouTube video or playlist HTTP(S) link")
     parsed = urlparse(url.strip())
@@ -47,6 +50,8 @@ def classify_url(url: str) -> YouTubeInput:
 
 @dataclass
 class TextImport:
+    """Valid requests of a text file, and the lines that were left out."""
+
     links: list[str] = field(default_factory=list)
     requests: list[DownloadRequest] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
@@ -54,6 +59,7 @@ class TextImport:
 
 
 def parse_text_links(text: str) -> TextImport:
+    """Read one link per line, optionally followed by its start and end times."""
     result = TextImport()
     seen: dict[DownloadRequest, int] = {}
     for number, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):

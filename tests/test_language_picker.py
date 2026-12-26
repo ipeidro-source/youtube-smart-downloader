@@ -10,7 +10,6 @@ import pytest
 from youtube_smart_downloader.app import language_options
 from youtube_smart_downloader.language_picker import LanguagePicker
 
-
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows desktop Tk")
 
 

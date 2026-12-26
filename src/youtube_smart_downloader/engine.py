@@ -8,41 +8,42 @@ import re
 import shutil
 import threading
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .core import (
-    Preferences,
-    download_args,
-    describe_format,
     PLAYER_CHALLENGE_HINT,
+    Preferences,
+    TrackPlan,
+    describe_format,
+    download_args,
     player_challenge_failed,
+    resolve_tracks,
     safe_name,
     select_audio,
-    resolve_tracks,
-    TrackPlan,
     select_video,
     valid_youtube_url,
 )
-from .processes import Cancelled as Cancelled
 from .inputs import classify_url
-from .requests import DownloadRequest, TimeRange
-from .processes import ProcessRunner
-from .subtitles import clip_subrip
 from .languages import container_language
-from .tools import ToolManager, resolve_yt_dlp
+from .processes import Cancelled as Cancelled
+from .processes import ProcessRunner
+from .requests import DownloadRequest, TimeRange
 from .storage import (
     DownloadReport,
-    archive_video,
     archive_clip,
-    clip_key,
-    read_clip_archive,
+    archive_video,
     atomic_text,
+    clip_key,
     publish_file,
     read_archive,
+    read_clip_archive,
     write_report,
 )
+from .subtitles import clip_subrip
+from .tools import ToolManager, resolve_yt_dlp
 
 
 class DownloadEngine:
@@ -65,10 +66,12 @@ class DownloadEngine:
         self.impersonation = "auto"
 
     def missing_tools(self) -> list[str]:
+        """Return the names of the required tools that were not found."""
         missing = [] if self.yt_dlp and Path(self.yt_dlp).is_file() else ["yt-dlp"]
         return missing + [tool for tool in ("ffmpeg", "ffprobe", "deno") if not shutil.which(tool)]
 
     def cancel(self) -> None:
+        """Ask the running job to stop. It can be called from another thread."""
         self.cancel_event.set()
 
     @staticmethod
@@ -177,7 +180,8 @@ class DownloadEngine:
         ):
             expected_audio = len(plan.audios) if plan else 1
             raise RuntimeError(
-                f"The final file must contain one video and exactly {expected_audio} valid audio track(s), with positive duration"
+                f"The final file must contain one video and exactly {expected_audio} "
+                "valid audio track(s), with positive duration"
             )
         expected_container = "matroska" if plan and plan.container == "mkv" else "mp4"
         if expected_container not in str(container.get("format_name", "")).split(","):
@@ -192,6 +196,7 @@ class DownloadEngine:
                 audio + subs,
                 [a.detected_language for a in plan.audios]
                 + [x["language"] for x in plan.subtitles],
+                strict=False,
             ):
                 tags = stream.get("tags", {})
                 if tags.get("language", "und") != container_language(language):
@@ -292,7 +297,8 @@ class DownloadEngine:
             reason=choice.reason,
         )
         self.status(
-            f"Original/default audio: {original.detected_language} ({'verified' if original.verified else 'unverified extractor preference'})"
+            f"Original/default audio: {original.detected_language} "
+            f"({'verified' if original.verified else 'unverified extractor preference'})"
         )
         for label, missing in (
             ("audio", plan.missing_audio),
@@ -376,11 +382,13 @@ class DownloadEngine:
                 # Only remove the invalid generated output in our private workdir.
                 staged.unlink()
         self.status(
-            f"Downloading: {title} | audio {', '.join(a.detected_language for a in plan.audios)}; {plan.container.upper()}"
+            f"Downloading: {title} | audio {', '.join(a.detected_language for a in plan.audios)}; "
+            f"{plan.container.upper()}"
         )
         for subtitle in plan.subtitles:
             self.status(
-                f"Subtitles: {subtitle['language']} ({'automatic' if subtitle['source'] == 'automatic_captions' else 'published'})"
+                f"Subtitles: {subtitle['language']} "
+                f"({'automatic' if subtitle['source'] == 'automatic_captions' else 'published'})"
             )
         if not ready:
             # Download exactly the metadata whose language we inspected, without a second
@@ -440,7 +448,8 @@ class DownloadEngine:
         else:
             archive_video(directory, video_id)
         report["downloaded"].append(
-            f"{title}: {', '.join(a.detected_language for a in plan.audios)} ({plan.container.upper()})"
+            f"{title}: {', '.join(a.detected_language for a in plan.audios)} "
+            f"({plan.container.upper()})"
         )
         try:
             shutil.rmtree(workdir)
@@ -578,6 +587,7 @@ class DownloadEngine:
         *,
         batch_name: str | None = None,
     ) -> DownloadReport:
+        """Download a video, a playlist or a batch of videos and return the report."""
         prefs.validate()
         self.impersonation = prefs.impersonation
         single_range = None
@@ -598,7 +608,7 @@ class DownloadEngine:
         elif not valid_youtube_url(url):
             raise ValueError("Enter a valid YouTube HTTP(S) link")
         directory.mkdir(parents=True, exist_ok=True)
-        session = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        session = datetime.now(UTC).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8]
         report: DownloadReport = {
             "schema_version": 3,
             "impersonation": prefs.impersonation,

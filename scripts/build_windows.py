@@ -1,12 +1,12 @@
 """Shared local/CI Windows build recipe, including CustomTkinter assets."""
 
-from pathlib import Path
-import os
 import argparse
-from importlib.metadata import distribution
 import json
+import os
 import shutil
 import sys
+from importlib.metadata import distribution
+from pathlib import Path
 
 import PyInstaller.__main__
 
@@ -90,6 +90,7 @@ def prepare_notices(root: Path, target: Path) -> None:
 
 
 def main() -> None:
+    """Build the executable and its release documents in the distribution directory."""
     if os.name != "nt":
         raise SystemExit("The Windows executable must be built on Windows")
     root = Path(__file__).resolve().parents[1]

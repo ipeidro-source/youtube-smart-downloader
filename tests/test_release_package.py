@@ -2,13 +2,12 @@
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import runpy
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = runpy.run_path(str(ROOT / "scripts/package_release.py"))

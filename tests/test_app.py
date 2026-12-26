@@ -1,8 +1,8 @@
 """UI lifecycle checks without creating a display or running an event loop."""
 
-from types import SimpleNamespace
-import threading
 import queue
+import threading
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest

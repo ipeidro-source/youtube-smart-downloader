@@ -4,8 +4,8 @@ import pytest
 
 from youtube_smart_downloader.core import (
     Preferences,
-    download_args,
     describe_format,
+    download_args,
     language_matches,
     output_template,
     player_challenge_failed,
@@ -14,7 +14,6 @@ from youtube_smart_downloader.core import (
     select_video,
     valid_youtube_url,
 )
-
 
 FORMATS = [
     {"format_id": "v1080", "height": 1080, "vcodec": "avc1", "acodec": "none", "tbr": 1500},

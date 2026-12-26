@@ -6,10 +6,10 @@ import json
 import re
 import shutil
 from collections import deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
-from typing import Callable
 
 from .processes import Cancelled
 from .settings import config_file

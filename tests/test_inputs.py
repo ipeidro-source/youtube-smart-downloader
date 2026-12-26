@@ -45,7 +45,12 @@ def test_unsupported_inputs_are_rejected(url):
 
 def test_txt_preserves_order_and_reports_line_numbers_and_duplicates():
     result = parse_text_links(
-        "\ufeff# My links\n\nhttps://youtu.be/abcdefghijk\nhttps://www.youtube.com/watch?v=12345678901\nhttps://www.youtube.com/watch?v=abcdefghijk&t=5\ninvalid\nhttps://www.youtube.com/playlist?list=PL_x\nhttps://youtu.be/abcdefghijk?list=PL_x\n; comment\n] comment"
+        "\ufeff# My links\n\nhttps://youtu.be/abcdefghijk\n"
+        "https://www.youtube.com/watch?v=12345678901\n"
+        "https://www.youtube.com/watch?v=abcdefghijk&t=5\n"
+        "invalid\n"
+        "https://www.youtube.com/playlist?list=PL_x\n"
+        "https://youtu.be/abcdefghijk?list=PL_x\n; comment\n] comment"
     )
     assert result.links == [
         "https://www.youtube.com/watch?v=abcdefghijk",

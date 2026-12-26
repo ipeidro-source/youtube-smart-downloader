@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import tkinter as tk
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import customtkinter as ctk
 
 
 class LanguagePicker(ctk.CTkButton):
+    """Button that opens a searchable list of languages."""
+
     def __init__(
         self, master: Any, options: dict[str, str], command: Callable[[str], None]
     ) -> None:
@@ -18,13 +21,14 @@ class LanguagePicker(ctk.CTkButton):
         self.popup: tk.Toplevel | None = None
 
     def set(self, text: str) -> None:
+        """Change the text of the button."""
         self.configure(text=text)
 
     def _close(self) -> None:
         popup = self.popup
         self.popup = None
         if popup is not None:
-            if popup.grab_current() == popup:
+            if popup.grab_current() == popup:  # type: ignore[no-untyped-call]
                 popup.grab_release()
             self.winfo_toplevel().focus_set()
             popup.destroy()
@@ -120,7 +124,7 @@ class LanguagePicker(ctk.CTkButton):
         return self._scroll(-steps * 3 if event.delta > 0 else steps * 3)
 
     def _choose(self, _event: Any = None) -> str:
-        selected = self.listing.curselection()
+        selected = self.listing.curselection()  # type: ignore[no-untyped-call]
         if selected:
             label = self.listing.get(selected[0])
             self._close()

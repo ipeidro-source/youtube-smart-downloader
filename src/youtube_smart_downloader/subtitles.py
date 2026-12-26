@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-
 _TIMING = re.compile(
     r"^(\d{2,}):(\d{2}):(\d{2})[,.](\d{3})\s+-->\s+"
     r"(\d{2,}):(\d{2}):(\d{2})[,.](\d{3})(.*)$"
@@ -12,6 +11,8 @@ _TIMING = re.compile(
 
 
 def clip_subrip(text: str, start: float, end: float | None) -> str:
+    """Keep the SubRip cues inside the range and move them to start at zero."""
+
     def milliseconds(parts: tuple[str, ...]) -> int:
         h, m, s, ms = map(int, parts)
         return ((h * 60 + m) * 60 + s) * 1000 + ms

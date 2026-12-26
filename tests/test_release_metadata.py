@@ -1,14 +1,13 @@
 """Reject inconsistent release identities and invalid native Windows versions."""
 
 import ast
+import shutil
 from dataclasses import replace
 from pathlib import Path
-import shutil
 
 import pytest
 
 from youtube_smart_downloader.release_metadata import load_release_metadata
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,7 +24,7 @@ def test_release_identity_matches_project_owner_and_runtime():
 @pytest.mark.parametrize("version", ["1.2", "1.2.3rc1", "1.2.3.4", "65536.0.0", "1.-2.0"])
 def test_reject_versions_that_cannot_represent_a_stable_windows_release(version):
     with pytest.raises(ValueError):
-        replace(load_release_metadata(ROOT), version=version).version_tuple
+        _ = replace(load_release_metadata(ROOT), version=version).version_tuple
 
 
 def test_resource_preserves_unicode_quotes_and_backslashes():

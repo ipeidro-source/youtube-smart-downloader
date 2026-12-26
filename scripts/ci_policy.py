@@ -3,9 +3,9 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 from typing import Any
 
 GENERAL_DOCS = frozenset(
@@ -35,6 +35,7 @@ OPENSPEC_DOCUMENT = re.compile(
 
 
 def classify(paths: list[str], *, force_full: bool = False) -> dict[str, str]:
+    """Decide which validations the changed paths require. No paths means full validation."""
     full = force_full or not paths
     openspec = full
     for path in paths:
@@ -48,6 +49,7 @@ def classify(paths: list[str], *, force_full: bool = False) -> dict[str, str]:
 
 
 def git(*args: str) -> bytes:
+    """Run Git and return its raw output."""
     return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
 
 
@@ -74,6 +76,7 @@ def changed_paths(event: dict[str, Any], event_name: str) -> list[str]:
 
 
 def plan(event: dict[str, Any], event_name: str, reusable: bool) -> dict[str, str]:
+    """Return the validation plan of an event, or full validation if it is uncertain."""
     if (
         reusable
         or event_name not in {"pull_request", "push"}
@@ -88,6 +91,7 @@ def plan(event: dict[str, Any], event_name: str, reusable: bool) -> dict[str, st
 
 
 def evaluate(needs: dict[str, Any]) -> list[str]:
+    """Return the reasons why the job results do not satisfy the plan."""
     errors = []
     detection = needs.get("changes", {})
     if detection.get("result") != "success":
@@ -110,6 +114,7 @@ def evaluate(needs: dict[str, Any]) -> list[str]:
 
 
 def main() -> None:
+    """Write the plan as job outputs, or exit with an error if the results break it."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "result"))
     args = parser.parse_args()

@@ -9,9 +9,10 @@ import re
 import shutil
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import astuple, dataclass, replace
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Literal
 
 from .processes import Cancelled, ProcessRunner
 from .settings import config_file
@@ -21,6 +22,8 @@ from .yt_dlp_source import Source, SourceState, SourceStore
 
 @dataclass(frozen=True)
 class ToolSpec:
+    """External tool that the application needs, and its winget package."""
+
     name: str
     package: str
     description: str
@@ -57,6 +60,7 @@ YT_DLP_TIMEOUT_SECONDS = 30.0
 
 
 def windows_supported() -> bool:
+    """Check whether automatic tool maintenance is available on this system."""
     return os.name == "nt"
 
 
@@ -71,6 +75,8 @@ class ToolCopy:
 
 @dataclass(frozen=True)
 class ToolStatus:
+    """Result of checking the copy of a tool that is in use."""
+
     spec: ToolSpec
     path: str = ""
     version: str = ""
@@ -86,10 +92,12 @@ class ToolStatus:
 
     @property
     def usable(self) -> bool:
+        """True when the tool was found and ran correctly."""
         return bool(self.path and self.version and not self.error)
 
     @property
     def origin(self) -> Origin:
+        """Where the copy in use comes from."""
         if self.source.kind == "managed":
             return "managed"
         return executable_origin(self.path, self.spec.package)
@@ -189,6 +197,8 @@ def find_other_copies(spec: ToolSpec, active: str) -> tuple[ToolCopy, ...]:
 
 
 class ToolManager:
+    """Check, install and update the external tools."""
+
     CACHE_SECONDS = 6 * 60 * 60
 
     def __init__(
@@ -214,6 +224,7 @@ class ToolManager:
         return parse_impersonation_targets(output)
 
     def probe(self) -> list[ToolStatus]:
+        """Run every tool to get its version. It does not use the network."""
         result = []
         for spec in SPECS:
             self.runner.check_cancelled()
@@ -285,6 +296,7 @@ class ToolManager:
         return result
 
     def check_updates(self, statuses: list[ToolStatus]) -> list[ToolStatus]:
+        """Return the statuses with the updates that winget offers."""
         self.runner.check_cancelled()
         statuses = [
             replace(
@@ -354,7 +366,10 @@ class ToolManager:
                     message = 'Downloaded by this app; use "Try latest" in Tools to renew it'
                 else:
                     complete = complete and not status.usable
-                    message = "Update status unknown: executable is not a recognized winget portable installation"
+                    message = (
+                        "Update status unknown: executable is not a recognized "
+                        "winget portable installation"
+                    )
                 result.append(replace(status, update_message=message))
                 continue
             package = status.spec.package
@@ -408,7 +423,8 @@ class ToolManager:
                 result.append(
                     replace(
                         status,
-                        update_message="Update status unknown: package query failed or returned unrecognized data",
+                        update_message="Update status unknown: package query failed "
+                        "or returned unrecognized data",
                     )
                 )
             elif row[1] is not None:
@@ -459,7 +475,8 @@ class ToolManager:
         statuses = [s for s in statuses if not s.damaged]
         if not windows_supported() or not shutil.which("winget"):
             raise RuntimeError(
-                "Automatic maintenance requires Windows and winget. Install the listed tools manually and restart the app."
+                "Automatic maintenance requires Windows and winget. "
+                "Install the listed tools manually and restart the app."
             )
         for package in sorted({s.spec.package for s in statuses if not s.usable}):
             broken = any(s.spec.package == package and s.path for s in statuses)
@@ -504,6 +521,7 @@ class ToolManager:
 
 
 def parse_impersonation_targets(output: str) -> list[str]:
+    """Return the browser families that yt-dlp can impersonate."""
     families = set()
     for line in output.splitlines():
         columns = line.split()

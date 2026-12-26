@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import queue
 import argparse
 import json
 import os
+import queue
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from dataclasses import replace
-from pathlib import Path
 from functools import partial
-from typing import Any, Callable
+from pathlib import Path
+from typing import Any
 
 import customtkinter as ctk
 
@@ -19,14 +20,13 @@ from . import APP_NAME, __version__
 from .about import AboutWindow
 from .core import LANGUAGES, Preferences
 from .dialogs import dialog_open, filedialog, messagebox
-from .languages import LANGUAGE_NAMES
-from .language_picker import LanguagePicker
-from .inputs import classify_url, parse_text_links
-from .requests import DownloadRequest, parse_time_range
 from .engine import Cancelled, DownloadEngine
-from .settings import load, save
+from .inputs import classify_url, parse_text_links
+from .language_picker import LanguagePicker
+from .languages import LANGUAGE_NAMES
 from .managed_yt_dlp import ManagedYtDlp, Release, recovery_options
-from .tools import SPECS, YT_DLP, Recovery, ToolCopy, ToolManager, ToolStatus, active_yt_dlp
+from .requests import DownloadRequest, parse_time_range
+from .settings import load, save
 from .tool_updates import (
     PinState,
     ToolUpdate,
@@ -35,6 +35,7 @@ from .tool_updates import (
     available_updates,
     pending_updates,
 )
+from .tools import SPECS, YT_DLP, Recovery, ToolCopy, ToolManager, ToolStatus, active_yt_dlp
 from .tools_view import (
     CHANNEL_LABELS,
     NIGHTLY_WARNING,
@@ -52,6 +53,7 @@ from .yt_dlp_source import Channel, Source
 
 
 def language_options(audio: bool) -> dict[str, str]:
+    """Map the labels of the language lists to their codes, sorted by name."""
     names = dict(LANGUAGE_NAMES)
     if audio:
         names.update({"original": LANGUAGES["original"], "auto": LANGUAGES["auto"]})
@@ -61,6 +63,8 @@ def language_options(audio: bool) -> dict[str, str]:
 
 
 class App(ctk.CTk):
+    """Main window. Workers run in threads and report to it through a queue."""
+
     def __init__(self, *, hidden: bool = False) -> None:
         super().__init__()
         if hidden:
@@ -428,7 +432,8 @@ class App(ctk.CTk):
             "Required tools",
             "Downloads require these tools:\n\n"
             + details
-            + "\n\nInstall or repair them using winget?\nChoose No to exit. If you just installed them, restart the app first.",
+            + "\n\nInstall or repair them using winget?\n"
+            "Choose No to exit. If you just installed them, restart the app first.",
         ):
             self._install_missing()
         else:
@@ -509,7 +514,8 @@ class App(ctk.CTk):
             return
         if problems and not messagebox.askyesno(
             "Review import",
-            f"Found {len(imported.links)} unique video links, {len(imported.issues)} invalid lines and {len(imported.duplicates)} duplicates.\n\n"
+            f"Found {len(imported.links)} unique video links, "
+            f"{len(imported.issues)} invalid lines and {len(imported.duplicates)} duplicates.\n\n"
             + "\n".join(problems[:8])
             + "\n\nImport only the valid unique links? Full details are in the log.",
         ):
@@ -536,7 +542,7 @@ class App(ctk.CTk):
 
     def _selected_track(self, audio: bool) -> str | None:
         listing = self.audio_list if audio else self.subtitle_list
-        selection = listing.curselection()
+        selection = listing.curselection()  # type: ignore[no-untyped-call]
         values = self.audio_languages if audio else self.subtitle_languages
         return values[selection[0]] if selection else None
 
@@ -584,7 +590,7 @@ class App(ctk.CTk):
             (True, self.audio_list, self.audio_languages),
             (False, self.subtitle_list, self.subtitle_languages),
         ):
-            selection = listing.curselection()
+            selection = listing.curselection()  # type: ignore[no-untyped-call]
             selected_index = selection[0] if selection else 0
             listing.delete(0, "end")
             for language in values:
@@ -658,7 +664,10 @@ class App(ctk.CTk):
             if source.kind == "ambiguous":
                 choice = messagebox.askyesnocancel(
                     "Video or playlist?",
-                    "This link contains both a video and a playlist.\n\nYes: download the entire playlist.\nNo: download only this video.\nCancel: go back.",
+                    "This link contains both a video and a playlist.\n\n"
+                    "Yes: download the entire playlist.\n"
+                    "No: download only this video.\n"
+                    "Cancel: go back.",
                 )
                 if choice is None:
                     return
@@ -909,7 +918,12 @@ class App(ctk.CTk):
                     report = event[1]
                     self._set_busy(False)
                     self.bar.set(1)
-                    summary = f"Completed: {len(report['downloaded'])} downloaded; {len(report['archived'])} already archived; {len(report['omitted'])} skipped; {len(report['failed'])} errors.\nReport: {report['report_path']}"
+                    summary = (
+                        f"Completed: {len(report['downloaded'])} downloaded; "
+                        f"{len(report['archived'])} already archived; "
+                        f"{len(report['omitted'])} skipped; {len(report['failed'])} errors.\n"
+                        f"Report: {report['report_path']}"
+                    )
                     self._log(summary)
                     self.status_label.configure(
                         text="Finished with errors" if report["failed"] else "Finished"
@@ -939,7 +953,8 @@ class App(ctk.CTk):
                     if not self.closing:
                         messagebox.showinfo(
                             "Tool maintenance",
-                            f"{event[1]} The app will recheck tools. Restart it if Windows PATH has changed.",
+                            f"{event[1]} The app will recheck tools. "
+                            "Restart it if Windows PATH has changed.",
                         )
                         self._begin_tool_check()
                 elif kind == "error":
@@ -987,6 +1002,7 @@ class App(ctk.CTk):
 
 
 def main() -> None:
+    """Start the application, or only check its startup with --smoke-test."""
     parser = argparse.ArgumentParser(description="YouTube Smart Downloader")
     parser.add_argument("--smoke-test", type=Path, metavar="RESULT_JSON", help=argparse.SUPPRESS)
     args = parser.parse_args()

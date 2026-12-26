@@ -7,9 +7,8 @@ import pytest
 
 from youtube_smart_downloader.core import Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
-from youtube_smart_downloader.storage import archive_video
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
-
+from youtube_smart_downloader.storage import archive_video
 
 URL = "https://www.youtube.com/watch?v=abcdefghijk"
 METADATA = {

@@ -1,9 +1,9 @@
 """Application identity, project links and locally readable release licenses."""
 
-from pathlib import Path
 import os
 import sys
 import webbrowser
+from pathlib import Path
 
 import customtkinter as ctk
 
@@ -11,8 +11,9 @@ from . import APP_NAME, AUTHOR, COPYRIGHT, LICENSE_NAME, PROJECT_URL, SUPPORT_UR
 
 
 def license_text() -> str:
+    """Return the license and the third-party notices."""
     if getattr(sys, "frozen", False):
-        folder = Path(getattr(sys, "_MEIPASS")) / "release-docs"
+        folder = Path(sys._MEIPASS) / "release-docs"  # type: ignore[attr-defined]
         files = (folder / "LICENSE.txt", folder / "THIRD_PARTY_NOTICES.txt")
     else:
         root = Path(__file__).resolve().parents[2]
@@ -24,6 +25,8 @@ def license_text() -> str:
 
 
 class AboutWindow(ctk.CTkToplevel):
+    """Window with the version, links and licenses of the application."""
+
     def __init__(self, master: ctk.CTk) -> None:
         super().__init__(master)
         self.title(f"About {APP_NAME}")
@@ -46,7 +49,9 @@ class AboutWindow(ctk.CTkToplevel):
         ).pack(pady=(4, 10))
         ctk.CTkLabel(
             overview,
-            text="Built with Python and CustomTkinter.\nDownloads use yt-dlp; media processing uses FFmpeg.\nOnly download content you have permission to use.",
+            text="Built with Python and CustomTkinter.\n"
+            "Downloads use yt-dlp; media processing uses FFmpeg.\n"
+            "Only download content you have permission to use.",
             wraplength=460,
         ).pack(pady=(0, 14))
         links = ctk.CTkFrame(overview, fg_color="transparent")

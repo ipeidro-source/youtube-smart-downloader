@@ -49,7 +49,15 @@ python-preference = "only-managed"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
+select = ["E", "F", "I", "UP", "B", "D1"]
+# __init__ and magic methods are documented in their class.
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -57,6 +65,19 @@ testpaths = ["tests"]
 [tool.mypy]
 files = ["src", "scripts"]
 python_version = "3.11"
-check_untyped_defs = true
-disallow_untyped_defs = true
+strict = true
+
+[[tool.mypy.overrides]]
+# These packages publish no type information. pefile is only installed on Windows.
+module = ["customtkinter.*", "pefile.*", "PyInstaller.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# The windows inherit from CustomTkinter classes, which are untyped.
+module = [
+    "youtube_smart_downloader.about",
+    "youtube_smart_downloader.app",
+    "youtube_smart_downloader.language_picker",
+    "youtube_smart_downloader.tools_view",
+]
+disallow_subclassing_any = false
