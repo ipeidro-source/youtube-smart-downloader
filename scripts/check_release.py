@@ -1,4 +1,4 @@
-"""Reject tags that do not match the project version."""
+"""Reject releases that do not come from a tag matching the project version."""
 
 import os
 import tomllib
@@ -10,11 +10,11 @@ def main() -> None:
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     version = project["project"]["version"]
     tag = os.environ.get("GITHUB_REF_NAME", "")
+    if os.environ.get("GITHUB_REF_TYPE") != "tag":
+        raise SystemExit("The release workflow must run on a tag")
     if tag != "v" + version:
         raise SystemExit(f"Tag {tag!r} must match the project version v{version}")
-    if output := os.environ.get("GITHUB_OUTPUT"):
-        with Path(output).open("a", encoding="utf-8") as stream:
-            stream.write(f"version={version}\n")
+    print(f"OK: tag {tag} matches the project version.")
 
 
 if __name__ == "__main__":
