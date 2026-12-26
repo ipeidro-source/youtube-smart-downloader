@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Check required external tools, offer to download, verify, update and roll them back from GitHub releases after confirmation, use the copies that the user already has, and expose available impersonation profiles.
+Check the required external tools; download, verify, update and roll back managed copies from GitHub releases after confirmation; use the copies that the user already has; and expose available impersonation profiles.
 
 ## Requirements
 
