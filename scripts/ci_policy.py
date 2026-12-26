@@ -12,9 +12,11 @@ GENERAL_DOCS = frozenset(
     {
         "README.md",
         "AGENTS.md",
+        "CLAUDE.md",
+        "SECURITY.md",
         "docs/architecture.md",
-        "docs/project-status.md",
-        "docs/LIMITATIONS.md",
+        "docs/development.md",
+        "docs/status.md",
     }
 )
 

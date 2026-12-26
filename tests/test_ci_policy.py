@@ -28,7 +28,9 @@ class ClassificationTests(unittest.TestCase):
     def test_change_classes(self):
         cases = [
             (["README.md"], False, False),
-            (["AGENTS.md", "docs/LIMITATIONS.md"], False, False),
+            (["AGENTS.md", "docs/status.md"], False, False),
+            (["CLAUDE.md", "SECURITY.md", "docs/development.md"], False, False),
+            (["docs/project-status.md"], True, True),
             (["openspec/specs/audio-selection/spec.md"], False, True),
             (["openspec/changes/example/proposal.md"], False, True),
             (["openspec/schemas/platform-minimal/schema.yaml"], False, True),
@@ -153,7 +155,7 @@ class GitDetectionTests(unittest.TestCase):
                 paths = POLICY["changed_paths"]({"before": base, "after": head}, "push")
                 self.assertEqual(paths, ["README.md"])
                 (root / "docs").mkdir(exist_ok=True)
-                git("mv", "runtime.txt", "docs/LIMITATIONS.md")
+                git("mv", "runtime.txt", "docs/status.md")
                 (root / "README.md").unlink()
                 added_name = "new-file.txt" if os.name == "nt" else "new\nfile.txt"
                 (root / added_name).write_text("unknown")
@@ -162,7 +164,7 @@ class GitDetectionTests(unittest.TestCase):
                 renamed = git("rev-parse", "HEAD").decode().strip()
                 paths = POLICY["changed_paths"]({"before": head, "after": renamed}, "push")
                 self.assertEqual(
-                    set(paths), {"README.md", "runtime.txt", "docs/LIMITATIONS.md", added_name}
+                    set(paths), {"README.md", "runtime.txt", "docs/status.md", added_name}
                 )
                 self.assertEqual(POLICY["classify"](paths)["full"], "true")
                 event = {"pull_request": {"base": {"sha": base}, "head": {"sha": renamed}}}
