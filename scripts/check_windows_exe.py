@@ -8,6 +8,7 @@ from youtube_smart_downloader.release_metadata import load_release_metadata
 
 
 def main() -> None:
+    """Exit with an error if the identity or the documents of the executable are wrong."""
     if os.name != "nt":
         raise SystemExit("PE validation must run on Windows")
     import pefile

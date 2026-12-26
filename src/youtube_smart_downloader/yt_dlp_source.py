@@ -44,6 +44,7 @@ class ManagedCopy:
 
     @property
     def source(self) -> Source:
+        """Source that selects this managed copy."""
         return Source("managed", self.channel, self.version)
 
 

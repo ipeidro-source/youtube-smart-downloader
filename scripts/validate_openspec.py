@@ -3,13 +3,14 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def check_contract(root: Path) -> None:
+    """Reject any difference from the approved OpenSpec configuration and schema."""
     expected = json.loads(
         (root / "tools/openspec/platform-contract.json").read_text(encoding="utf-8")
     )
@@ -28,6 +29,7 @@ def check_contract(root: Path) -> None:
 
 
 def main() -> None:
+    """Validate the contract, the Specifications and the active Changes."""
     check_contract(ROOT)
     version = (ROOT / "tools/openspec/version").read_text(encoding="ascii").strip()
     executable = ROOT / ".tools/openspec" / version / "openspec"

@@ -6,6 +6,7 @@ from PIL import Image
 
 
 def main() -> None:
+    """Write the application icons in the assets directory of the package."""
     root = Path(__file__).resolve().parents[1]
     destination = root / "src/youtube_smart_downloader/assets"
     destination.mkdir(parents=True, exist_ok=True)

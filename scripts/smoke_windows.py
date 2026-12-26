@@ -1,7 +1,7 @@
 """Check actual Tk/CTk startup in the packaged executable, without user dialogs."""
 
-import json
 import argparse
+import json
 import tempfile
 import threading
 from pathlib import Path
@@ -10,6 +10,7 @@ from youtube_smart_downloader.processes import Cancelled, ProcessRunner
 
 
 def main() -> None:
+    """Start the executable and exit with an error if its window does not open."""
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, default=root / "dist/YouTubeSmartDownloader.exe")

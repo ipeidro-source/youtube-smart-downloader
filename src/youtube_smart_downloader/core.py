@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-from .requests import TimeRange
 
+from .requests import TimeRange
 
 LANGUAGES = {
     "es-ES": "Spanish (Spain)",
@@ -81,6 +81,8 @@ def describe_format(track: dict[str, Any], *, audio: bool) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Preferences:
+    """Choices of the user that apply to every item of a job."""
+
     language: str = "es"
     missing: str = "skip"  # skip or fallback
     quality: str = "best"
@@ -95,9 +97,11 @@ class Preferences:
 
     @property
     def requested_audio(self) -> tuple[str, ...]:
+        """Return the audio languages, including the ones from older settings."""
         return self.audio_languages if self.audio_languages is not None else (self.language,)
 
     def validate(self) -> None:
+        """Raise ValueError if any choice is invalid or inconsistent."""
         if not valid_impersonation(self.impersonation):
             raise ValueError("Invalid impersonation profile")
         if not self.requested_audio or any(
@@ -120,6 +124,8 @@ class Preferences:
 
 @dataclass(frozen=True)
 class AudioChoice:
+    """Audio format selected for a language, and why."""
+
     format_id: str | None
     detected_language: str
     reason: str
@@ -127,6 +133,7 @@ class AudioChoice:
 
 
 def valid_youtube_url(url: str) -> bool:
+    """Check that the URL is HTTP(S) and belongs to YouTube."""
     try:
         parsed = urlparse(url.strip())
         domain = (parsed.hostname or "").lower()
@@ -139,6 +146,7 @@ def valid_youtube_url(url: str) -> bool:
 
 
 def safe_name(value: str) -> str:
+    """Convert text into a valid Windows file or folder name."""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value).strip(" .")
     name = name[:100].rstrip(" .") or "Playlist"
     if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name, re.I):
@@ -147,6 +155,7 @@ def safe_name(value: str) -> str:
 
 
 def select_video(formats: list[dict[str, Any]], quality: str) -> str | None:
+    """Return the best video-only format within the quality limit, if there is one."""
     ceiling = QUALITY[quality]
     options = [
         f
@@ -163,12 +172,14 @@ def select_video(formats: list[dict[str, Any]], quality: str) -> str | None:
 
 
 def normalize_language(value: object) -> str:
+    """Return the language code in lowercase with hyphens, or an empty string."""
     if not isinstance(value, str):
         return ""
     return value.strip().lower().replace("_", "-")
 
 
 def language_matches(actual: str, requested: str) -> bool:
+    """Check whether a track language satisfies the requested one."""
     actual = normalize_language(actual)
     requested = normalize_language(requested)
     if requested == "es":
@@ -254,6 +265,7 @@ def select_audio(formats: list[dict[str, Any]], language: str) -> AudioChoice:
 
 
 def output_template(index: int | None = None) -> str:
+    """Return the yt-dlp name template, with the position in the playlist if given."""
     prefix = f"{index:03d} - " if index is not None else ""
     return prefix + "%(title).180B [%(id)s].%(ext)s"
 
@@ -309,6 +321,7 @@ def download_args(
 
 
 def valid_language(value: object, *, audio: bool = False) -> bool:
+    """Check a language code. Audio also accepts the original and auto options."""
     return isinstance(value, str) and (
         (audio and value in {"original", "auto"})
         or (
@@ -320,6 +333,8 @@ def valid_language(value: object, *, audio: bool = False) -> bool:
 
 @dataclass(frozen=True)
 class TrackPlan:
+    """Tracks to download for one video, and the requested ones that it lacks."""
+
     audios: tuple[AudioChoice, ...]
     subtitles: tuple[dict[str, Any], ...]
     missing_audio: tuple[str, ...]
@@ -330,6 +345,7 @@ class TrackPlan:
 
 
 def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
+    """Match the requested languages with the tracks that the video offers."""
     audios: list[AudioChoice] = []
     indices: dict[str, int] = {}
     missing: list[str] = []
@@ -387,6 +403,7 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
 
 
 def valid_impersonation(value: object) -> bool:
+    """Check the format of an impersonation profile, not whether yt-dlp supports it."""
     return (
         isinstance(value, str)
         and len(value) <= 80

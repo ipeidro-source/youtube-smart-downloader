@@ -9,9 +9,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Callable, Iterator
+from typing import IO
 
 from .tools import YT_DLP, Recovery, ToolManager, ToolStatus, windows_supported
 from .yt_dlp_source import (
@@ -55,6 +56,7 @@ class Release:
 
     @property
     def repository(self) -> str:
+        """GitHub repository that publishes the channel."""
         return REPOSITORIES[self.channel]
 
 

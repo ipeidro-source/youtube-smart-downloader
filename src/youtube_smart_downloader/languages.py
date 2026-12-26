@@ -31,6 +31,7 @@ xh:xho yi:yid yo:yor za:zha zh:zho zu:zul
 
 
 def container_language(language: str) -> str:
+    """Return the ISO 639-2 code that MKV and MP4 use, or und if unknown."""
     base = language.lower().replace("_", "-").split("-")[0]
     return _ISO_639_2.get(base, base if len(base) == 3 and base.isalpha() else "und")
 

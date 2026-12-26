@@ -1,13 +1,14 @@
 """Offline integration: real yt-dlp + FFmpeg + ffprobe, synthetic media over loopback."""
 
 import functools
-from array import array
 import json
 import re
 import shutil
 import subprocess
 import threading
+from array import array
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -16,7 +17,6 @@ import pytest
 from youtube_smart_downloader.core import Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
-
 
 pytestmark = pytest.mark.skipif(
     not all(shutil.which(tool) for tool in ("yt-dlp", "ffmpeg", "ffprobe")),
@@ -313,7 +313,7 @@ def test_real_local_time_ranges(monkeypatch, media, tmp_path, time_range):
         timeout=15,
     ).stdout
     samples = array("h", pcm)
-    crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
+    crossings = sum(a <= 0 < b for a, b in pairwise(samples))
     frequency = crossings / (len(samples) / 8000)
     assert 430 < frequency < 450, "The clip must contain Spanish 440Hz, not English 880Hz"
     assert not (Path(report["directory"]) / ".ytsd-archive.txt").exists()
@@ -396,9 +396,7 @@ def test_real_embedded_tracks(monkeypatch, media, tmp_path, languages, preferred
         # Compare the signal itself, independently of those boundary samples.
         for decoded in (actual, expected):
             samples = array("h", decoded)[22050:110250]
-            frequency = sum(a <= 0 < b for a, b in zip(samples, samples[1:])) / (
-                len(samples) / 44100
-            )
+            frequency = sum(a <= 0 < b for a, b in pairwise(samples)) / (len(samples) / 44100)
             assert abs(frequency - (440 if language == "es" else 880)) < 2
     for index, language in enumerate(("es", "en")):
         text = subprocess.run(

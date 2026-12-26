@@ -6,11 +6,14 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, TypedDict, NotRequired
+from typing import Any, NotRequired, TypedDict
+
 from .requests import TimeRange
 
 
 class DownloadReport(TypedDict):
+    """Result of a job, as saved in download-report.json."""
+
     schema_version: int
     impersonation: NotRequired[str]
     downloaded: list[str]
@@ -25,6 +28,7 @@ class DownloadReport(TypedDict):
 
 
 def atomic_text(path: Path, text: str) -> None:
+    """Write a text file completely or not at all."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     temporary = Path(name)
@@ -39,6 +43,7 @@ def atomic_text(path: Path, text: str) -> None:
 
 
 def write_report(report: DownloadReport) -> None:
+    """Save the report in its job folder and in the download folders."""
     text = json.dumps(report, indent=2, ensure_ascii=False)
     atomic_text(Path(report["report_path"]), text)
     root = Path(report["report_path"]).parents[1]
@@ -57,6 +62,7 @@ def publish_file(source: Path, destination: Path) -> None:
 
 
 def read_archive(directory: Path) -> set[str]:
+    """Return the whole videos already downloaded to the directory."""
     try:
         return set((directory / ".ytsd-archive.txt").read_text(encoding="utf-8").splitlines())
     except FileNotFoundError:
@@ -64,12 +70,14 @@ def read_archive(directory: Path) -> set[str]:
 
 
 def archive_video(directory: Path, video_id: str) -> None:
+    """Record a whole video as downloaded."""
     archive = read_archive(directory)
     archive.add("youtube " + video_id)
     atomic_text(directory / ".ytsd-archive.txt", "\n".join(sorted(archive)) + "\n")
 
 
 def read_clip_archive(directory: Path) -> set[str]:
+    """Return the video parts already downloaded to the directory."""
     try:
         return set((directory / ".ytsd-clips.txt").read_text(encoding="utf-8").splitlines())
     except FileNotFoundError:
@@ -77,10 +85,12 @@ def read_clip_archive(directory: Path) -> set[str]:
 
 
 def clip_key(video_id: str, time_range: TimeRange) -> str:
+    """Return the archive entry of a part of a video."""
     return f"youtube {video_id} {time_range.key}"
 
 
 def archive_clip(directory: Path, video_id: str, time_range: TimeRange) -> None:
+    """Record a part of a video as downloaded."""
     archive = read_clip_archive(directory)
     archive.add(clip_key(video_id, time_range))
     atomic_text(directory / ".ytsd-clips.txt", "\n".join(sorted(archive)) + "\n")

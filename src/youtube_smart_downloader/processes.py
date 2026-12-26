@@ -10,8 +10,8 @@ import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 
 class Cancelled(Exception):
@@ -19,10 +19,13 @@ class Cancelled(Exception):
 
 
 class ProcessRunner:
+    """Run external programs that a cancellation event can stop."""
+
     def __init__(self, cancel_event: threading.Event) -> None:
         self.cancel_event = cancel_event
 
     def check_cancelled(self) -> None:
+        """Raise Cancelled if the event is set."""
         if self.cancel_event.is_set():
             raise Cancelled()
 
@@ -65,6 +68,7 @@ class ProcessRunner:
         on_line: Callable[[str], None] | None = None,
         timeout: float | None = None,
     ) -> str:
+        """Run a command and return its output. Stop its process tree if cancelled."""
         self.check_cancelled()
         flags = 0
         # Errors reach the user and the reports, so they must not include private paths.

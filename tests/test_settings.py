@@ -17,7 +17,8 @@ def config(monkeypatch, tmp_path):
     [
         "invalid",
         "[]",
-        '{"language": [], "quality": null, "missing": "bad", "mode": 7, "playlist_subfolder": "false", "destination": {}}',
+        '{"language": [], "quality": null, "missing": "bad", "mode": 7, '
+        '"playlist_subfolder": "false", "destination": {}}',
     ],
 )
 def test_invalid_settings_are_normalized(config, text):

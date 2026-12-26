@@ -1,7 +1,7 @@
 import json
 import threading
-from pathlib import Path
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -82,7 +82,8 @@ def test_probe_distinguishes_missing_broken_and_unrecognized_tools(manager, monk
     "output,expected",
     [
         (
-            "Name Id Version Available Source\nTool   yt-dlp.yt-dlp   2026.01.01   2026.10.26   winget",
+            "Name Id Version Available Source\n"
+            "Tool   yt-dlp.yt-dlp   2026.01.01   2026.10.26   winget",
             ("2026.01.01", "2026.10.26"),
         ),
         ("Nombre Id Version Origen\nTool yt-dlp.yt-dlp 2026.10.26 winget", ("2026.10.26", None)),
@@ -90,7 +91,8 @@ def test_probe_distinguishes_missing_broken_and_unrecognized_tools(manager, monk
         ("Tool yt-dlp.yt-dlp-other 1.0 2.0 winget", None),
         ("No installed package found", None),
         (
-            "Name   Id            Version\n------------------------\nyt-dlp yt-dlp.yt-dlp 2026.10.26",
+            "Name   Id            Version\n------------------------\n"
+            "yt-dlp yt-dlp.yt-dlp 2026.10.26",
             ("2026.10.26", None),
         ),
         ("yt-dlp yt-dlp.yt-dlp 2026.01.01 2026.10.26", ("2026.01.01", "2026.10.26")),

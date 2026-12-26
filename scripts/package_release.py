@@ -2,12 +2,12 @@
 
 import argparse
 import hashlib
-from importlib.metadata import version as package_version
 import json
 import os
-from pathlib import Path
 import platform
 import subprocess
+from importlib.metadata import version as package_version
+from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from youtube_smart_downloader.release_metadata import load_release_metadata
@@ -62,6 +62,7 @@ def package_release(
 
 
 def main() -> None:
+    """Package the executable of the distribution directory."""
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=root / "dist")

@@ -1,10 +1,10 @@
 """Tool state window and update notice: plain language, with technical details on request."""
 
+import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Callable
-import os
 
 import customtkinter as ctk
 

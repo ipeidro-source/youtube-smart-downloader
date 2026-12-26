@@ -5,11 +5,12 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .core import LANGUAGES, QUALITY, valid_language, normalize_language, valid_impersonation
+from .core import LANGUAGES, QUALITY, normalize_language, valid_impersonation, valid_language
 from .storage import atomic_text
 
 
 def config_file() -> Path:
+    """Return the path of the settings file of the user."""
     base = Path(os.environ.get("APPDATA") or Path.home() / ".config")
     return base / "YouTubeSmartDownloader" / "settings.json"
 
@@ -67,6 +68,7 @@ def normalize(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def load() -> dict[str, Any]:
+    """Read the settings. Use the defaults if the file is missing or damaged."""
     try:
         data = json.loads(config_file().read_text(encoding="utf-8"))
         return normalize(data if isinstance(data, dict) else {})
@@ -75,5 +77,6 @@ def load() -> dict[str, Any]:
 
 
 def save(settings: dict[str, Any]) -> None:
+    """Validate and write the settings."""
     destination = config_file()
     atomic_text(destination, json.dumps(normalize(settings), ensure_ascii=False, indent=2))

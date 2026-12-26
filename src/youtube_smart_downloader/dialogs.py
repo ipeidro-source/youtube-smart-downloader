@@ -1,9 +1,10 @@
 """Native dialogs that report whether one is open, so nothing else appears on top."""
 
+from collections.abc import Callable
 from functools import wraps
 from tkinter import filedialog as tk_filedialog
 from tkinter import messagebox as tk_messagebox
-from typing import Callable, ParamSpec, TypeVar
+from typing import ParamSpec, TypeVar
 
 P = ParamSpec("P")
 R = TypeVar("R")
