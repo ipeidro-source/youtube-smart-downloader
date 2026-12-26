@@ -10,6 +10,7 @@ dist/
 *.spec
 *.egg-info/
 .coverage
+coverage.json
 .idea/
 *.log
 assets/icon-proposals/

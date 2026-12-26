@@ -38,6 +38,8 @@ uv run --locked pytest -q
 
 `tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
 
+Add `--cov` to the pytest command to measure line and branch coverage of `src`.
+
 OpenSpec, on Linux x64 or WSL2:
 
 ```bash
@@ -70,9 +72,11 @@ If the workflow fails for an external reason, use **Re-run failed jobs**, or ope
 
 ## CI validation
 
+`scripts/ci_policy.py` and `tests/test_ci_policy.py` are copies of the version of engineering-standards named in their first line, and CI rejects local changes through `tools/ci-policy/SHA256SUMS`. The settings of this repository are in `.github/ci-policy.toml`: the documentation-only paths and when each job is required. A new job in `CI result` must be added there too.
+
 The CI workflow runs on pull requests to main, pushes to main, manual runs and reusable calls. `changes` runs standard-library policy regression tests before emitting a plan. It checks full Git history, uses the PR merge base against the PR head (or push before/after), and reads a NUL-delimited diff with rename detection disabled so both rename paths are classified. Added, modified and deleted paths share the same conservative rules. Empty comparisons, missing commits, shallow history, invalid events or detection errors require full validation. If the detection job itself fails, full downstream validation is attempted and the final gate fails.
 
-| Changes / invocation | Policy tests | OpenSpec | Four test environments | Windows executable, startup and packaging |
+| Changes / invocation | Policy tests | OpenSpec | Four test environments and coverage | Windows executable, startup and packaging |
 |---|---|---|---|---|
 | Only README.md, AGENTS.md, docs/architecture.md, docs/development.md, docs/status.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
 | Only recognized OpenSpec documents (approved config/schema/templates, capability spec.md, Change proposal/design/tasks/.openspec.yaml and delta specs, including archives) | Yes | Yes | No | No |
@@ -87,6 +91,12 @@ README.md is an explicit exception: the package build reads it as package descri
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 
 The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all four environment results. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
+
+### Coverage
+
+There is no minimum coverage, but it must not drop. `coverage` takes the report of the tests on Windows with Python 3.12, shows it in the run summary and compares it with the latest `coverage-baseline` artifact of `main`. A Pull Request fails if line or branch coverage drops by more than 0.1 points. If there is no baseline, because none was published or it expired after 90 days, the job passes with a warning; the next full CI run on `main` publishes a new one.
+
+To accept a justified drop, state the reason in the Pull Request; the owner adds the label `coverage:accepted-drop` and re-runs the `coverage` job.
 
 ### OpenSpec
 

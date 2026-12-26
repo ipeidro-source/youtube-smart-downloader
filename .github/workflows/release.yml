@@ -28,6 +28,11 @@ jobs:
 
   build:
     needs: validate
+    # The coverage job of the CI declares these permissions, so the caller must grant them.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   publish:
