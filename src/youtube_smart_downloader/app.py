@@ -1155,6 +1155,8 @@ def main() -> None:
                 for spec in SPECS
             ]
             state = UpdateState()
+            # The offer of managed tools is a native dialog, which would wait for the user.
+            app.managed_tools_offered = True
             app._tools_local(statuses, state)
             app._tools_updates(statuses, state)
             assert app.tools_ready and app.start_button.cget("state") == "normal"
