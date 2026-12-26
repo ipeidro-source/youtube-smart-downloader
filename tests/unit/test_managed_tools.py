@@ -12,18 +12,23 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader import managed_yt_dlp
-from youtube_smart_downloader.managed_yt_dlp import (
+from youtube_smart_downloader import managed_tools
+from youtube_smart_downloader.managed_tools import (
     ALLOWED_ORIGINS,
     ManagedError,
-    ManagedYtDlp,
+    ManagedTool,
     Release,
     ReleaseClient,
     recovery_options,
 )
 from youtube_smart_downloader.processes import Cancelled
+from youtube_smart_downloader.tool_source import (
+    UNREADABLE,
+    YT_DLP_DISTRIBUTION,
+    Source,
+    SourceState,
+)
 from youtube_smart_downloader.tools import SPECS, YT_DLP, Recovery, ToolManager, ToolStatus
-from youtube_smart_downloader.yt_dlp_source import UNREADABLE, Source, SourceState, SourceStore
 
 STABLE = Release("stable", "2026.12.12")
 NIGHTLY = Release("nightly", "2026.12.18.232715")
@@ -78,9 +83,9 @@ class FakeGitHub(ThreadingHTTPServer):
         if sums is None:
             digest = hashlib.sha256(content).hexdigest()
             sums = f"{'0' * 64}  yt-dlp\n{digest}  yt-dlp.exe\n{'1' * 64}  yt-dlp_x86.exe\n"
-        folder = f"/{release.repository}/releases/download/{release.version}/"
-        self.files[folder + "yt-dlp.exe"] = content
-        self.files[folder + "SHA2-256SUMS"] = sums.encode()
+        folder = f"/{release.repository}/releases/download/{release.tag}/"
+        self.files[folder + release.file] = content
+        self.files[folder + release.checksums] = sums.encode()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -98,7 +103,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         repository, _, rest = self.path.removeprefix("/").partition("/releases/")
         if self.path.startswith("/assets/"):
-            content = server.files[self.path.removeprefix("/assets")]
+            content = server.files.get(self.path.removeprefix("/assets"))
+            if content is None:
+                self.send_error(404)
+                return
             declared = server.declared_length if self.path.endswith(".exe") else None
             self.answer(content, declared or len(content))
         elif rest == "latest":
@@ -135,7 +143,7 @@ def add_copy(folder: Path, version: str) -> Path:
     return path
 
 
-class Managed(ManagedYtDlp):
+class Managed(ManagedTool):
     """Managed copies that remember the executables that ran and the unmanaged copies."""
 
     executed: list[str]
@@ -146,16 +154,14 @@ class Managed(ManagedYtDlp):
 @pytest.fixture
 def managed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub) -> Managed:
     """A computer with a foreign yt-dlp first in PATH and the winget one behind it."""
-    monkeypatch.setattr(managed_yt_dlp, "windows_supported", lambda: True)
+    monkeypatch.setattr(managed_tools, "windows_supported", lambda: True)
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     (tmp_path / "cwd").mkdir()
     monkeypatch.chdir(tmp_path / "cwd")
     foreign = add_copy(tmp_path / "venv", PATH_VERSION)
     winget = add_copy(tmp_path / "WinGet/Packages/yt-dlp.yt-dlp_Source", WINGET_VERSION)
     monkeypatch.setenv("PATH", os.pathsep.join([str(foreign.parent), str(winget.parent)]))
-    manager = ToolManager(
-        threading.Event(), tmp_path / "updates.json", SourceStore(tmp_path / "managed")
-    )
+    manager = ToolManager(threading.Event(), tmp_path / "updates.json", tmp_path / "managed")
     executed: list[str] = []
 
     def run(command: list[str], **kwargs: Any) -> str:
@@ -177,7 +183,7 @@ def managed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub)
 def active(managed: Managed) -> ToolStatus:
     """Check the chosen yt-dlp without looking for other copies."""
     state = managed.store.load()
-    return managed.manager.check_yt_dlp(state, state.chosen)
+    return managed.manager.check_distribution(YT_DLP_DISTRIBUTION, state, state.chosen)[0]
 
 
 def probe(managed: Managed, monkeypatch: pytest.MonkeyPatch) -> ToolStatus:
@@ -252,14 +258,14 @@ def test_truncated_download_is_rejected(managed: Managed, github: FakeGitHub) ->
 
 
 def test_oversized_download_is_stopped(managed: Managed, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(managed_yt_dlp, "EXECUTABLE_LIMIT_BYTES", 5)
+    monkeypatch.setattr(managed_tools, "DOWNLOAD_LIMIT_BYTES", 5)
     with pytest.raises(ManagedError, match="larger"):
         managed.install(STABLE, Mock())
     assert managed.executed == [] and stored(managed) == []
 
 
 def test_download_has_a_total_time_limit(managed: Managed, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(managed_yt_dlp, "DOWNLOAD_TIMEOUT_SECONDS", -1.0)
+    monkeypatch.setattr(managed_tools, "DOWNLOAD_TIMEOUT_SECONDS", -1.0)
     with pytest.raises(ManagedError, match="too long"):
         managed.install(STABLE, Mock())
 
@@ -294,7 +300,7 @@ def test_interrupted_activation_keeps_the_previous_copy(
     managed.install(STABLE, Mock())
     with monkeypatch.context() as patch:
         patch.setattr(
-            "youtube_smart_downloader.yt_dlp_source.atomic_text",
+            "youtube_smart_downloader.tool_source.atomic_text",
             Mock(side_effect=OSError(28, "No space left on device", "C:/private/state.json")),
         )
         with pytest.raises(ManagedError) as error:
@@ -317,7 +323,7 @@ def test_redirect_to_another_origin_is_rejected_before_connecting(
 
 @pytest.mark.parametrize("address", ["http://github.com/x", "https://github.com.evil.test/x"])
 def test_redirect_must_keep_https_and_the_exact_host(address: str) -> None:
-    handler = managed_yt_dlp._CheckedRedirects(ALLOWED_ORIGINS)
+    handler = managed_tools._CheckedRedirects(ALLOWED_ORIGINS)
     with pytest.raises(ManagedError, match="unexpected address"):
         handler.redirect_request(Mock(), Mock(), 302, "", Mock(), address)
 
@@ -348,7 +354,7 @@ def test_unreachable_github_is_explained_without_addresses(managed: Managed) -> 
 def test_download_is_only_available_on_windows(
     managed: Managed, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(managed_yt_dlp, "windows_supported", lambda: False)
+    monkeypatch.setattr(managed_tools, "windows_supported", lambda: False)
     with pytest.raises(ManagedError, match="Windows"):
         managed.install(STABLE, Mock())
     assert github.requests == []
@@ -449,11 +455,12 @@ def test_go_back_rejects_an_unusable_source(managed: Managed) -> None:
     managed.install(NIGHTLY, Mock())
     altered = managed.store.path(source(STABLE))
     altered.write_bytes(b"altered")
+    managed.executed.clear()
     before = managed.store.load()
     with pytest.raises(ManagedError, match="nothing changed.*changed after installation"):
         managed.go_back()
     assert managed.store.load() == before
-    assert managed.executed.count(str(altered)) == 1  # Only when NIGHTLY replaced it.
+    assert str(altered) not in managed.executed
 
 
 def test_go_back_needs_a_previous_source(managed: Managed) -> None:
@@ -498,7 +505,7 @@ def test_missing_or_broken_copy_is_damaged(
 
 
 def write_state(managed: Managed, text: str) -> None:
-    managed.store.folder.mkdir()
+    managed.store.folder.mkdir(parents=True)
     managed.store.state_path.write_text(text, encoding="utf-8")
 
 
@@ -518,7 +525,7 @@ def test_valid_state_is_read(managed: Managed) -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"schema": 2},
+        {"schema": 3},
         {"chosen": {"kind": "other", "channel": None, "version": ""}},
         {"chosen": {"kind": "managed", "channel": "stable", "version": "../.."}},
         {"copies": []},

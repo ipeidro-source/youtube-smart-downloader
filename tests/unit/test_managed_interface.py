@@ -10,7 +10,8 @@ import pytest
 
 from youtube_smart_downloader.app import App
 from youtube_smart_downloader.core import PLAYER_CHALLENGE_HINT
-from youtube_smart_downloader.managed_yt_dlp import ManagedYtDlp, Release
+from youtube_smart_downloader.managed_tools import ManagedTool, Release
+from youtube_smart_downloader.tool_source import UNREADABLE, Source
 from youtube_smart_downloader.tool_updates import PinState, UpdateState
 from youtube_smart_downloader.tools import (
     SPECS,
@@ -32,7 +33,6 @@ from youtube_smart_downloader.tools_view import (
     repair_options,
     tool_notices,
 )
-from youtube_smart_downloader.yt_dlp_source import UNREADABLE, Source
 
 STABLE = Release("stable", "2026.12.12")
 NIGHTLY = Release("nightly", "2026.12.18.232715")
@@ -245,7 +245,7 @@ def test_reinstall_uses_the_same_version_or_asks_when_it_is_unknown(app: Any) ->
 
 def test_go_back_reports_version_and_origin(app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     previous = status_of("2026.01.01", origin="other")
-    monkeypatch.setattr(ManagedYtDlp, "go_back", lambda self: previous)
+    monkeypatch.setattr(ManagedTool, "go_back", lambda self: previous)
     app._run_maintenance = Mock()
     app._change_yt_dlp = lambda operation: App._change_yt_dlp(app, operation)
     App._go_back(app)

@@ -514,7 +514,7 @@ def test_real_cancel_before_assembly_then_retry(
     run = engine.runner.run
 
     def cancel_assembly(command: list[str], **kwargs: Any) -> str:
-        if command[0] == "ffmpeg":
+        if Path(command[0]).stem == "ffmpeg":
             engine.cancel()
         return run(command, **kwargs)
 

@@ -68,9 +68,9 @@ def test_probe_distinguishes_missing_broken_and_unrecognized_tools(
     )
 
     def run(command: list[str], **kwargs: Any) -> str:
-        if command[0] == "ffmpeg":
+        if Path(command[0]).name == "ffmpeg":
             raise RuntimeError("broken executable")
-        if command[0] == "deno":
+        if Path(command[0]).name == "deno":
             raise TimeoutError("silent tool")
         return "not a version"
 

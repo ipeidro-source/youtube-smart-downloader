@@ -1,7 +1,9 @@
 """Windows regression: type through keyboard focus, rather than setting StringVar."""
 
+import gc
 import sys
 import time
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,6 +14,17 @@ from youtube_smart_downloader.app import language_options
 from youtube_smart_downloader.language_picker import LanguagePicker
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows desktop Tk")
+
+
+@pytest.fixture(autouse=True)
+def collect_windows() -> Iterator[None]:
+    """Free the Tk objects in this thread.
+
+    Otherwise a later test can free them in another thread, where each Tk variable waits one
+    second for the main loop. That made the local HTTP server of other tests time out.
+    """
+    yield
+    gc.collect()
 
 
 def settle(root: Any) -> None:

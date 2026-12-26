@@ -24,9 +24,10 @@ from .engine import Cancelled, DownloadEngine
 from .inputs import classify_url, parse_text_links
 from .language_picker import LanguagePicker
 from .languages import LANGUAGE_NAMES
-from .managed_yt_dlp import ManagedYtDlp, Release, recovery_options
+from .managed_tools import ManagedTool, Release, recovery_options
 from .requests import DownloadRequest, parse_time_range
 from .settings import load, save
+from .tool_source import YT_DLP_DISTRIBUTION, Channel, Source
 from .tool_updates import (
     PinState,
     ToolUpdate,
@@ -35,7 +36,7 @@ from .tool_updates import (
     available_updates,
     pending_updates,
 )
-from .tools import SPECS, YT_DLP, Recovery, ToolCopy, ToolManager, ToolStatus, active_yt_dlp
+from .tools import SPECS, YT_DLP, Recovery, ToolCopy, ToolManager, ToolPaths, ToolStatus
 from .tools_view import (
     CHANNEL_LABELS,
     NIGHTLY_WARNING,
@@ -49,7 +50,6 @@ from .tools_view import (
     repair_options,
     shadow_notice,
 )
-from .yt_dlp_source import Channel, Source
 
 
 def language_options(audio: bool) -> dict[str, str]:
@@ -383,7 +383,8 @@ class App(ctk.CTk):
             try:
                 statuses = manager.probe()
                 state = UpdateState(
-                    errors=updater.last_errors(), previous=manager.store.load().previous
+                    errors=updater.last_errors(),
+                    previous=manager.store(YT_DLP_DISTRIBUTION).load().previous,
                 )
                 if any(status.damaged for status in statuses):
                     # Downloads are blocked anyway, and the dialog needs real versions.
@@ -392,7 +393,7 @@ class App(ctk.CTk):
                     state = replace(state, recovery=recovery_options(manager, damaged))
                 self.events.put(("tools_local", statuses, state))
                 if all(status.usable for status in statuses):
-                    targets = manager.impersonation_targets(active_yt_dlp(statuses))
+                    targets = manager.impersonation_targets(ToolPaths.active(statuses).yt_dlp)
                     self.events.put(("impersonation_targets", targets))
                     statuses = manager.inspect_copies(statuses)
                     statuses = manager.check_updates(statuses)
@@ -712,7 +713,7 @@ class App(ctk.CTk):
         engine = DownloadEngine(
             lambda s: self.events.put(("status", s)),
             lambda n, t, p: self.events.put(("progress", n, t, p)),
-            yt_dlp=active_yt_dlp(self.tool_statuses),
+            tools=ToolPaths.active(self.tool_statuses),
         )
         self.engine = engine
 
@@ -763,7 +764,7 @@ class App(ctk.CTk):
 
         def query(manager: ToolManager, log: Callable[[str], None]) -> Release:
             log(f"Looking for the latest yt-dlp ({CHANNEL_LABELS[channel]}) on GitHub...")
-            return ManagedYtDlp(manager).client.latest(channel)
+            return ManagedTool(manager).client.latest(channel)
 
         self._run_tool_job(query, "release")
 
@@ -806,10 +807,10 @@ class App(ctk.CTk):
             self._install_release(Release(source.channel, source.version))
 
     def _change_yt_dlp(
-        self, operation: Callable[[ManagedYtDlp, Callable[[str], None]], ToolStatus]
+        self, operation: Callable[[ManagedTool, Callable[[str], None]], ToolStatus]
     ) -> None:
         self._run_maintenance(
-            lambda manager, log: operation(ManagedYtDlp(manager), log), "source_changed"
+            lambda manager, log: operation(ManagedTool(manager), log), "source_changed"
         )
 
     def _source_changed(self, status: ToolStatus) -> None:

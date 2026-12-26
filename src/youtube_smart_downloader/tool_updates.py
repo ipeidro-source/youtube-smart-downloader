@@ -14,8 +14,8 @@ from pathlib import Path
 from .processes import Cancelled
 from .settings import config_file
 from .storage import atomic_text
+from .tool_source import Source
 from .tools import SPECS, Recovery, ToolManager, ToolStatus, windows_supported
-from .yt_dlp_source import Source
 
 PACKAGES = tuple(dict.fromkeys(spec.package for spec in SPECS))
 PIN_TIMEOUT_SECONDS = 12
