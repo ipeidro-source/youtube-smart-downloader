@@ -7,6 +7,9 @@
   "terminal.integrated.env.windows": {
     "Path": "${workspaceFolder}\\.tools\\uv;${env:Path}"
   },
+  "terminal.integrated.env.linux": {
+    "PATH": "${workspaceFolder}/.tools/uv:${env:PATH}"
+  },
   "[python]": {
     "editor.defaultFormatter": "charliermarsh.ruff",
     "editor.formatOnSave": true

@@ -1,14 +1,21 @@
 {
   "version": "2.0.0",
-  "options": {
-    "env": { "Path": "${workspaceFolder}\\.tools\\uv;${env:Path}" }
+  "windows": {
+    "options": { "env": { "Path": "${workspaceFolder}\\.tools\\uv;${env:Path}" } }
+  },
+  "linux": {
+    "options": { "env": { "PATH": "${workspaceFolder}/.tools/uv:${env:PATH}" } }
   },
   "tasks": [
     {
       "label": "Bootstrap environment",
       "type": "process",
-      "command": "powershell",
-      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/bootstrap.ps1"],
+      "command": "bash",
+      "args": ["scripts/bootstrap.sh"],
+      "windows": {
+        "command": "powershell",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/bootstrap.ps1"]
+      },
       "problemMatcher": []
     },
     {
