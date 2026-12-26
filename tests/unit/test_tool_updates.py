@@ -370,7 +370,8 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Any:
         _notice_pending=False,
         _notice_shown=False,
         _offer_pending=False,
-        managed_tools_offered=False,
+        # The offer of managed tools has its own tests.
+        managed_tools_offered=True,
         grab_current=lambda: None,
         _log=Mock(),
         _set_busy=Mock(),
