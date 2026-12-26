@@ -3,7 +3,10 @@
 import json
 import queue
 import threading
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, ClassVar
 from unittest.mock import Mock
 
 import pytest
@@ -40,13 +43,19 @@ NO_PINS = PinState()
 class FakeWinget:
     """Answer winget commands and remember them; an exception simulates a failure."""
 
-    def __init__(self, pins=NO_PINS_OUTPUT, failures=None):
+    def __init__(
+        self,
+        pins: str | Exception = NO_PINS_OUTPUT,
+        failures: dict[str, tuple[list[str], Exception]] | None = None,
+    ) -> None:
         self.pins = pins
         self.failures = failures or {}
-        self.upgraded = []
-        self.commands = []
+        self.upgraded: list[str] = []
+        self.commands: list[list[str]] = []
 
-    def __call__(self, command, *, on_line=None, **kwargs):
+    def __call__(
+        self, command: list[str], *, on_line: Callable[[str], None] | None = None, **kwargs: Any
+    ) -> str:
         self.commands.append(command)
         assert command[0] == "winget"
         if command[1:3] == ["pin", "list"]:
@@ -57,6 +66,7 @@ class FakeWinget:
         package = command[command.index("--id") + 1]
         if package in self.failures:
             lines, error = self.failures[package]
+            assert on_line is not None
             for line in lines:
                 on_line(line)
             raise error
@@ -65,7 +75,7 @@ class FakeWinget:
 
 
 @pytest.fixture
-def updater(monkeypatch, tmp_path):
+def updater(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ToolUpdater:
     for module in ("tools", "tool_updates"):
         monkeypatch.setattr(f"youtube_smart_downloader.{module}.windows_supported", lambda: True)
     monkeypatch.setattr("shutil.which", lambda name, **kwargs: name + ".exe")
@@ -73,12 +83,12 @@ def updater(monkeypatch, tmp_path):
     return ToolUpdater(manager, tmp_path / "errors.json")
 
 
-def use(updater, winget):
-    updater.manager.runner.run = winget
+def use(updater: ToolUpdater, winget: FakeWinget) -> FakeWinget:
+    updater.manager.runner.run = winget  # type: ignore[method-assign]
     return winget
 
 
-def statuses(*packages):
+def statuses(*packages: str) -> list[ToolStatus]:
     """All tools working, with an update available for the given packages."""
     return [
         ToolStatus(
@@ -92,7 +102,7 @@ def statuses(*packages):
     ]
 
 
-def shadowed(inactive_update=""):
+def shadowed(inactive_update: str = "") -> ToolStatus:
     winget = ToolCopy("/synthetic/WinGet/Packages/yt-dlp.yt-dlp_Source/yt-dlp", "winget", "1.5")
     return ToolStatus(
         YT_DLP,
@@ -119,11 +129,11 @@ def shadowed(inactive_update=""):
         ("yt-dlp", False),
     ],
 )
-def test_pin_detection_only_needs_the_exact_id(output, expected):
+def test_pin_detection_only_needs_the_exact_id(output: str, expected: bool) -> None:
     assert is_pinned(output, YT_DLP_PACKAGE) is expected
 
 
-def test_pins_are_read_with_a_read_only_command(updater):
+def test_pins_are_read_with_a_read_only_command(updater: ToolUpdater) -> None:
     winget = use(updater, FakeWinget(PINNED_OUTPUT))
     assert updater.read_pins() == PinState(frozenset({YT_DLP_PACKAGE}))
     assert winget.commands == [["winget", "pin", "list", "--disable-interactivity"]]
@@ -132,7 +142,9 @@ def test_pins_are_read_with_a_read_only_command(updater):
 @pytest.mark.parametrize(
     "failure", [RuntimeError("exit code 1"), TimeoutError("slow"), OSError("private detail")]
 )
-def test_failed_pin_query_is_unknown_and_blocks_every_update(updater, failure):
+def test_failed_pin_query_is_unknown_and_blocks_every_update(
+    updater: ToolUpdater, failure: Exception
+) -> None:
     winget = use(updater, FakeWinget(failure))
     pins = updater.read_pins()
     assert pins.error and "private" not in pins.error
@@ -144,19 +156,21 @@ def test_failed_pin_query_is_unknown_and_blocks_every_update(updater, failure):
     assert updater.last_errors() == ()
 
 
-def test_pins_are_unknown_without_winget(updater, monkeypatch):
+def test_pins_are_unknown_without_winget(
+    updater: ToolUpdater, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("shutil.which", lambda name, **kwargs: None)
     assert "unavailable" in updater.read_pins().error
 
 
-def test_pins_are_not_cached(updater):
+def test_pins_are_not_cached(updater: ToolUpdater) -> None:
     winget = use(updater, FakeWinget())
     assert updater.read_pins().packages == frozenset()
     winget.pins = PINNED_OUTPUT
     assert updater.read_pins().packages == {YT_DLP_PACKAGE}
 
 
-def test_pending_updates_exclude_pinned_packages_and_group_ffmpeg():
+def test_pending_updates_exclude_pinned_packages_and_group_ffmpeg() -> None:
     result = pending_updates(
         statuses(YT_DLP_PACKAGE, FFMPEG_PACKAGE), PinState(frozenset({YT_DLP_PACKAGE}))
     )
@@ -165,7 +179,7 @@ def test_pending_updates_exclude_pinned_packages_and_group_ffmpeg():
     assert pending_updates(statuses(YT_DLP_PACKAGE), None) == []
 
 
-def test_pinned_package_is_left_out_and_the_rest_is_updated(updater):
+def test_pinned_package_is_left_out_and_the_rest_is_updated(updater: ToolUpdater) -> None:
     """Also covers a pin added after the notice: the list was confirmed without it."""
     winget = use(updater, FakeWinget(PINNED_OUTPUT))
     log = Mock()
@@ -176,14 +190,16 @@ def test_pinned_package_is_left_out_and_the_rest_is_updated(updater):
     assert any("pinned" in call.args[0] for call in log.call_args_list)
 
 
-def test_update_only_touches_the_confirmed_packages(updater):
+def test_update_only_touches_the_confirmed_packages(updater: ToolUpdater) -> None:
     winget = use(updater, FakeWinget())
     assert updater.update([DENO_PACKAGE], Mock()) == []
     assert winget.upgraded == [DENO_PACKAGE]
     assert all(command[1:2] != ["pin"] or command[2] == "list" for command in winget.commands)
 
 
-def test_failed_update_is_stored_until_an_update_of_that_tool_succeeds(updater):
+def test_failed_update_is_stored_until_an_update_of_that_tool_succeeds(
+    updater: ToolUpdater,
+) -> None:
     lines = ["Found yt-dlp", "C:\\Users\\someone\\file.log", "Installer hash does not match"]
     winget = use(updater, FakeWinget(failures={YT_DLP_PACKAGE: (lines, RuntimeError("failed"))}))
     with pytest.raises(RuntimeError):
@@ -198,7 +214,9 @@ def test_failed_update_is_stored_until_an_update_of_that_tool_succeeds(updater):
     assert updater.last_errors() == ()
 
 
-def test_error_is_forgotten_when_the_tool_is_current_however_it_was_updated(updater):
+def test_error_is_forgotten_when_the_tool_is_current_however_it_was_updated(
+    updater: ToolUpdater,
+) -> None:
     errors = [
         UpdateError(package, "2026-12-20", "Earlier failure")
         for package in (YT_DLP_PACKAGE, DENO_PACKAGE)
@@ -209,7 +227,9 @@ def test_error_is_forgotten_when_the_tool_is_current_however_it_was_updated(upda
     assert updater.last_errors() == (errors[0],)
 
 
-def test_unwritable_error_file_does_not_stop_the_check(updater, monkeypatch):
+def test_unwritable_error_file_does_not_stop_the_check(
+    updater: ToolUpdater, monkeypatch: pytest.MonkeyPatch
+) -> None:
     error = UpdateError(DENO_PACKAGE, "2026-12-20", "Earlier failure")
     updater.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
     monkeypatch.setattr(
@@ -219,7 +239,7 @@ def test_unwritable_error_file_does_not_stop_the_check(updater, monkeypatch):
     assert updater.last_errors() == (error,)
 
 
-def test_cancelled_update_does_not_change_the_stored_error(updater):
+def test_cancelled_update_does_not_change_the_stored_error(updater: ToolUpdater) -> None:
     error = UpdateError(YT_DLP_PACKAGE, "2026-12-20", "Earlier failure")
     updater.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
     use(updater, FakeWinget(failures={YT_DLP_PACKAGE: ([], Cancelled())}))
@@ -228,7 +248,9 @@ def test_cancelled_update_does_not_change_the_stored_error(updater):
     assert updater.last_errors() == (error,)
 
 
-def test_unwritable_error_file_does_not_hide_the_update_result(updater, monkeypatch):
+def test_unwritable_error_file_does_not_hide_the_update_result(
+    updater: ToolUpdater, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         "youtube_smart_downloader.tool_updates.atomic_text", Mock(side_effect=OSError("denied"))
     )
@@ -241,7 +263,7 @@ def test_unwritable_error_file_does_not_hide_the_update_result(updater, monkeypa
     "content",
     ["not json", "{}", "[1]", '[{"package": 1}]', '[{"package":"other","date":"","message":""}]'],
 )
-def test_invalid_error_file_is_ignored(updater, content):
+def test_invalid_error_file_is_ignored(updater: ToolUpdater, content: str) -> None:
     updater.errors_path.write_text(content, encoding="utf-8")
     assert updater.last_errors() == ()
 
@@ -258,21 +280,21 @@ def test_invalid_error_file_is_ignored(updater, content):
         "  -  ",
     ],
 )
-def test_stored_message_has_no_paths_urls_or_progress(line):
+def test_stored_message_has_no_paths_urls_or_progress(line: str) -> None:
     assert short_error([line]) == GENERIC_ERROR
     assert short_error(["Useful reason", line]) == "Useful reason"
 
 
-def test_stored_message_is_short():
+def test_stored_message_is_short() -> None:
     assert len(short_error(["word " * 200])) <= 200
 
 
-def test_shadowed_winget_copy_is_queried_and_explained(updater):
-    def winget(command, **kwargs):
+def test_shadowed_winget_copy_is_queried_and_explained(updater: ToolUpdater) -> None:
+    def winget(command: list[str], **kwargs: Any) -> str:
         return f"yt-dlp {command[command.index('--id') + 1]} 1.5 2.0"
 
     run = Mock(side_effect=winget)
-    updater.manager.runner.run = run
+    updater.manager.runner.run = run  # type: ignore[method-assign]
     result = updater.manager.check_updates([shadowed()])[0]
     assert run.call_count == 1
     assert result.update == "unknown" and result.inactive_update == "2.0"
@@ -283,14 +305,14 @@ def test_shadowed_winget_copy_is_queried_and_explained(updater):
     assert run.call_count == 1
 
 
-def test_update_of_a_shadowed_copy_says_it_does_not_change_the_one_in_use():
+def test_update_of_a_shadowed_copy_says_it_does_not_change_the_one_in_use() -> None:
     (update,) = pending_updates([shadowed("2.0")], NO_PINS)
     assert update == ToolUpdate(YT_DLP_PACKAGE, "1.5", "2.0", in_use=False)
     assert "will not change the one this app is using" in update_text(update)
     assert pending_updates([shadowed("2.0")], PinState(frozenset({YT_DLP_PACKAGE}))) == []
 
 
-def test_tools_window_shows_pins_only_in_the_advanced_section_and_the_last_error():
+def test_tools_window_shows_pins_only_in_the_advanced_section_and_the_last_error() -> None:
     error = UpdateError(YT_DLP_PACKAGE, "2026-12-20", "Installer hash does not match")
     state = UpdateState(PinState(frozenset({YT_DLP_PACKAGE})), (error,))
     notices = " ".join(tool_notices(statuses(YT_DLP_PACKAGE), state))
@@ -299,7 +321,7 @@ def test_tools_window_shows_pins_only_in_the_advanced_section_and_the_last_error
     assert YT_DLP_PACKAGE in advanced_details(statuses(), state).split("Pinned in winget")[1]
 
 
-def test_tools_window_explains_unknown_pins_only_when_they_hold_an_update():
+def test_tools_window_explains_unknown_pins_only_when_they_hold_an_update() -> None:
     state = UpdateState(PinState(error="winget returned an error"))
     assert "could not check" in tool_notices(statuses(YT_DLP_PACKAGE), state)[0]
     assert tool_notices(statuses(), state) == ["Nothing needs your attention."]
@@ -310,22 +332,28 @@ def test_tools_window_explains_unknown_pins_only_when_they_hold_an_update():
 class NoticeWindow:
     """Stand-in for the modal window that records what it was asked to show."""
 
-    opened = []
+    opened: ClassVar[list[Any]] = []
 
-    def __init__(self, master, updates, errors, on_update):
+    def __init__(
+        self,
+        master: Any,
+        updates: list[ToolUpdate],
+        errors: tuple[UpdateError, ...],
+        on_update: Callable[[], None],
+    ) -> None:
         self.updates, self.errors, self.on_update = updates, errors, on_update
         self.open = True
         self.opened.append(self)
 
-    def winfo_exists(self):
+    def winfo_exists(self) -> bool:
         return self.open
 
 
 @pytest.fixture
-def app(monkeypatch):
+def app(monkeypatch: pytest.MonkeyPatch) -> Any:
     NoticeWindow.opened = []
     monkeypatch.setattr("youtube_smart_downloader.app.UpdateNotice", NoticeWindow)
-    result = SimpleNamespace(
+    result: Any = SimpleNamespace(
         closing=False,
         worker=None,
         tools_ready=True,
@@ -348,13 +376,18 @@ def app(monkeypatch):
     return result
 
 
-def discover(app, found, pins=NO_PINS, errors=()):
+def discover(
+    app: Any,
+    found: list[ToolStatus],
+    pins: PinState = NO_PINS,
+    errors: tuple[UpdateError, ...] = (),
+) -> None:
     """Deliver a finished discovery and let the event loop run once."""
     App._tools_updates(app, found, UpdateState(pins, errors))
     App._show_pending_notice(app)
 
 
-def test_notice_is_shown_once_per_session(app):
+def test_notice_is_shown_once_per_session(app: Any) -> None:
     discover(app, statuses(YT_DLP_PACKAGE))
     (notice,) = NoticeWindow.opened
     assert [update.package for update in notice.updates] == [YT_DLP_PACKAGE]
@@ -367,7 +400,7 @@ def test_notice_is_shown_once_per_session(app):
     assert len(NoticeWindow.opened) == 2
 
 
-def test_notice_waits_for_a_running_job_and_its_result(app):
+def test_notice_waits_for_a_running_job_and_its_result(app: Any) -> None:
     app.worker = Mock()
     app.worker.is_alive.return_value = True
     discover(app, statuses(YT_DLP_PACKAGE))
@@ -391,15 +424,17 @@ def test_notice_waits_for_a_running_job_and_its_result(app):
         (filedialog, "askdirectory"),
     ],
 )
-def test_notice_never_opens_over_a_native_dialog(app, monkeypatch, box, name):
+def test_notice_never_opens_over_a_native_dialog(
+    app: Any, monkeypatch: pytest.MonkeyPatch, box: Any, name: str
+) -> None:
     tracked = getattr(box, name)
     # Run the event loop "behind" the dialog, as Tk does.
-    during = []
+    during: list[bool | int] = []
 
-    def dialog(*args, **kwargs):
+    def dialog(*args: Any, **kwargs: Any) -> None:
         during.append(dialog_open())
         discover(app, statuses(YT_DLP_PACKAGE))
-        return during.append(len(NoticeWindow.opened))
+        during.append(len(NoticeWindow.opened))
 
     original = tracked.__wrapped__
     cell = next(c for c in tracked.__closure__ if c.cell_contents is original)
@@ -413,19 +448,19 @@ def test_notice_never_opens_over_a_native_dialog(app, monkeypatch, box, name):
     assert len(NoticeWindow.opened) == 1
 
 
-def test_notice_waits_while_a_language_list_is_open(app):
+def test_notice_waits_while_a_language_list_is_open(app: Any) -> None:
     app.grab_current = Mock()
     discover(app, statuses(YT_DLP_PACKAGE))
     assert NoticeWindow.opened == []
 
 
-def test_dialog_tracking_survives_an_error_inside_the_dialog():
+def test_dialog_tracking_survives_an_error_inside_the_dialog() -> None:
     with pytest.raises(TypeError):
-        _tracked(lambda: None)("unexpected")
+        _tracked(lambda: None)("unexpected")  # type: ignore[call-arg]
     assert not dialog_open()
 
 
-def test_update_now_runs_exactly_the_listed_updates(app):
+def test_update_now_runs_exactly_the_listed_updates(app: Any) -> None:
     discover(app, statuses(YT_DLP_PACKAGE, DENO_PACKAGE), PinState(frozenset({DENO_PACKAGE})))
     (notice,) = NoticeWindow.opened
     notice.on_update()
@@ -440,7 +475,9 @@ def test_update_now_runs_exactly_the_listed_updates(app):
         (statuses(YT_DLP_PACKAGE), PinState(error="winget returned an error")),
     ],
 )
-def test_nothing_to_offer_opens_no_notice_even_after_an_error(app, found, pins):
+def test_nothing_to_offer_opens_no_notice_even_after_an_error(
+    app: Any, found: Any, pins: Any
+) -> None:
     error = UpdateError(YT_DLP_PACKAGE, "2026-12-20", "Earlier failure")
     discover(app, found, pins, (error,))
     assert NoticeWindow.opened == []
@@ -449,7 +486,7 @@ def test_nothing_to_offer_opens_no_notice_even_after_an_error(app, found, pins):
     assert ("pins could not be read" in text) is bool(pins.error)
 
 
-def test_notice_includes_the_last_error(app):
+def test_notice_includes_the_last_error(app: Any) -> None:
     error = UpdateError(DENO_PACKAGE, "2026-12-20", "Earlier failure")
     discover(app, statuses(YT_DLP_PACKAGE), errors=(error,))
     assert NoticeWindow.opened[0].errors == (error,)
@@ -464,16 +501,16 @@ def test_notice_includes_the_last_error(app):
     ],
 )
 def test_user_is_told_about_packages_pinned_after_the_notice(
-    monkeypatch, packages, pinned, expected
-):
+    monkeypatch: pytest.MonkeyPatch, packages: list[str], pinned: list[str], expected: str
+) -> None:
     monkeypatch.setattr(ToolUpdater, "update", lambda self, confirmed, log: pinned)
-    app = SimpleNamespace(_run_maintenance=Mock())
+    app: Any = SimpleNamespace(_run_maintenance=Mock())
     App._update_tools(app, [ToolUpdate(package, "1.0", "2.0") for package in packages])
     summary = app._run_maintenance.call_args.args[0](Mock(), Mock())
     assert summary.startswith(expected)
     assert all(package in summary for package in pinned)
 
 
-def test_available_updates_ignore_unusable_tools():
+def test_available_updates_ignore_unusable_tools() -> None:
     broken = ToolStatus(SPECS[0], path="/tool", error="broken", update="available")
     assert available_updates([broken]) == []

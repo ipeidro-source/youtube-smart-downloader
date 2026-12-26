@@ -1,17 +1,21 @@
 import copy
 import json
+import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
 from youtube_smart_downloader.core import Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
+from youtube_smart_downloader.processes import ProcessRunner
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
 from youtube_smart_downloader.storage import archive_video
 
 URL = "https://www.youtube.com/watch?v=abcdefghijk"
-METADATA = {
+METADATA: dict[str, Any] = {
     "id": "abcdefghijk",
     "title": "Sample",
     "duration": 10,
@@ -29,20 +33,26 @@ METADATA = {
 }
 
 
-def mp4_preferences(**kwargs):
+def mocked(value: object) -> Mock:
+    """Give access to the mock that replaces a part of a real object."""
+    assert isinstance(value, Mock)
+    return value
+
+
+def mp4_preferences(**kwargs: Any) -> Preferences:
     # These regression fixtures exercise the original MP4 download/recovery path.
     return Preferences(container="mp4", **kwargs)
 
 
 @pytest.fixture
-def engine(monkeypatch):
+def engine(monkeypatch: pytest.MonkeyPatch) -> DownloadEngine:
     instance = DownloadEngine(Mock(), Mock())
     monkeypatch.setattr(instance, "missing_tools", lambda: [])
     monkeypatch.setattr(instance, "_metadata", Mock(return_value=copy.deepcopy(METADATA)))
     return instance
 
 
-def fake_download(arguments, **kwargs):
+def fake_download(arguments: list[str], **kwargs: Any) -> str:
     directory = Path(arguments[arguments.index("-P") + 1])
     source = json.loads(
         Path(arguments[arguments.index("--load-info-json") + 1]).read_text(encoding="utf-8")
@@ -52,12 +62,12 @@ def fake_download(arguments, **kwargs):
 
 
 def test_clips_have_separate_archive_names_workdirs_and_expected_duration(
-    engine, monkeypatch, tmp_path
-):
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     archive_video(tmp_path, "abcdefghijk")
     calls = []
 
-    def run(arguments, **kwargs):
+    def run(arguments: list[str], **kwargs: Any) -> str:
         calls.append(arguments)
         assert "--force-keyframes-at-cuts" not in arguments
         return fake_download(arguments)
@@ -80,7 +90,9 @@ def test_clips_have_separate_archive_names_workdirs_and_expected_duration(
     assert len(again["archived"]) == 2 and len(calls) == 2
 
 
-def test_clip_does_not_archive_full_video(engine, monkeypatch, tmp_path):
+def test_clip_does_not_archive_full_video(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", Mock())
     prefs = mp4_preferences(playlist_subfolder=False)
@@ -102,9 +114,13 @@ def test_clip_does_not_archive_full_video(engine, monkeypatch, tmp_path):
     ],
 )
 def test_invalid_clip_bounds_fail_before_downloading(
-    engine, monkeypatch, tmp_path, duration, time_range
-):
-    engine._metadata.return_value["duration"] = duration
+    engine: DownloadEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    duration: float | None,
+    time_range: TimeRange,
+) -> None:
+    mocked(engine._metadata).return_value["duration"] = duration
     run = Mock()
     monkeypatch.setattr(engine, "_run", run)
     report = engine.download(DownloadRequest(URL, time_range), tmp_path, False, mp4_preferences())
@@ -113,7 +129,9 @@ def test_invalid_clip_bounds_fail_before_downloading(
     run.assert_not_called()
 
 
-def test_invalid_clip_does_not_stop_batch(engine, monkeypatch, tmp_path):
+def test_invalid_clip_does_not_stop_batch(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", Mock())
     report = engine.download(
@@ -125,13 +143,15 @@ def test_invalid_clip_does_not_stop_batch(engine, monkeypatch, tmp_path):
     assert len(report["failed"]) == len(report["downloaded"]) == 1
 
 
-def test_playlist_range_rejected(engine, tmp_path):
+def test_playlist_range_rejected(engine: DownloadEngine, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Playlists"):
         engine.download(DownloadRequest(URL, TimeRange(1)), tmp_path, True, mp4_preferences())
 
 
-def test_failed_metadata_keeps_requested_range_in_report(engine, tmp_path):
-    engine._metadata.side_effect = RuntimeError("Unavailable video")
+def test_failed_metadata_keeps_requested_range_in_report(
+    engine: DownloadEngine, tmp_path: Path
+) -> None:
+    mocked(engine._metadata).side_effect = RuntimeError("Unavailable video")
     report = engine.download(
         DownloadRequest(URL, TimeRange(1, 3)), tmp_path, False, mp4_preferences()
     )
@@ -140,11 +160,11 @@ def test_failed_metadata_keeps_requested_range_in_report(engine, tmp_path):
 
 @pytest.mark.parametrize("duration,expected,valid", [(3, 1, True), (10, 1, False), (1, 10, False)])
 def test_clip_verification_tolerates_fast_cuts_but_rejects_wrong_duration(
-    engine, tmp_path, duration, expected, valid
-):
+    engine: DownloadEngine, tmp_path: Path, duration: int, expected: int, valid: bool
+) -> None:
     path = tmp_path / "clip.mp4"
     path.write_bytes(b"fixture")
-    engine.runner.run = Mock(
+    engine.runner.run = Mock(  # type: ignore[method-assign]
         return_value=json.dumps(
             {
                 "streams": [{"codec_type": "video"}, {"codec_type": "audio"}],
@@ -159,10 +179,12 @@ def test_clip_verification_tolerates_fast_cuts_but_rejects_wrong_duration(
             engine._verify_media(path, expected, clip=True)
 
 
-def test_success_requires_validation_before_archive(engine, monkeypatch, tmp_path):
+def test_success_requires_validation_before_archive(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
 
-    def verify(path, duration):
+    def verify(path: Path, duration: float) -> None:
         assert path.read_bytes() == b"fixture"
         assert not (tmp_path / ".ytsd-archive.txt").exists()
 
@@ -176,8 +198,10 @@ def test_success_requires_validation_before_archive(engine, monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize("failure", ["process", "probe", "missing_output"])
-def test_failures_are_not_archived(engine, monkeypatch, tmp_path, failure):
-    def run(arguments, **kwargs):
+def test_failures_are_not_archived(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+) -> None:
+    def run(arguments: list[str], **kwargs: Any) -> str:
         if failure == "process":
             raise RuntimeError("Postprocessing failed")
         return fake_download(arguments) if failure == "probe" else ""
@@ -192,7 +216,9 @@ def test_failures_are_not_archived(engine, monkeypatch, tmp_path, failure):
     assert not list(tmp_path.glob("*.mp4"))
 
 
-def test_archived_video_is_not_claimed_as_a_new_download(engine, tmp_path):
+def test_archived_video_is_not_claimed_as_a_new_download(
+    engine: DownloadEngine, tmp_path: Path
+) -> None:
     archive_video(tmp_path, "abcdefghijk")
     report = engine.download(
         URL, tmp_path, False, mp4_preferences(language="es-ES", playlist_subfolder=False)
@@ -202,16 +228,20 @@ def test_archived_video_is_not_claimed_as_a_new_download(engine, tmp_path):
     assert "verified" not in report["items"][0]
 
 
-def test_cancelled_before_start_never_fetches_metadata(engine, tmp_path):
+def test_cancelled_before_start_never_fetches_metadata(
+    engine: DownloadEngine, tmp_path: Path
+) -> None:
     engine.cancel()
     with pytest.raises(Cancelled):
         engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
-    engine._metadata.assert_not_called()
+    mocked(engine._metadata).assert_not_called()
     assert json.loads((tmp_path / "download-report.json").read_text())["state"] == "cancelled"
 
 
-def test_cancel_keeps_previous_results_and_session_reports(engine, monkeypatch, tmp_path):
-    def metadata(url, flat=False):
+def test_cancel_keeps_previous_results_and_session_reports(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def metadata(url: str, flat: bool = False) -> dict[str, Any]:
         if flat:
             return {"entries": [{"url": URL}, {"url": URL}]}
         return copy.deepcopy(METADATA)
@@ -233,8 +263,10 @@ def test_cancel_keeps_previous_results_and_session_reports(engine, monkeypatch, 
     assert json.loads(first_path.read_text(encoding="utf-8"))["state"] == "cancelled"
 
 
-def test_invalid_playlist_entries_do_not_abort_remaining_items(engine, monkeypatch, tmp_path):
-    def metadata(url, flat=False):
+def test_invalid_playlist_entries_do_not_abort_remaining_items(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def metadata(url: str, flat: bool = False) -> dict[str, Any]:
         if flat:
             return {"entries": [None, {"id": "invalid"}, {"url": URL}]}
         return copy.deepcopy(METADATA)
@@ -244,10 +276,12 @@ def test_invalid_playlist_entries_do_not_abort_remaining_items(engine, monkeypat
         URL, tmp_path, True, mp4_preferences(language="es-ES", playlist_subfolder=False)
     )
     assert len(report["failed"]) == 2 and len(report["omitted"]) == 1
-    assert engine.progress.call_args.args == (3, 3, "100%")
+    assert mocked(engine.progress).call_args.args == (3, 3, "100%")
 
 
-def test_fallback_does_not_verify_requested_language(engine, monkeypatch, tmp_path):
+def test_fallback_does_not_verify_requested_language(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", lambda *args: None)
     report = engine.download(
@@ -258,24 +292,28 @@ def test_fallback_does_not_verify_requested_language(engine, monkeypatch, tmp_pa
     assert item["fallback"] and not item["verified"]
 
 
-def test_resume_workdir_survives_title_and_index_changes(engine, monkeypatch, tmp_path):
+def test_resume_workdir_survives_title_and_index_changes(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     directories = []
 
-    def run(arguments, **kwargs):
+    def run(arguments: list[str], **kwargs: Any) -> None:
         directories.append(arguments[arguments.index("-P") + 1])
         raise Cancelled()
 
     monkeypatch.setattr(engine, "_run", run)
     with pytest.raises(Cancelled):
         engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
-    engine._metadata.return_value["title"] = "Changed title"
+    mocked(engine._metadata).return_value["title"] = "Changed title"
     # A fresh engine is required only if its cancellation event was set.
     with pytest.raises(Cancelled):
         engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
     assert directories[0] == directories[1]
 
 
-def test_valid_staged_result_recovers_without_redownloading(engine, monkeypatch, tmp_path):
+def test_valid_staged_result_recovers_without_redownloading(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", Mock(side_effect=Cancelled()))
     with pytest.raises(Cancelled):
@@ -289,7 +327,9 @@ def test_valid_staged_result_recovers_without_redownloading(engine, monkeypatch,
     run.assert_not_called()
 
 
-def test_invalid_staged_result_is_regenerated(engine, monkeypatch, tmp_path):
+def test_invalid_staged_result_is_regenerated(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", Mock(side_effect=RuntimeError("truncated")))
     assert engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))[
@@ -303,7 +343,9 @@ def test_invalid_staged_result_is_regenerated(engine, monkeypatch, tmp_path):
     assert verify.call_count == 2
 
 
-def test_existing_user_file_is_never_overwritten(engine, monkeypatch, tmp_path):
+def test_existing_user_file_is_never_overwritten(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     destination = tmp_path / "Sample [abcdefghijk].mp4"
     destination.write_bytes(b"user file")
     monkeypatch.setattr(engine, "_run", fake_download)
@@ -315,7 +357,7 @@ def test_existing_user_file_is_never_overwritten(engine, monkeypatch, tmp_path):
     assert not (tmp_path / ".ytsd-archive.txt").exists()
 
 
-def test_yt_dlp_does_not_load_external_configuration(monkeypatch):
+def test_yt_dlp_does_not_load_external_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     run = Mock(return_value='WARNING: fixture\n{"id":"abcdefghijk"}')
     actual = DownloadEngine(Mock(), Mock())
     monkeypatch.setattr(actual.runner, "run", run)
@@ -323,8 +365,10 @@ def test_yt_dlp_does_not_load_external_configuration(monkeypatch):
     assert "--ignore-config" in run.call_args.args[0]
 
 
-def test_download_uses_the_inspected_tracks_without_reextracting(engine, monkeypatch, tmp_path):
-    def run(arguments, **kwargs):
+def test_download_uses_the_inspected_tracks_without_reextracting(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def run(arguments: list[str], **kwargs: Any) -> str:
         assert URL not in arguments
         snapshot = json.loads(
             Path(arguments[arguments.index("--load-info-json") + 1]).read_text(encoding="utf-8")
@@ -334,7 +378,7 @@ def test_download_uses_the_inspected_tracks_without_reextracting(engine, monkeyp
         assert "requested_formats" not in snapshot and "_filename" not in snapshot
         return fake_download(arguments)
 
-    engine._metadata.return_value.update(
+    mocked(engine._metadata).return_value.update(
         requested_formats=[METADATA["formats"][-1]], _filename="old.mp4"
     )
     monkeypatch.setattr(engine, "_run", run)
@@ -342,13 +386,15 @@ def test_download_uses_the_inspected_tracks_without_reextracting(engine, monkeyp
     assert engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))[
         "downloaded"
     ]
-    assert engine._metadata.call_count == 1
+    assert mocked(engine._metadata).call_count == 1
 
 
-def test_txt_queue_has_one_ordered_report_and_numbered_outputs(engine, monkeypatch, tmp_path):
+def test_txt_queue_has_one_ordered_report_and_numbered_outputs(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     links = [URL, "https://www.youtube.com/watch?v=12345678901"]
 
-    def metadata(url, **kwargs):
+    def metadata(url: str, **kwargs: Any) -> dict[str, Any]:
         result = copy.deepcopy(METADATA)
         result["id"] = url[-11:]
         return result
@@ -362,21 +408,27 @@ def test_txt_queue_has_one_ordered_report_and_numbered_outputs(engine, monkeypat
     assert (tmp_path / "001 - Sample [abcdefghijk].mp4").exists()
     assert (tmp_path / "002 - Sample [12345678901].mp4").exists()
     assert len(list((tmp_path / ".ytsd-reports").glob("*.json"))) == 1
-    assert engine.progress.call_args.args == (2, 2, "100%")
+    assert mocked(engine.progress).call_args.args == (2, 2, "100%")
 
 
-def test_batch_cancellation_keeps_previous_results(engine, monkeypatch, tmp_path):
+def test_batch_cancellation_keeps_previous_results(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", lambda *args: None)
     engine.progress = lambda *args: engine.cancel()
     with pytest.raises(Cancelled):
         engine.download([URL, URL], tmp_path, False, mp4_preferences(playlist_subfolder=False))
-    assert engine.report["state"] == "cancelled"
+    assert engine.report and engine.report["state"] == "cancelled"
     assert len(engine.report["downloaded"]) == 1
 
 
-def test_reports_keep_ids_and_add_readable_metadata(engine, monkeypatch, tmp_path):
-    engine._metadata.return_value["formats"][0].update(width=1920, height=1080, fps=30, ext="mp4")
+def test_reports_keep_ids_and_add_readable_metadata(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mocked(engine._metadata).return_value["formats"][0].update(
+        width=1920, height=1080, fps=30, ext="mp4"
+    )
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", lambda *args: None)
     report = engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
@@ -392,9 +444,14 @@ def test_reports_keep_ids_and_add_readable_metadata(engine, monkeypatch, tmp_pat
 )
 @pytest.mark.parametrize("enabled", [True, False])
 def test_subfolder_follows_input_name_for_all_sources(
-    engine, monkeypatch, tmp_path, kind, name, enabled
-):
-    def metadata(url, flat=False):
+    engine: DownloadEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kind: str,
+    name: str,
+    enabled: bool,
+) -> None:
+    def metadata(url: str, flat: bool = False) -> dict[str, Any]:
         return (
             {"title": "My playlist", "entries": [{"url": URL}]} if flat else copy.deepcopy(METADATA)
         )
@@ -421,8 +478,10 @@ def test_subfolder_follows_input_name_for_all_sources(
         assert not (tmp_path / name).exists()
 
 
-def test_subfolder_names_are_safe_on_windows(engine, monkeypatch, tmp_path):
-    engine._metadata.return_value["title"] = "CON"
+def test_subfolder_names_are_safe_on_windows(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mocked(engine._metadata).return_value["title"] = "CON"
     monkeypatch.setattr(engine, "_run", fake_download)
     monkeypatch.setattr(engine, "_verify_media", lambda *args: None)
     report = engine.download(URL, tmp_path, False, mp4_preferences())
@@ -430,7 +489,9 @@ def test_subfolder_names_are_safe_on_windows(engine, monkeypatch, tmp_path):
     assert report["downloaded"]
 
 
-def test_skipped_video_still_creates_its_named_folder(engine, tmp_path):
+def test_skipped_video_still_creates_its_named_folder(
+    engine: DownloadEngine, tmp_path: Path
+) -> None:
     report = engine.download(URL, tmp_path, False, mp4_preferences(language="es-ES"))
     assert (tmp_path / "Sample").is_dir()
     assert report["omitted"]
@@ -443,13 +504,21 @@ CHALLENGE_WARNINGS = [
 ]
 
 
-class _FakeRunner:
-    def __init__(self, lines, error):
+class _FakeRunner(ProcessRunner):
+    def __init__(self, lines: list[str], error: str | None) -> None:
+        super().__init__(threading.Event())
         self.lines = lines
         self.error = error
-        self.calls = []
+        self.calls: list[tuple[list[str], bool]] = []
 
-    def run(self, command, *, capture_all=False, on_line=None, timeout=None):
+    def run(
+        self,
+        command: list[str],
+        *,
+        capture_all: bool = False,
+        on_line: Callable[[str], None] | None = None,
+        timeout: float | None = None,
+    ) -> str:
         self.calls.append((command, capture_all))
         for line in self.lines:
             if on_line:
@@ -460,7 +529,7 @@ class _FakeRunner:
 
 
 @pytest.mark.parametrize("json_output", [True, False])
-def test_player_challenge_failure_explains_outdated_yt_dlp(json_output):
+def test_player_challenge_failure_explains_outdated_yt_dlp(json_output: bool) -> None:
     engine = DownloadEngine(Mock(), Mock())
     error = "yt-dlp failed: ERROR: [youtube] abcdefghijk: This video is not available"
     engine.runner = _FakeRunner(CHALLENGE_WARNINGS + ["ERROR: ..."], error)
@@ -473,7 +542,7 @@ def test_player_challenge_failure_explains_outdated_yt_dlp(json_output):
     assert message.endswith(error)
 
 
-def test_unrelated_failures_keep_original_error():
+def test_unrelated_failures_keep_original_error() -> None:
     engine = DownloadEngine(Mock(), Mock())
     error = "yt-dlp failed: ERROR: [youtube] abcdefghijk: Private video"
     engine.runner = _FakeRunner(["WARNING: unrelated"], error)
@@ -481,7 +550,7 @@ def test_unrelated_failures_keep_original_error():
         engine._run(["--skip-download", URL], json_output=True)
 
 
-def test_recovered_challenge_warning_does_not_fail_successful_run():
+def test_recovered_challenge_warning_does_not_fail_successful_run() -> None:
     status = Mock()
     engine = DownloadEngine(status, Mock())
     engine.runner = _FakeRunner(CHALLENGE_WARNINGS + ["{}"], None)

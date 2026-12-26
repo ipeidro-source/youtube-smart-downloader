@@ -1,6 +1,8 @@
 """Resolve requested languages before downloading any media."""
 
 import copy
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -8,7 +10,7 @@ from youtube_smart_downloader.core import Preferences, download_args, resolve_tr
 from youtube_smart_downloader.settings import normalize
 
 
-def metadata():
+def metadata() -> dict[str, Any]:
     return {
         "formats": [
             {
@@ -36,7 +38,7 @@ def metadata():
     }
 
 
-def test_deduplicates_formats_and_preserves_requested_default():
+def test_deduplicates_formats_and_preserves_requested_default() -> None:
     plan = resolve_tracks(
         metadata(),
         Preferences(audio_languages=("original", "es", "en", "es-ES"), default_audio="en"),
@@ -47,7 +49,7 @@ def test_deduplicates_formats_and_preserves_requested_default():
     assert not plan.missing_audio
 
 
-def test_partial_audio_and_subtitles_prefer_manual():
+def test_partial_audio_and_subtitles_prefer_manual() -> None:
     plan = resolve_tracks(
         metadata(),
         Preferences(
@@ -67,7 +69,7 @@ def test_partial_audio_and_subtitles_prefer_manual():
     assert plan.missing_subtitles == ("fr",)
 
 
-def test_automatic_subtitles_are_opt_in_and_regions_remain_strict():
+def test_automatic_subtitles_are_opt_in_and_regions_remain_strict() -> None:
     plan = resolve_tracks(
         metadata(), Preferences(audio_languages=("es-419",), subtitle_languages=("en",))
     )
@@ -76,21 +78,21 @@ def test_automatic_subtitles_are_opt_in_and_regions_remain_strict():
     assert plan.missing_subtitles == ("en",)
 
 
-def test_fallback_only_when_no_audio_resolved():
+def test_fallback_only_when_no_audio_resolved() -> None:
     plan = resolve_tracks(metadata(), Preferences(audio_languages=("fr",), missing="fallback"))
     assert plan.fallback and plan.audios[0].format_id == "en"
     plan = resolve_tracks(metadata(), Preferences(audio_languages=("es", "fr"), missing="fallback"))
     assert not plan.fallback and len(plan.audios) == 1
 
 
-def test_does_not_modify_source_metadata():
+def test_does_not_modify_source_metadata() -> None:
     source = metadata()
     original = copy.deepcopy(source)
     resolve_tracks(source, Preferences(audio_languages=("es",), subtitle_languages=("es",)))
     assert source == original
 
 
-def test_migrate_settings_and_sanitize_new_values():
+def test_migrate_settings_and_sanitize_new_values() -> None:
     migrated = normalize({"language": "en", "missing": "fallback"})
     assert migrated["audio_languages"] == ["en"]
     assert migrated["default_audio"] == "en"
@@ -122,12 +124,12 @@ def test_migrate_settings_and_sanitize_new_values():
         {"audio_languages": ("en",), "default_audio": "es"},
     ],
 )
-def test_invalid_preferences(kwargs):
+def test_invalid_preferences(kwargs: Any) -> None:
     with pytest.raises(ValueError):
         Preferences(**kwargs).validate()
 
 
-def test_explicit_multistream_arguments(tmp_path):
+def test_explicit_multistream_arguments(tmp_path: Path) -> None:
     args = download_args(
         "unused",
         tmp_path,
@@ -147,7 +149,9 @@ def test_explicit_multistream_arguments(tmp_path):
 
 @pytest.mark.parametrize("container", ["mkv", "mp4"])
 @pytest.mark.parametrize("languages", [("es",), ("es", "en")])
-def test_container_selection_does_not_depend_on_audio_count(container, languages):
+def test_container_selection_does_not_depend_on_audio_count(
+    container: str, languages: tuple[str, ...]
+) -> None:
     plan = resolve_tracks(metadata(), Preferences(audio_languages=languages, container=container))
     assert len(plan.audios) == len(languages)
     assert plan.container == container

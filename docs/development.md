@@ -36,6 +36,8 @@ uv run --locked mypy
 uv run --locked pytest -q
 ```
 
+`tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
+
 OpenSpec, on Linux x64 or WSL2:
 
 ```bash

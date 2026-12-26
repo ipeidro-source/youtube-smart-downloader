@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = runpy.run_path(str(ROOT / "scripts/package_release.py"))
 PACKAGE_RELEASE = SCRIPT["package_release"]
 CHECK_RELEASE = runpy.run_path(str(ROOT / "scripts/check_release.py"))["main"]
@@ -25,7 +25,9 @@ FILES = (
 )
 
 
-def test_portable_package_preserves_final_executable_and_publishes_matching_hashes(tmp_path):
+def test_portable_package_preserves_final_executable_and_publishes_matching_hashes(
+    tmp_path: Path,
+) -> None:
     final_binary = b"final executable content\0\xff"
     for name in FILES:
         (tmp_path / name).write_bytes(final_binary if name.endswith(".exe") else name.encode())
@@ -42,14 +44,14 @@ def test_portable_package_preserves_final_executable_and_publishes_matching_hash
     assert b"\r" not in checksums.read_bytes()
 
 
-def test_packaging_refuses_distribution_missing_license_notices(tmp_path):
+def test_packaging_refuses_distribution_missing_license_notices(tmp_path: Path) -> None:
     (tmp_path / "YouTubeSmartDownloader.exe").write_bytes(b"binary")
     with pytest.raises(ValueError, match="Missing release file: LICENSE.txt"):
         PACKAGE_RELEASE(tmp_path, "1.2.3", PROVENANCE)
     assert not list(tmp_path.glob("*.zip"))
 
 
-def test_provenance_identifies_commit_run_and_tools(monkeypatch):
+def test_provenance_identifies_commit_run_and_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
     provenance = SCRIPT["build_provenance"](ROOT, "1.2.3")
     assert re.fullmatch(r"[0-9a-f]{40}", provenance["commit"])
@@ -61,7 +63,9 @@ def test_provenance_identifies_commit_run_and_tools(monkeypatch):
 @pytest.mark.parametrize(
     ("kind", "name"), [("branch", None), ("tag", "v0.0.0"), ("tag", ""), (None, None)]
 )
-def test_release_requires_the_tag_of_the_project_version(monkeypatch, kind, name):
+def test_release_requires_the_tag_of_the_project_version(
+    monkeypatch: pytest.MonkeyPatch, kind: str | None, name: str | None
+) -> None:
     tag = "v" + SCRIPT["load_release_metadata"](ROOT).version
     monkeypatch.setenv("GITHUB_REF_TYPE", "tag")
     monkeypatch.setenv("GITHUB_REF_NAME", tag)

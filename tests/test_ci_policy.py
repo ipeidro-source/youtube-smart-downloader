@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +17,7 @@ POLICY = runpy.run_path(str(ROOT / "scripts/ci_policy.py"))
 VALIDATION = runpy.run_path(str(ROOT / "scripts/validate_openspec.py"))
 
 
-def needs(full="false", openspec="false"):
+def needs(full: str = "false", openspec: str = "false") -> dict[str, Any]:
     return {
         "changes": {"result": "success", "outputs": {"full": full, "openspec": openspec}},
         "workflows": {"result": "success"},
@@ -27,7 +28,7 @@ def needs(full="false", openspec="false"):
 
 
 class ClassificationTests(unittest.TestCase):
-    def test_change_classes(self):
+    def test_change_classes(self) -> None:
         cases = [
             (["README.md"], False, False),
             (["AGENTS.md", "docs/status.md"], False, False),
@@ -67,7 +68,7 @@ class ClassificationTests(unittest.TestCase):
                     {"full": str(full).lower(), "openspec": str(openspec).lower()},
                 )
 
-    def test_forced_events_and_reusable_calls(self):
+    def test_forced_events_and_reusable_calls(self) -> None:
         for event, name, reusable in [
             ({}, "workflow_dispatch", False),
             ({"ref": "refs/tags/v1.0"}, "push", False),
@@ -80,7 +81,7 @@ class ClassificationTests(unittest.TestCase):
                     POLICY["plan"](event, name, reusable), {"full": "true", "openspec": "true"}
                 )
 
-    def test_detection_errors_require_full_ci(self):
+    def test_detection_errors_require_full_ci(self) -> None:
         for error in (
             ValueError("shallow"),
             KeyError("before"),
@@ -98,11 +99,11 @@ class ClassificationTests(unittest.TestCase):
 
 
 class ResultTests(unittest.TestCase):
-    def test_documentation_openspec_and_full_success(self):
+    def test_documentation_openspec_and_full_success(self) -> None:
         for full, openspec in (("false", "false"), ("false", "true"), ("true", "true")):
             self.assertEqual(POLICY["evaluate"](needs(full, openspec)), [])
 
-    def test_required_jobs_cannot_fail_cancel_skip_or_disappear(self):
+    def test_required_jobs_cannot_fail_cancel_skip_or_disappear(self) -> None:
         for job in ("changes", "test", "windows-executable", "openspec"):
             for result in ("failure", "cancelled", "skipped", None, "timed_out"):
                 with self.subTest(job=job, result=result):
@@ -110,7 +111,7 @@ class ResultTests(unittest.TestCase):
                     state[job]["result"] = result
                     self.assertTrue(POLICY["evaluate"](state))
 
-    def test_workflow_validation_is_always_required(self):
+    def test_workflow_validation_is_always_required(self) -> None:
         for full in ("false", "true"):
             for result in ("failure", "cancelled", "skipped", None):
                 with self.subTest(full=full, result=result):
@@ -118,14 +119,14 @@ class ResultTests(unittest.TestCase):
                     state["workflows"]["result"] = result
                     self.assertTrue(POLICY["evaluate"](state))
 
-    def test_optional_job_failure_is_not_hidden(self):
+    def test_optional_job_failure_is_not_hidden(self) -> None:
         for job in ("test", "windows-executable", "openspec"):
             for result in ("failure", "cancelled", None):
                 state = needs()
                 state[job]["result"] = result
                 self.assertTrue(POLICY["evaluate"](state))
 
-    def test_invalid_or_inconsistent_plan_is_rejected(self):
+    def test_invalid_or_inconsistent_plan_is_rejected(self) -> None:
         for outputs in (
             {},
             {"full": "true", "openspec": "false"},
@@ -140,11 +141,11 @@ class ResultTests(unittest.TestCase):
 
 
 class GitDetectionTests(unittest.TestCase):
-    def test_real_git_add_modify_delete_rename_and_missing_history(self):
+    def test_real_git_add_modify_delete_rename_and_missing_history(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
 
-            def git(*args):
+            def git(*args: str) -> bytes:
                 return subprocess.check_output(
                     ["git", "-C", directory, *args], stderr=subprocess.PIPE
                 )
@@ -188,7 +189,7 @@ class GitDetectionTests(unittest.TestCase):
 
 
 class ContractTests(unittest.TestCase):
-    def test_approved_contract_and_rejection_of_schema_drift(self):
+    def test_approved_contract_and_rejection_of_schema_drift(self) -> None:
         VALIDATION["check_contract"](ROOT)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -203,7 +204,7 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs"):
                 VALIDATION["check_contract"](root)
 
-    def test_active_change_validation_and_checksum_guard(self):
+    def test_active_change_validation_and_checksum_guard(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             pins = root / "tools/openspec"
@@ -252,7 +253,7 @@ class ContractTests(unittest.TestCase):
                 processes.check_output.assert_not_called()
                 processes.run.assert_not_called()
 
-    def test_workflow_contracts(self):
+    def test_workflow_contracts(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         release = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertNotIn("paths-ignore:", ci)
@@ -278,7 +279,7 @@ class ContractTests(unittest.TestCase):
                 workflow.count("persist-credentials: false"),
             )
 
-    def test_workflows_use_the_pinned_uv(self):
+    def test_workflows_use_the_pinned_uv(self) -> None:
         version = (ROOT / "tools/uv/version").read_text().strip()
         pins = {line.split()[0] for line in (ROOT / "tools/uv/SHA256SUMS").read_text().splitlines()}
         used = set()

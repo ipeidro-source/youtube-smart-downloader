@@ -2,7 +2,9 @@
 
 import queue
 import threading
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Literal
 from unittest.mock import Mock
 
 import pytest
@@ -13,9 +15,9 @@ from youtube_smart_downloader.tool_updates import PinState, UpdateState
 from youtube_smart_downloader.tools import SPECS, ToolStatus
 
 
-def test_close_waits_for_worker_and_requests_cancellation(monkeypatch):
+def test_close_waits_for_worker_and_requests_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.askyesno", lambda *args: True)
-    app = SimpleNamespace(
+    app: Any = SimpleNamespace(
         closing=False,
         worker=Mock(),
         engine=Mock(),
@@ -42,11 +44,13 @@ def test_close_waits_for_worker_and_requests_cancellation(monkeypatch):
     app.destroy.assert_called_once()
 
 
-def test_preference_write_error_is_shown_without_aborting_callback(monkeypatch):
+def test_preference_write_error_is_shown_without_aborting_callback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr("youtube_smart_downloader.app.save", Mock(side_effect=OSError("read only")))
     warning = Mock()
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.showwarning", warning)
-    app = SimpleNamespace(
+    app: Any = SimpleNamespace(
         **{
             key: Mock()
             for key in (
@@ -69,8 +73,8 @@ def test_preference_write_error_is_shown_without_aborting_callback(monkeypatch):
     app._log.assert_called_once()
 
 
-def tools_ui():
-    app = SimpleNamespace(
+def tools_ui() -> Any:
+    app: Any = SimpleNamespace(
         closing=False,
         worker=None,
         start_button=Mock(),
@@ -90,7 +94,9 @@ def tools_ui():
 
 
 @pytest.mark.parametrize("install", [True, False])
-def test_missing_tools_block_download_and_offer_install_or_exit(monkeypatch, install):
+def test_missing_tools_block_download_and_offer_install_or_exit(
+    monkeypatch: pytest.MonkeyPatch, install: bool
+) -> None:
     ask = Mock(return_value=install)
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.askyesno", ask)
     app = tools_ui()
@@ -106,7 +112,7 @@ def test_missing_tools_block_download_and_offer_install_or_exit(monkeypatch, ins
         app._install_missing.assert_not_called()
 
 
-def test_working_tools_allow_startup_without_a_popup(monkeypatch):
+def test_working_tools_allow_startup_without_a_popup(monkeypatch: pytest.MonkeyPatch) -> None:
     ask = Mock()
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.askyesno", ask)
     app = tools_ui()
@@ -123,7 +129,9 @@ def test_working_tools_allow_startup_without_a_popup(monkeypatch):
 @pytest.mark.parametrize(
     "update,visible", [("unknown", False), ("current", False), ("available", True)]
 )
-def test_update_button_only_appears_for_confirmed_updates(update, visible):
+def test_update_button_only_appears_for_confirmed_updates(
+    update: Literal["unknown", "current", "available"], visible: bool
+) -> None:
     app = tools_ui()
     app.tools_ready = True
     App._tools_updates(
@@ -138,7 +146,14 @@ def test_update_button_only_appears_for_confirmed_updates(update, visible):
 
 @pytest.mark.parametrize("choice,playlist", [(True, True), (False, False), (None, None)])
 @pytest.mark.parametrize("start,end", [("", ""), ("1", "3"), ("bad", "")])
-def test_ambiguous_link_requires_scope_choice(monkeypatch, tmp_path, choice, playlist, start, end):
+def test_ambiguous_link_requires_scope_choice(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    choice: bool | None,
+    playlist: bool | None,
+    start: str,
+    end: str,
+) -> None:
     monkeypatch.setattr(
         "youtube_smart_downloader.app.messagebox.askyesnocancel", lambda *args: choice
     )
@@ -153,10 +168,10 @@ def test_ambiguous_link_requires_scope_choice(monkeypatch, tmp_path, choice, pla
         lambda target: SimpleNamespace(start=target),
     )
 
-    def value(text):
+    def value(text: object) -> Any:
         return SimpleNamespace(get=lambda: text)
 
-    app = SimpleNamespace(
+    app: Any = SimpleNamespace(
         tools_ready=True,
         tool_statuses=[ToolStatus(SPECS[0], path="/checked/yt-dlp", version="1.0")],
         worker=None,
@@ -196,7 +211,9 @@ def test_ambiguous_link_requires_scope_choice(monkeypatch, tmp_path, choice, pla
         )
 
 
-def test_txt_import_requires_review_before_discarding_invalid_lines(monkeypatch, tmp_path):
+def test_txt_import_requires_review_before_discarding_invalid_lines(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     text_file = tmp_path / "links.txt"
     text_file.write_text(
         "https://youtu.be/abcdefghijk\ninvalid\nhttps://youtu.be/abcdefghijk", encoding="utf-8"
@@ -206,7 +223,7 @@ def test_txt_import_requires_review_before_discarding_invalid_lines(monkeypatch,
     )
     ask = Mock(return_value=False)
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.askyesno", ask)
-    app = SimpleNamespace(_log=Mock(), url=Mock(), imported_links=[], input_label=Mock())
+    app: Any = SimpleNamespace(_log=Mock(), url=Mock(), imported_links=[], input_label=Mock())
     App._import_links(app)
     assert not app.imported_links and not app.url.set.called
     assert "1 invalid lines and 1 duplicates" in ask.call_args.args[1]
@@ -216,7 +233,9 @@ def test_txt_import_requires_review_before_discarding_invalid_lines(monkeypatch,
     assert app.imported_name == "links"
 
 
-def test_txt_name_is_forwarded_to_the_download_job(monkeypatch, tmp_path):
+def test_txt_name_is_forwarded_to_the_download_job(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     engine = Mock()
     create = Mock(return_value=engine)
     monkeypatch.setattr("youtube_smart_downloader.app.DownloadEngine", create)
@@ -225,10 +244,10 @@ def test_txt_name_is_forwarded_to_the_download_job(monkeypatch, tmp_path):
         lambda target: SimpleNamespace(start=target),
     )
 
-    def value(text):
+    def value(text: object) -> Any:
         return SimpleNamespace(get=lambda: text)
 
-    app = SimpleNamespace(
+    app: Any = SimpleNamespace(
         tools_ready=True,
         tool_statuses=[ToolStatus(SPECS[0], path="/checked/yt-dlp", version="1.0")],
         worker=None,
@@ -256,8 +275,8 @@ def test_txt_name_is_forwarded_to_the_download_job(monkeypatch, tmp_path):
     assert engine.download.call_args.args[3].playlist_subfolder
 
 
-def test_editing_the_input_clears_the_previous_txt_name():
-    app = SimpleNamespace(
+def test_editing_the_input_clears_the_previous_txt_name() -> None:
+    app: Any = SimpleNamespace(
         imported_links=["old link"],
         imported_name="Old list",
         range_start=Mock(),
@@ -284,8 +303,8 @@ def test_editing_the_input_clears_the_previous_txt_name():
         ("invalid", "disabled"),
     ],
 )
-def test_time_fields_follow_input_kind(url, state):
-    app = SimpleNamespace(
+def test_time_fields_follow_input_kind(url: str, state: str) -> None:
+    app: Any = SimpleNamespace(
         url=SimpleNamespace(get=lambda: url),
         input_label=Mock(),
         range_start=Mock(),
@@ -300,7 +319,9 @@ def test_time_fields_follow_input_kind(url, state):
     app.range_end.set.assert_called_once_with("")
 
 
-def test_txt_import_keeps_ranges_and_disables_manual_fields(monkeypatch, tmp_path):
+def test_txt_import_keeps_ranges_and_disables_manual_fields(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     text_file = tmp_path / "clips.txt"
     text_file.write_text(
         "https://youtu.be/abcdefghijk;1;3\nhttps://youtu.be/abcdefghijk;3;", encoding="utf-8"
@@ -308,7 +329,7 @@ def test_txt_import_keeps_ranges_and_disables_manual_fields(monkeypatch, tmp_pat
     monkeypatch.setattr(
         "youtube_smart_downloader.app.filedialog.askopenfilename", lambda **kwargs: str(text_file)
     )
-    app = SimpleNamespace(
+    app: Any = SimpleNamespace(
         _log=Mock(),
         imported_links=[],
         input_label=Mock(),
@@ -318,7 +339,7 @@ def test_txt_import_keeps_ranges_and_disables_manual_fields(monkeypatch, tmp_pat
         end_entry=Mock(),
     )
 
-    def set_source(text):
+    def set_source(text: str) -> None:
         app.url.get = lambda: text
         App._input_changed(app)
 
@@ -329,11 +350,13 @@ def test_txt_import_keeps_ranges_and_disables_manual_fields(monkeypatch, tmp_pat
     app.end_entry.configure.assert_called_with(state="disabled")
 
 
-def test_track_removal_preserves_an_audio_and_updates_default(monkeypatch):
+def test_track_removal_preserves_an_audio_and_updates_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     warning = Mock()
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox.showwarning", warning)
     default = {"value": "en"}
-    app = SimpleNamespace(
+    app: Any = SimpleNamespace(
         audio_languages=["es", "en"],
         subtitle_languages=["es"],
         default_audio=SimpleNamespace(
@@ -350,8 +373,8 @@ def test_track_removal_preserves_an_audio_and_updates_default(monkeypatch):
     assert not app.subtitle_languages
 
 
-def test_track_order_and_dropdown_language_deduplication():
-    app = SimpleNamespace(
+def test_track_order_and_dropdown_language_deduplication() -> None:
+    app: Any = SimpleNamespace(
         audio_languages=["es", "en"],
         subtitle_languages=[],
         _render_tracks=Mock(),

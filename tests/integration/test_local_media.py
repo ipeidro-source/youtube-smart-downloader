@@ -7,9 +7,11 @@ import shutil
 import subprocess
 import threading
 from array import array
+from collections.abc import Iterator
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from itertools import pairwise
 from pathlib import Path
+from typing import Any, BinaryIO
 from unittest.mock import Mock
 
 import pytest
@@ -24,16 +26,19 @@ pytestmark = pytest.mark.skipif(
 )
 URL = "https://www.youtube.com/watch?v=abcdefghijk"
 
+# Metadata, its file, and the name and first byte of each request.
+Media = tuple[dict[str, Any], Path, list[tuple[str, int]]]
+
 
 @pytest.fixture
-def stalled_files():
+def stalled_files() -> set[str]:
     """Names of files whose first request never completes, so a test can cancel it."""
     return set()
 
 
 @pytest.fixture
-def media(tmp_path, stalled_files):
-    def ffmpeg(arguments):
+def media(tmp_path: Path, stalled_files: set[str]) -> Iterator[Media]:
+    def ffmpeg(arguments: list[str]) -> None:
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", *arguments], check=True, capture_output=True, timeout=30
         )
@@ -80,8 +85,11 @@ def media(tmp_path, stalled_files):
             encoding="utf-8",
         )
 
+    closing = threading.Event()
+    requests: list[tuple[str, int]] = []
+
     class Handler(SimpleHTTPRequestHandler):
-        def do_GET(self):
+        def do_GET(self) -> None:
             path = tmp_path / self.path.lstrip("/")
             if (
                 path.name not in {"video.mp4", "es.m4a", "en.m4a", "es.srt", "en.srt"}
@@ -109,18 +117,16 @@ def media(tmp_path, stalled_files):
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
-        def send_incomplete(self, stream, size):
+        def send_incomplete(self, stream: BinaryIO, size: int) -> None:
             """Send half of the file, then a little at a time, and never the last quarter."""
             self.wfile.write(stream.read(size // 2))
             while stream.tell() < size * 3 // 4 and not closing.wait(0.05):
                 self.wfile.write(stream.read(512))
             closing.wait(30)
 
-        def log_message(self, *args):
+        def log_message(self, *args: Any) -> None:
             pass
 
-    closing = threading.Event()
-    requests = []
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(Handler, directory=str(tmp_path))
     )
@@ -171,7 +177,13 @@ def media(tmp_path, stalled_files):
         thread.join(timeout=3)
 
 
-def local_engine(monkeypatch, media, *, progress=None, small_reads=False):
+def local_engine(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    *,
+    progress: Mock | None = None,
+    small_reads: bool = False,
+) -> DownloadEngine:
     info, _info_path, _requests = media
     engine = DownloadEngine(Mock(), progress or Mock())
     monkeypatch.setattr(engine, "missing_tools", lambda: [])
@@ -180,7 +192,7 @@ def local_engine(monkeypatch, media, *, progress=None, small_reads=False):
         # Frequent progress, without waiting for a large block that the server never completes.
         original_run = engine._run
 
-        def run(arguments, **kwargs):
+        def run(arguments: list[str], **kwargs: Any) -> str:
             return original_run(
                 ["--buffer-size", "1024", "--no-resize-buffer", *arguments], **kwargs
             )
@@ -189,7 +201,9 @@ def local_engine(monkeypatch, media, *, progress=None, small_reads=False):
     return engine
 
 
-def test_real_local_download_selects_only_requested_audio(monkeypatch, media, tmp_path):
+def test_real_local_download_selects_only_requested_audio(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
     engine = local_engine(monkeypatch, media)
     destination = tmp_path / "output"
     report = engine.download(URL, destination, False, Preferences(container="mp4", language="es"))
@@ -200,7 +214,7 @@ def test_real_local_download_selects_only_requested_audio(monkeypatch, media, tm
     engine._verify_media(output, 3)
 
     # Decode and compare the actual audio to the requested synthetic Spanish source.
-    def pcm(path):
+    def pcm(path: Path) -> bytes:
         return subprocess.run(
             ["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-f", "s16le", "-"],
             check=True,
@@ -222,13 +236,15 @@ def test_real_local_download_selects_only_requested_audio(monkeypatch, media, tm
     assert len(again["archived"]) == 1 and not again["downloaded"]
 
 
-def cancel_video_download(monkeypatch, media, stalled_files, destination):
+def cancel_video_download(
+    monkeypatch: pytest.MonkeyPatch, media: Media, stalled_files: set[str], destination: Path
+) -> Path:
     """Cancel while the video is incomplete and return its partial file."""
     stalled_files.add("video.mp4")
     engine = local_engine(monkeypatch, media, small_reads=True)
     work = destination / "Local sample/.ytsd-work"
 
-    def cancel_after_data(_number, _total, percentage):
+    def cancel_after_data(_number: int, _total: int, percentage: str) -> None:
         if float(percentage.rstrip("%")) >= 30 and any(
             path.stat().st_size > 0 for path in work.glob("*/*.part")
         ):
@@ -243,7 +259,9 @@ def cancel_video_download(monkeypatch, media, stalled_files, destination):
     return partial
 
 
-def test_real_cancellation_then_retry(monkeypatch, media, stalled_files, tmp_path):
+def test_real_cancellation_then_retry(
+    monkeypatch: pytest.MonkeyPatch, media: Media, stalled_files: set[str], tmp_path: Path
+) -> None:
     destination = tmp_path / "output"
     partial = cancel_video_download(monkeypatch, media, stalled_files, destination)
     received = partial.stat().st_size
@@ -256,14 +274,18 @@ def test_real_cancellation_then_retry(monkeypatch, media, stalled_files, tmp_pat
     assert ("video.mp4", received) in media[2], "yt-dlp must request only the remaining bytes"
 
 
-def test_probe_rejects_audio_only_output(monkeypatch, media, tmp_path):
+def test_probe_rejects_audio_only_output(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
     engine = DownloadEngine(Mock(), Mock())
     with pytest.raises(RuntimeError, match="exactly 1"):
         engine._verify_media(tmp_path / "es.m4a", 3)
 
 
 @pytest.mark.parametrize("time_range", [TimeRange(1, 2), TimeRange(1), TimeRange(0, 2)])
-def test_real_local_time_ranges(monkeypatch, media, tmp_path, time_range):
+def test_real_local_time_ranges(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, time_range: TimeRange
+) -> None:
     engine = local_engine(monkeypatch, media)
     report = engine.download(
         DownloadRequest(URL, time_range),
@@ -319,7 +341,7 @@ def test_real_local_time_ranges(monkeypatch, media, tmp_path, time_range):
     assert not (Path(report["directory"]) / ".ytsd-archive.txt").exists()
 
 
-def add_subtitles(media):
+def add_subtitles(media: Media) -> None:
     info = media[0]
     base = info["formats"][0]["url"].rsplit("/", 1)[0]
     info["subtitles"] = {
@@ -327,7 +349,7 @@ def add_subtitles(media):
     }
 
 
-def probe(path):
+def probe(path: Path) -> Any:
     return json.loads(
         subprocess.run(
             ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
@@ -348,7 +370,14 @@ def probe(path):
         (("es",), "mkv", "mkv"),
     ],
 )
-def test_real_embedded_tracks(monkeypatch, media, tmp_path, languages, preferred, extension):
+def test_real_embedded_tracks(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    tmp_path: Path,
+    languages: tuple[str, ...],
+    preferred: str,
+    extension: str,
+) -> None:
     add_subtitles(media)
     engine = local_engine(monkeypatch, media)
     prefs = Preferences(
@@ -382,7 +411,7 @@ def test_real_embedded_tracks(monkeypatch, media, tmp_path, languages, preferred
     # Compare decoded audio, allowing the container's final packet padding.
     for index, language in enumerate(("es", "en")[: len(audio)]):
 
-        def pcm(path, mapping):
+        def pcm(path: Path, mapping: str) -> bytes:
             return subprocess.run(
                 ["ffmpeg", "-v", "error", "-i", str(path), "-map", mapping, "-f", "s16le", "-"],
                 check=True,
@@ -415,7 +444,9 @@ def test_real_embedded_tracks(monkeypatch, media, tmp_path, languages, preferred
 
 
 @pytest.mark.parametrize("container", ["mp4", "mkv"])
-def test_real_clip_embedded_subtitle_timing(monkeypatch, media, tmp_path, container):
+def test_real_clip_embedded_subtitle_timing(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, container: str
+) -> None:
     add_subtitles(media)
     engine = local_engine(monkeypatch, media)
     prefs = Preferences(
@@ -439,7 +470,9 @@ def test_real_clip_embedded_subtitle_timing(monkeypatch, media, tmp_path, contai
 
 
 @pytest.mark.parametrize("container", ["mp4", "mkv"])
-def test_real_clip_without_subtitle_cues(monkeypatch, media, tmp_path, container):
+def test_real_clip_without_subtitle_cues(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, container: str
+) -> None:
     add_subtitles(media)
     # No cues overlap this interval.
     (tmp_path / "es.srt").write_text("1\n00:00:00,100 --> 00:00:00,500\nBEFORE\n", encoding="utf-8")
@@ -452,7 +485,9 @@ def test_real_clip_without_subtitle_cues(monkeypatch, media, tmp_path, container
     assert report["downloaded"], report["failed"]
 
 
-def test_real_subtitle_failure_retains_work_and_retry_uses_it(monkeypatch, media, tmp_path):
+def test_real_subtitle_failure_retains_work_and_retry_uses_it(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
     add_subtitles(media)
     original_url = media[0]["subtitles"]["es"][0]["url"]
     media[0]["subtitles"]["es"][0]["url"] = original_url.replace("es.srt", "missing.srt")
@@ -471,12 +506,14 @@ def test_real_subtitle_failure_retains_work_and_retry_uses_it(monkeypatch, media
     assert sum(name == "video.mp4" for name, _ in media[2]) == video_requests
 
 
-def test_real_cancel_before_assembly_then_retry(monkeypatch, media, tmp_path):
+def test_real_cancel_before_assembly_then_retry(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
     add_subtitles(media)
     engine = local_engine(monkeypatch, media)
     run = engine.runner.run
 
-    def cancel_assembly(command, **kwargs):
+    def cancel_assembly(command: list[str], **kwargs: Any) -> str:
         if command[0] == "ffmpeg":
             engine.cancel()
         return run(command, **kwargs)
@@ -486,7 +523,7 @@ def test_real_cancel_before_assembly_then_retry(monkeypatch, media, tmp_path):
     prefs = Preferences(audio_languages=("es", "en"), subtitle_languages=("es",))
     with pytest.raises(Cancelled):
         engine.download(URL, destination, False, prefs)
-    assert engine.report["state"] == "cancelled"
+    assert engine.report and engine.report["state"] == "cancelled"
     assert not list(destination.rglob(".ytsd-archive.txt"))
     assert list(destination.rglob("*.mkv"))
     video_requests = sum(name == "video.mp4" for name, _ in media[2])
@@ -496,7 +533,9 @@ def test_real_cancel_before_assembly_then_retry(monkeypatch, media, tmp_path):
 
 
 @pytest.mark.parametrize("languages", [("es",), ("en", "es")])
-def test_real_mp4_converts_incompatible_codecs(monkeypatch, media, tmp_path, languages):
+def test_real_mp4_converts_incompatible_codecs(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, languages: tuple[str, ...]
+) -> None:
     # Serve WebM/Ogg content through the existing fixture URLs.
     subprocess.run(
         [

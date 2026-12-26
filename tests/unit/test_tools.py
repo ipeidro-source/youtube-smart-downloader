@@ -2,6 +2,7 @@ import json
 import threading
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -11,14 +12,14 @@ from youtube_smart_downloader.tools import SPECS, ToolManager, ToolStatus, parse
 
 
 @pytest.fixture
-def manager(monkeypatch, tmp_path):
+def manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ToolManager:
     monkeypatch.setattr("youtube_smart_downloader.tools.windows_supported", lambda: True)
     monkeypatch.setattr("youtube_smart_downloader.tools.shutil.which", lambda name: name + ".exe")
     monkeypatch.setenv("PATH", "")
     return ToolManager(threading.Event(), tmp_path / "updates.json")
 
 
-def installed(tmp_path):
+def installed(tmp_path: Path) -> list[ToolStatus]:
     return [
         ToolStatus(
             spec,
@@ -34,7 +35,9 @@ def installed(tmp_path):
     ]
 
 
-def test_probe_checks_version_commands_not_only_path(manager, monkeypatch):
+def test_probe_checks_version_commands_not_only_path(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
     outputs = {
         "yt-dlp.exe": "2026.10.26\n",
         "ffmpeg.exe": "ffmpeg version N-1234-test Copyright\n",
@@ -56,13 +59,15 @@ def test_probe_checks_version_commands_not_only_path(manager, monkeypatch):
     assert [call.kwargs["timeout"] for call in run.call_args_list] == [30, 5, 5, 5]
 
 
-def test_probe_distinguishes_missing_broken_and_unrecognized_tools(manager, monkeypatch):
+def test_probe_distinguishes_missing_broken_and_unrecognized_tools(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         "youtube_smart_downloader.tools.shutil.which",
         lambda name: None if name == "ffprobe" else name,
     )
 
-    def run(command, **kwargs):
+    def run(command: list[str], **kwargs: Any) -> str:
         if command[0] == "ffmpeg":
             raise RuntimeError("broken executable")
         if command[0] == "deno":
@@ -100,11 +105,15 @@ def test_probe_distinguishes_missing_broken_and_unrecognized_tools(manager, monk
         ("\x1b[32mTool yt-dlp.yt-dlp 1.0 2.0 winget\x1b[0m", ("1.0", "2.0")),
     ],
 )
-def test_update_parser_is_conservative_and_independent_of_headers(output, expected):
+def test_update_parser_is_conservative_and_independent_of_headers(
+    output: str, expected: Any
+) -> None:
     assert parse_winget_row(output, "yt-dlp.yt-dlp") == expected
 
 
-def test_update_checks_only_three_packages_and_reuses_valid_cache(manager, monkeypatch, tmp_path):
+def test_update_checks_only_three_packages_and_reuses_valid_cache(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     run = Mock(
         side_effect=lambda command, **kwargs: (
             f"Tool {command[command.index('--id') + 1]} 1.0 2.0 winget"
@@ -123,7 +132,9 @@ def test_update_checks_only_three_packages_and_reuses_valid_cache(manager, monke
     assert run.call_count == 6
 
 
-def test_up_to_date_tools_need_no_update_action(manager, monkeypatch, tmp_path):
+def test_up_to_date_tools_need_no_update_action(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(
         manager.runner,
         "run",
@@ -137,8 +148,8 @@ def test_up_to_date_tools_need_no_update_action(manager, monkeypatch, tmp_path):
     "failure", [RuntimeError("offline"), TimeoutError("slow"), OSError("unavailable")]
 )
 def test_query_failure_allows_working_tools_and_is_not_cached_as_current(
-    manager, monkeypatch, tmp_path, failure
-):
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: Exception
+) -> None:
     run = Mock(side_effect=failure)
     monkeypatch.setattr(manager.runner, "run", run)
     statuses = manager.check_updates(installed(tmp_path))
@@ -146,7 +157,9 @@ def test_query_failure_allows_working_tools_and_is_not_cached_as_current(
     assert not manager.cache_path.exists()
 
 
-def test_manual_executables_are_not_claimed_to_be_up_to_date(manager, monkeypatch):
+def test_manual_executables_are_not_claimed_to_be_up_to_date(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Mock()
     monkeypatch.setattr(manager.runner, "run", run)
     statuses = manager.check_updates(
@@ -156,14 +169,18 @@ def test_manual_executables_are_not_claimed_to_be_up_to_date(manager, monkeypatc
     run.assert_not_called()
 
 
-def test_missing_winget_does_not_block_installed_tools(manager, monkeypatch, tmp_path):
+def test_missing_winget_does_not_block_installed_tools(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr("youtube_smart_downloader.tools.shutil.which", lambda name: None)
     statuses = manager.check_updates(installed(tmp_path))
     assert all(s.usable and s.update == "unknown" for s in statuses)
 
 
 @pytest.mark.parametrize("content", ["not json", "[]", '{"fingerprint": []}', '{"time": null}'])
-def test_invalid_update_cache_is_ignored(manager, monkeypatch, tmp_path, content):
+def test_invalid_update_cache_is_ignored(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str
+) -> None:
     manager.cache_path.write_text(content)
     monkeypatch.setattr(
         manager.runner,
@@ -173,7 +190,9 @@ def test_invalid_update_cache_is_ignored(manager, monkeypatch, tmp_path, content
     assert all(s.update == "current" for s in manager.check_updates(installed(tmp_path)))
 
 
-def test_expired_cache_is_refreshed(manager, monkeypatch, tmp_path):
+def test_expired_cache_is_refreshed(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     run = Mock(
         side_effect=lambda command, **kwargs: (
             f"Tool {command[command.index('--id') + 1]} 1.0 winget"
@@ -189,7 +208,9 @@ def test_expired_cache_is_refreshed(manager, monkeypatch, tmp_path):
     assert run.call_count == 6
 
 
-def test_installation_is_scoped_and_deduplicates_ffmpeg_package(manager, monkeypatch):
+def test_installation_is_scoped_and_deduplicates_ffmpeg_package(
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Mock(return_value="")
     monkeypatch.setattr(manager.runner, "run", run)
     statuses = [ToolStatus(spec, error="missing") for spec in SPECS]
@@ -200,8 +221,8 @@ def test_installation_is_scoped_and_deduplicates_ffmpeg_package(manager, monkeyp
 
 
 def test_tool_checks_and_maintenance_can_be_cancelled_before_spawning(
-    manager, monkeypatch, tmp_path
-):
+    manager: ToolManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     run = Mock()
     monkeypatch.setattr(manager.runner, "run", run)
     manager.runner.cancel_event.set()
