@@ -13,7 +13,7 @@ on:
         default: true
     outputs:
       windows-artifact-id:
-        description: ID of the tested Windows distribution
+        description: ID of the tested release files
         value: ${{ jobs.windows-executable.outputs.artifact-id }}
 permissions:
   contents: read
@@ -105,6 +105,7 @@ jobs:
           # Same version and checksums as tools/uv.
           version: '0.13.15'
           enable-cache: true
+          cache-suffix: ${{ matrix.python-version }}
           checksum: ${{ runner.os == 'Windows' && 'acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c' || '0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab' }}
       - name: Install the locked environment
         run: uv sync --locked
@@ -155,7 +156,7 @@ jobs:
         run: uv run --locked python scripts/check_windows_exe.py
       - name: Check exe startup
         run: uv run --locked python scripts/smoke_windows.py
-      - name: Check portable release packaging
+      - name: Package the tested executable
         run: uv run --locked python scripts/package_release.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
@@ -163,12 +164,9 @@ jobs:
           name: YouTubeSmartDownloader-Windows-x64
           path: |
             dist/YouTubeSmartDownloader.exe
-            dist/LICENSE.txt
-            dist/THIRD_PARTY_NOTICES.txt
-            dist/THIRD_PARTY_COMPONENTS.json
-            dist/THIRD_PARTY.md
-            dist/PRIVACY.md
-            dist/UNINSTALL.md
+            dist/YouTubeSmartDownloader-*-Windows-x64.zip
+            dist/PROVENANCE.json
+            dist/SHA256SUMS.txt
           if-no-files-found: error
 
   ci-result:

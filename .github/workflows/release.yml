@@ -2,6 +2,8 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Recovery: run it again on an existing tag, selected in "Use workflow from".
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -11,8 +13,6 @@ jobs:
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,7 +22,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check tag and version
-        id: version
         run: python scripts/check_release.py
       - name: Require a commit integrated into main
         run: git merge-base --is-ancestor HEAD origin/main
@@ -33,37 +32,31 @@ jobs:
 
   publish:
     needs: [validate, build]
-    runs-on: windows-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          # Same version and checksums as tools/uv.
-          version: '0.13.15'
-          enable-cache: true
-          checksum: acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c
-      - run: uv sync --locked
+      # The same files that CI built and tested in this run. Nothing is rebuilt here.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: YouTubeSmartDownloader-Windows-x64
-          path: dist
-      - name: Check final executable metadata and notices
-        run: uv run --locked python scripts/check_windows_exe.py
-      - name: Check final executable startup
-        run: uv run --locked python scripts/smoke_windows.py
-      - name: Package final executable and hash release files
-        run: uv run --locked python scripts/package_release.py
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          files: |
-            dist/YouTubeSmartDownloader.exe
-            dist/YouTubeSmartDownloader-*-Windows-x64.zip
-            dist/SHA256SUMS.txt
-          body: The portable ZIP includes the executable, licenses, privacy policy and uninstallation instructions. SHA256SUMS.txt covers the final EXE and ZIP.
-          generate_release_notes: true
-          fail_on_unmatched_files: true
+          artifact-ids: ${{ needs.build.outputs.windows-artifact-id }}
+          path: release
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check hashes and origin
+        working-directory: release
+        run: |
+          sha256sum --check --strict SHA256SUMS.txt
+          jq --exit-status --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '"v" + .version == $tag and .commit == $commit and .run_id == $run' PROVENANCE.json
+      # Fails if the release exists, so published files are never replaced.
+      - name: Publish the release
+        working-directory: release
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes \
+            --notes "The portable ZIP includes the executable, licenses, privacy policy and uninstallation instructions. SHA256SUMS.txt covers the other files. PROVENANCE.json identifies the commit, the CI run and the build tools." \
+            YouTubeSmartDownloader.exe YouTubeSmartDownloader-*-Windows-x64.zip PROVENANCE.json SHA256SUMS.txt

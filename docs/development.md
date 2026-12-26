@@ -56,7 +56,15 @@ These commands do not publish anything.
 
 ## Releases
 
-The owner creates a `vX.Y.Z` tag that matches the version in `pyproject.toml`, the only place that declares it, on a commit already merged into `main`. The release workflow runs full validation before publishing.
+The owner creates a `vX.Y.Z` tag that matches the version in `pyproject.toml`, the only place that declares it, on a commit already merged into `main`. The release workflow then:
+
+1. checks the tag, the version and that the commit is in `main`;
+2. runs the full CI, which builds, tests and packages the executable;
+3. checks the hashes and origin of those same files and publishes them, without rebuilding anything.
+
+Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv).
+
+If the workflow fails for an external reason, use **Re-run failed jobs**, or open **Actions > Release > Run workflow** and select the tag in **Use workflow from**. It never replaces an existing release: to repeat a published one, create a new version.
 
 ## CI validation
 
@@ -76,7 +84,7 @@ README.md is an explicit exception: the package build reads it as package descri
 
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 
-The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all four environment results. The release workflow and `windows-artifact-id` output are unchanged; a failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
+The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all four environment results. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
 
 ### OpenSpec
 
@@ -86,7 +94,7 @@ OpenSpec installation copies only the standalone installer, version and SHA-256 
 
 ### Actions and runners
 
-Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available. The release publisher retains its existing runner to avoid unrelated publication changes.
+Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available.
 
 ### Branch protection
 

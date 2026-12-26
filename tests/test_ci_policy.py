@@ -263,6 +263,10 @@ class ContractTests(unittest.TestCase):
         self.assertIn("CI_REUSABLE: ${{ toJSON(inputs) != '{}' }}", ci)
         for command in ("build_windows", "check_windows_exe", "smoke_windows", "package_release"):
             self.assertIn(f"python scripts/{command}.py", ci)
+        # The release publishes the files that CI tested, without rebuilding them.
+        self.assertIn("artifact-ids: ${{ needs.build.outputs.windows-artifact-id }}", release)
+        for script in ("build_windows", "package_release"):
+            self.assertNotIn(script, release)
         for workflow in (ci, release):
             actions = re.findall(r"uses: (?!\./)(\S+)(.*)", workflow)
             self.assertTrue(actions)
