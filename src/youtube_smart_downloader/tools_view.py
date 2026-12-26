@@ -4,21 +4,31 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 from pathlib import Path
 
 import customtkinter as ctk
 
 from . import APP_NAME
-from .tool_source import CHANNELS, Channel, Source
+from .tool_source import (
+    CHANNELS,
+    FFMPEG_DISTRIBUTION,
+    YT_DLP_DISTRIBUTION,
+    Channel,
+    Distribution,
+    Source,
+)
 from .tool_updates import (
+    PinState,
     ToolUpdate,
     UpdateError,
     UpdateState,
     available_updates,
     pending_updates,
+    shown_version,
     tool_label,
 )
-from .tools import YT_DLP, Origin, ToolStatus
+from .tools import SPECS, YT_DLP, Origin, ToolStatus
 
 SHADOWED_NOTICE = (
     "This app is using another copy of yt-dlp, not the one winget keeps up to date. "
@@ -40,6 +50,38 @@ ORIGIN_LABELS: dict[Origin, str] = {
     "managed": "Downloaded by this app",
     "other": "Other copy, not installed by winget",
 }
+DISTRIBUTIONS = tuple(dict.fromkeys(spec.distribution for spec in SPECS))
+
+
+def main_statuses(statuses: list[ToolStatus]) -> list[ToolStatus]:
+    """Keep the main program of each distribution, so ffprobe is not repeated with ffmpeg."""
+    first: dict[Distribution, ToolStatus] = {}
+    for status in statuses:
+        first.setdefault(status.spec.distribution, status)
+    return list(first.values())
+
+
+def join_labels(distributions: list[Distribution]) -> str:
+    """Name several distributions in a sentence."""
+    labels = [distribution.label for distribution in distributions]
+    return " and ".join([", ".join(labels[:-1]), labels[-1]] if len(labels) > 1 else labels)
+
+
+def broken_distributions(statuses: list[ToolStatus]) -> list[Distribution]:
+    """List what has to be downloaded because it is missing or does not work.
+
+    Damaged managed copies are left out: the user chooses what replaces them.
+    """
+    return list(
+        dict.fromkeys(s.spec.distribution for s in statuses if not s.usable and not s.damaged)
+    )
+
+
+def external_distributions(statuses: list[ToolStatus]) -> list[Distribution]:
+    """List the working tools that the application did not download, so it cannot update."""
+    return [
+        s.spec.distribution for s in main_statuses(statuses) if s.usable and s.origin != "managed"
+    ]
 
 
 def shadow_notice(status: ToolStatus) -> str:
@@ -48,18 +90,18 @@ def shadow_notice(status: ToolStatus) -> str:
 
 
 def in_use_text(status: ToolStatus) -> str:
-    """Name the yt-dlp in use by version and origin."""
+    """Name the copy in use by version and origin."""
     origin = {
         "winget": "installed by winget",
         "managed": "downloaded by this app",
         "other": "another copy installed on this computer",
     }[status.origin]
-    return f"yt-dlp {status.version}, {origin}"
+    return f"{status.spec.distribution.label} {shown_version(status)}, {origin}"
 
 
 def age_notice(status: ToolStatus, today: date) -> str:
-    """Warn about an old managed copy; nobody else tells the user about new versions."""
-    if status.origin != "managed" or not status.usable:
+    """Warn about an old managed yt-dlp, even if GitHub cannot be asked for a newer one."""
+    if status.spec is not YT_DLP or status.origin != "managed" or not status.usable:
         return ""
     try:
         released = date(*(int(part) for part in status.version.split(".")[:3]))
@@ -94,19 +136,26 @@ def tool_notices(statuses: list[ToolStatus], state: UpdateState) -> list[str]:
     if not statuses:
         return ["The tools have not been checked yet."]
     notices = []
-    for status in statuses:
-        if status.damaged:
-            notices.append(
-                f"{status.error}. Downloads are blocked until you choose which yt-dlp to use."
-            )
+    damaged = [status for status in statuses if status.damaged]
+    for status in main_statuses(damaged):
+        notices.append(
+            f"{status.error}. Downloads are blocked until you choose which "
+            f"{status.spec.distribution.label} to use."
+        )
     unusable = [s.spec.name for s in statuses if not s.usable and not s.damaged]
     if unusable:
         notices.append(
             f"Missing or not working: {', '.join(unusable)}. Downloads are blocked until "
             "this is fixed."
         )
+    if state.pins is None and (external := external_distributions(statuses)):
+        notices.append(
+            f"This app uses copies of {join_labels(external)} that it did not download, so it "
+            "does not update them."
+        )
     for status in statuses:
-        if status.shadows_winget and status.usable:
+        # Without winget maintenance, nothing in this app would update the winget copy.
+        if state.pins is not None and status.spec is YT_DLP and status.shadows_winget:
             notices.append(shadow_notice(status))
         if warning := age_notice(status, date.today()):
             notices.append(warning)
@@ -123,22 +172,14 @@ def tool_notices(statuses: list[ToolStatus], state: UpdateState) -> list[str]:
     return notices or ["Nothing needs your attention."]
 
 
-def pin_details(state: UpdateState) -> str:
+def pin_details(pins: PinState) -> str:
     """Describe the pins that winget reports for the tools of this app."""
-    if state.pins is None:
-        text = "Not checked yet"
-    elif state.pins.error:
-        text = f"Unknown: {state.pins.error}"
-    else:
-        text = ", ".join(sorted(state.pins.packages)) or "None"
+    text = f"Unknown: {pins.error}" if pins.error else ", ".join(sorted(pins.packages)) or "None"
     return f"Pinned in winget, not updated by this app\n  {text}"
 
 
 def advanced_details(statuses: list[ToolStatus], state: UpdateState) -> str:
-    """Describe the yt-dlp in use, its other copies and the winget pins."""
-    status = next((s for s in statuses if s.spec.name == YT_DLP.name), None)
-    if status is None or not status.path:
-        return f"No yt-dlp in use.\n\n{pin_details(state)}"
+    """Describe every tool in use and its other copies."""
 
     def describe(title: str, version: str, origin: Origin, path: str) -> str:
         return (
@@ -146,12 +187,23 @@ def advanced_details(statuses: list[ToolStatus], state: UpdateState) -> str:
             f"  Origin: {ORIGIN_LABELS[origin]}\n  Path: {path}"
         )
 
-    sections = [describe("yt-dlp in use", status.version, status.origin, status.path)]
-    sections += [
-        describe("Another copy, not in use", copy.version, copy.origin, copy.path)
-        for copy in status.other_copies
-    ]
-    return "\n\n".join([*sections, pin_details(state)])
+    sections = []
+    for status in statuses:
+        name = status.spec.name
+        if status.path:
+            sections.append(
+                describe(f"{name} in use", status.version, status.origin, status.path)
+                + f"\n  Updates: {status.update_message}"
+            )
+        else:
+            sections.append(f"No {name} in use.")
+        sections += [
+            describe(f"Another copy of {name}, not in use", copy.version, copy.origin, copy.path)
+            for copy in status.other_copies
+        ]
+    if state.pins is not None:
+        sections.append(pin_details(state.pins))
+    return "\n\n".join(sections) or "The tools have not been checked yet."
 
 
 @dataclass(frozen=True)
@@ -170,9 +222,20 @@ class ToolsContent:
 class ToolsActions:
     """What the tool window can ask the application to do."""
 
-    try_latest: Callable[[Channel], None]
-    go_back: Callable[[], None]
+    try_latest: Callable[[Distribution, Channel], None]
+    go_back: Callable[[Distribution], None]
     repair: Callable[[], None]
+    # Download these tools, because they are missing or to replace the copies in use.
+    install: Callable[[list[Distribution]], None]
+
+
+@dataclass(frozen=True)
+class ToolRow:
+    """The controls of one tool in the tool window."""
+
+    label: ctk.CTkLabel
+    latest: ctk.CTkButton
+    back: ctk.CTkButton
 
 
 class ToolsWindow(ctk.CTkToplevel):
@@ -183,30 +246,56 @@ class ToolsWindow(ctk.CTkToplevel):
         self.title(f"Tools - {APP_NAME}")
         if os.name == "nt":
             self.iconbitmap(str(Path(__file__).with_name("assets") / "app-icon.ico"))
-        self.geometry("560x480")
-        self.minsize(480, 360)
+        self.geometry("600x560")
+        self.minsize(560, 420)
         self.transient(master)
         ctk.CTkLabel(self, text="Tools", font=ctk.CTkFont(size=20, weight="bold")).pack(
             anchor="w", padx=16, pady=(14, 6)
         )
-        self.notices = ctk.CTkLabel(self, text="", wraplength=510, justify="left", anchor="w")
+        self.notices = ctk.CTkLabel(self, text="", wraplength=550, justify="left", anchor="w")
         self.notices.pack(fill="x", padx=16, pady=(0, 10))
-        self.result = ctk.CTkLabel(self, text="", wraplength=510, justify="left", anchor="w")
+        self.result = ctk.CTkLabel(self, text="", wraplength=550, justify="left", anchor="w")
         self.result.pack(fill="x", padx=16, pady=(0, 10))
-        buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.pack(fill="x", padx=16, pady=(0, 10))
         # Every window starts with stable, so that nightly is always an explicit choice.
         self.channel: Channel = "stable"
-        self.latest_button = ctk.CTkButton(
-            buttons, text="Try latest", width=110, command=lambda: actions.try_latest(self.channel)
-        )
-        self.latest_button.pack(side="left", padx=(0, 8))
-        self.back_button = ctk.CTkButton(
-            buttons, text="Go back", width=110, command=actions.go_back
-        )
-        self.back_button.pack(side="left", padx=(0, 8))
+        table = ctk.CTkFrame(self, fg_color="transparent")
+        table.pack(fill="x", padx=16, pady=(0, 10))
+        table.grid_columnconfigure(0, weight=1)
+        self.rows: dict[Distribution, ToolRow] = {}
+        for index, distribution in enumerate(DISTRIBUTIONS):
+            row = ToolRow(
+                ctk.CTkLabel(table, text="", justify="left", anchor="w", wraplength=330),
+                ctk.CTkButton(
+                    table,
+                    text="Try latest",
+                    width=100,
+                    command=lambda d=distribution: actions.try_latest(d, self._channel_of(d)),
+                ),
+                ctk.CTkButton(
+                    table,
+                    text="Go back",
+                    width=100,
+                    command=lambda d=distribution: actions.go_back(d),
+                ),
+            )
+            row.label.grid(row=index, column=0, sticky="ew", pady=3)
+            row.latest.grid(row=index, column=1, padx=8, pady=3)
+            row.back.grid(row=index, column=2, pady=3)
+            self.rows[distribution] = row
+        # Only the actions that the current tools need are shown.
+        self.action_row = ctk.CTkFrame(self, fg_color="transparent")
         self.repair_button = ctk.CTkButton(
-            buttons, text="Choose yt-dlp...", width=130, command=actions.repair
+            self.action_row, text="Choose a replacement...", command=actions.repair
+        )
+        self.install_button = ctk.CTkButton(
+            self.action_row,
+            text="Download missing tools...",
+            command=lambda: actions.install(broken_distributions(self.statuses)),
+        )
+        self.switch_button = ctk.CTkButton(
+            self.action_row,
+            text="Let this app manage them...",
+            command=lambda: actions.install(external_distributions(self.statuses)),
         )
         self.advanced_button = ctk.CTkButton(
             self, text="Show advanced", width=130, fg_color="#555", command=self.toggle_advanced
@@ -214,21 +303,26 @@ class ToolsWindow(ctk.CTkToplevel):
         self.advanced_button.pack(anchor="w", padx=16)
         ctk.CTkButton(self, text="Close", command=self.destroy).pack(side="bottom", pady=12)
         self.advanced = ctk.CTkFrame(self, fg_color="transparent")
-        row = ctk.CTkFrame(self.advanced, fg_color="transparent")
-        row.pack(fill="x")
-        ctk.CTkLabel(row, text='Version for "Try latest"').pack(side="left", padx=(0, 8))
+        channels = ctk.CTkFrame(self.advanced, fg_color="transparent")
+        channels.pack(fill="x")
+        ctk.CTkLabel(channels, text='yt-dlp version for "Try latest"').pack(
+            side="left", padx=(0, 8)
+        )
         self.channel_menu = ctk.CTkOptionMenu(
-            row, values=[CHANNEL_LABELS[c] for c in CHANNELS], command=self._channel_changed
+            channels, values=[CHANNEL_LABELS[c] for c in CHANNELS], command=self._channel_changed
         )
         self.channel_menu.pack(side="left")
         self.channel_warning = ctk.CTkLabel(
-            self.advanced, text="", wraplength=510, justify="left", anchor="w"
+            self.advanced, text="", wraplength=550, justify="left", anchor="w"
         )
         self.channel_warning.pack(fill="x")
         # A text box instead of labels, so paths can be selected and copied.
         self.details = ctk.CTkTextbox(self.advanced, wrap="word")
         self.details.pack(fill="both", expand=True)
         self.refresh(content)
+
+    def _channel_of(self, distribution: Distribution) -> Channel:
+        return self.channel if distribution is YT_DLP_DISTRIBUTION else "stable"
 
     def _channel_changed(self, label: str) -> None:
         self.channel = next(c for c in CHANNELS if CHANNEL_LABELS[c] == label)
@@ -239,18 +333,35 @@ class ToolsWindow(ctk.CTkToplevel):
     def refresh(self, content: ToolsContent) -> None:
         """Replace the content after a tool check, or when an operation starts or ends."""
         statuses, state = content.statuses, content.state
+        self.statuses = statuses
         self.notices.configure(text="\n\n".join(tool_notices(statuses, state)))
-        yt_dlp = next((s for s in statuses if s.spec.name == YT_DLP.name and s.usable), None)
-        lines = [content.result, f"In use: {in_use_text(yt_dlp)}." if yt_dlp else ""]
-        self.result.configure(text="\n".join(line for line in lines if line))
+        self.result.configure(text=content.result)
         ready = bool(statuses) and not content.busy
-        self.latest_button.configure(state="normal" if ready else "disabled")
-        self.back_button.configure(state="normal" if ready and state.previous else "disabled")
-        self.repair_button.configure(state="normal" if ready else "disabled")
-        if any(s.damaged for s in statuses):
-            self.repair_button.pack(side="left")
+        for status in main_statuses(statuses):
+            distribution = status.spec.distribution
+            row = self.rows[distribution]
+            row.label.configure(
+                text=in_use_text(status)
+                if status.usable
+                else f"{distribution.label}: not available"
+            )
+            row.latest.configure(state="normal" if ready else "disabled")
+            can_go_back = ready and distribution in state.previous
+            row.back.configure(state="normal" if can_go_back else "disabled")
+        needed = [
+            (self.repair_button, any(s.damaged for s in statuses)),
+            (self.install_button, bool(broken_distributions(statuses))),
+            (self.switch_button, bool(external_distributions(statuses))),
+        ]
+        for button, shown in needed:
+            button.configure(state="normal" if ready else "disabled")
+            button.pack_forget()
+            if shown:
+                button.pack(side="left", padx=(0, 8))
+        if any(shown for _, shown in needed):
+            self.action_row.pack(fill="x", padx=16, pady=(0, 10), before=self.advanced_button)
         else:
-            self.repair_button.pack_forget()
+            self.action_row.pack_forget()
         self.details.configure(state="normal")
         self.details.delete("1.0", "end")
         self.details.insert("1.0", advanced_details(statuses, state))
@@ -322,7 +433,8 @@ class UpdateNotice(_ModalWindow):
         self.details.pack(fill="both", expand=True, padx=16)
         sections = [update_text(update) for update in updates]
         sections += [error_text(error) for error in errors]
-        sections.append("Only the tools listed here will be updated, using winget.")
+        source = "with winget" if any(u.release is None for u in updates) else "from GitHub"
+        sections.append(f"Only the tools listed here will be updated, {source}.")
         self.details.insert("1.0", "\n\n".join(sections))
         self.details.configure(state="disabled")
 
@@ -345,9 +457,15 @@ class RepairOption:
 class RepairActions:
     """What the damaged copy dialog can ask the application to do."""
 
-    use_winget: Callable[[], None]
-    reinstall: Callable[[Source], None]
-    go_back: Callable[[], None]
+    use: Callable[[Distribution, Source], None]
+    reinstall: Callable[[Distribution, Source], None]
+
+
+def damaged_label(status: ToolStatus) -> str:
+    """Name what replaces a damaged copy; old FFmpeg builds may no longer be published."""
+    distribution = status.spec.distribution
+    version = "" if distribution is FFMPEG_DISTRIBUTION else status.source.version
+    return f"{distribution.label} {version}".strip()
 
 
 def repair_options(
@@ -355,40 +473,42 @@ def repair_options(
 ) -> list[RepairOption]:
     """List the alternatives that work. Only the winget copy is ever preselected."""
     options = []
-    winget, previous = state.recovery.winget, state.recovery.previous
+    distribution, source = status.spec.distribution, status.source
+    winget = state.recovery.winget
     if winget is not None:
         options.append(
             RepairOption(
-                f"Use the winget copy (version {winget.version})",
-                actions.use_winget,
+                f"Use the winget copy (version {shown_version(winget)})",
+                lambda: actions.use(distribution, winget.source),
                 preselected=True,
             )
         )
-    source = status.source
     options.append(
         RepairOption(
-            f"Download version {source.version} again from GitHub"
-            if source.version
-            else "Download the latest version from GitHub",
-            lambda: actions.reinstall(source),
+            f"Download {damaged_label(status)} again from GitHub",
+            lambda: actions.reinstall(distribution, source),
         )
     )
-    if previous is not None:
-        options.append(RepairOption(f"Go back to {in_use_text(previous)}", actions.go_back))
+    options += [
+        RepairOption(f"Use {in_use_text(other)}", partial(actions.use, distribution, other.source))
+        for other in state.recovery.others
+    ]
     return options
 
 
 class DamagedCopyDialog(_ModalWindow):
     """Let the user choose what replaces a damaged copy; closing it changes nothing."""
 
-    def __init__(self, master: ctk.CTk, error: str, options: list[RepairOption]) -> None:
-        super().__init__(master, "yt-dlp cannot be used", 520, 330)
-        ctk.CTkLabel(
-            self, text="yt-dlp cannot be used", font=ctk.CTkFont(size=20, weight="bold")
-        ).pack(anchor="w", padx=16, pady=(14, 6))
+    def __init__(self, master: ctk.CTk, status: ToolStatus, options: list[RepairOption]) -> None:
+        label = status.spec.distribution.label
+        title = f"{label} cannot be used"
+        super().__init__(master, title, 520, 370)
+        ctk.CTkLabel(self, text=title, font=ctk.CTkFont(size=20, weight="bold")).pack(
+            anchor="w", padx=16, pady=(14, 6)
+        )
         ctk.CTkLabel(
             self,
-            text=f"{error}.\n\nDownloads are blocked until you choose which yt-dlp to use. "
+            text=f"{status.error}.\n\nDownloads are blocked until you choose which {label} to use. "
             "If you close this window, nothing changes and you can choose later in Tools.",
             wraplength=480,
             justify="left",

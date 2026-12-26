@@ -10,9 +10,10 @@ import threading
 import tkinter as tk
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import customtkinter as ctk
 
@@ -24,19 +25,35 @@ from .engine import Cancelled, DownloadEngine
 from .inputs import classify_url, parse_text_links
 from .language_picker import LanguagePicker
 from .languages import LANGUAGE_NAMES
-from .managed_tools import ManagedTool, Release, recovery_options
+from .managed_tools import ManagedTool, ToolChanges, install_releases, recovery_options
 from .requests import DownloadRequest, parse_time_range
 from .settings import load, save
-from .tool_source import YT_DLP_DISTRIBUTION, Channel, Source
+from .tool_releases import (
+    WAITING_PERIOD,
+    ManagedError,
+    Release,
+    ReleaseCatalog,
+    ReleaseClient,
+    newest,
+)
+from .tool_source import DENO_DISTRIBUTION, FFMPEG_DISTRIBUTION, Channel, Distribution, Source
 from .tool_updates import (
-    PinState,
     ToolUpdate,
-    ToolUpdater,
+    UpdateErrors,
     UpdateState,
     available_updates,
+    find_releases,
     pending_updates,
 )
-from .tools import SPECS, YT_DLP, Recovery, ToolCopy, ToolManager, ToolPaths, ToolStatus
+from .tools import (
+    SPECS,
+    YT_DLP,
+    Recovery,
+    ToolManager,
+    ToolPaths,
+    ToolStatus,
+    windows_supported,
+)
 from .tools_view import (
     CHANNEL_LABELS,
     NIGHTLY_WARNING,
@@ -46,10 +63,16 @@ from .tools_view import (
     ToolsContent,
     ToolsWindow,
     UpdateNotice,
+    broken_distributions,
+    external_distributions,
     in_use_text,
+    join_labels,
     repair_options,
     shadow_notice,
 )
+from .winget import WINGET_MAINTENANCE, WingetMaintenance
+
+T = TypeVar("T")
 
 
 def language_options(audio: bool) -> dict[str, str]:
@@ -60,6 +83,17 @@ def language_options(audio: bool) -> dict[str, str]:
     return {
         f"{name} [{code}]": code for code, name in sorted(names.items(), key=lambda item: item[1])
     }
+
+
+def age_text(age: timedelta) -> str:
+    """Say how long a release has been public, in whole days or hours."""
+    count, unit = (age.days, "day") if age.days else (max(0, age.seconds // 3600), "hour")
+    return f"{count} {unit}{'' if count == 1 else 's'}"
+
+
+def size_text(release: Release) -> str:
+    """Approximate download size."""
+    return f"about {max(1, round(release.size / 1_000_000))} MB"
 
 
 class App(ctk.CTk):
@@ -79,6 +113,9 @@ class App(ctk.CTk):
         self._tool_result = ""
         self._notice_pending = False
         self._notice_shown = False
+        # The managed tools are offered once per user, and the missing ones once per session.
+        self._offer_pending = False
+        self._install_offered = False
         self.check_event = threading.Event()
         self.check_worker: threading.Thread | None = None
         self._about_window: AboutWindow | None = None
@@ -113,6 +150,7 @@ class App(ctk.CTk):
         self.missing = tk.StringVar(value=str(data.get("missing") or "skip"))
         self.quality = tk.StringVar(value=str(data.get("quality") or "best"))
         self.subfolder = tk.BooleanVar(value=bool(data.get("playlist_subfolder", True)))
+        self.managed_tools_offered = bool(data["managed_tools_offered"])
         self._build()
         self.url.trace_add("write", self._input_changed)
         self.after(100, self._poll)
@@ -324,7 +362,9 @@ class App(ctk.CTk):
         self._tools_window = ToolsWindow(
             self,
             self._tools_content(),
-            ToolsActions(self._try_latest, self._go_back, self._show_damage_dialog),
+            ToolsActions(
+                self._try_latest, self._go_back, self._show_damage_dialog, self._request_install
+            ),
         )
 
     def _tools_content(self) -> ToolsContent:
@@ -355,9 +395,9 @@ class App(ctk.CTk):
         )
 
     def _show_pending_notice(self) -> None:
-        """Show the startup notice once nothing else needs the user or the tools."""
+        """Show the startup notice or offer once nothing else needs the user or the tools."""
         if (
-            self._notice_pending
+            (self._notice_pending or self._offer_pending)
             and self.tools_ready
             and not dialog_open()
             # The language lists take the input while they are open.
@@ -365,8 +405,32 @@ class App(ctk.CTk):
             and not (self.worker and self.worker.is_alive())
             # A finished job may still have its result waiting to be shown.
             and self.events.empty()
+            # A notice that is still opening does not take the input yet.
+            and not (self._update_notice is not None and self._update_notice.winfo_exists())
         ):
-            self._show_update_notice()
+            if self._notice_pending:
+                self._show_update_notice()
+            else:
+                self._offer_managed_tools()
+
+    def _offer_managed_tools(self) -> None:
+        """Offer once to replace the copies already installed, which this app cannot update."""
+        self._offer_pending = False
+        external = external_distributions(self.tool_statuses)
+        if not external:
+            return
+        self.managed_tools_offered = True
+        self._save()
+        names = join_labels(external)
+        if messagebox.askyesno(
+            "Tool updates",
+            f"Let this app download {names} from GitHub and offer their updates?\n\n"
+            "It now uses copies installed on this computer, which it does not update.\n\n"
+            "You will see the versions and sizes before anything is downloaded. Your copies are "
+            'not changed or removed, and "Go back" in Tools returns to them.\n\n'
+            "If you choose No, this is not asked again. You can do it later in Tools.",
+        ):
+            self._request_install(external)
 
     def _begin_tool_check(self) -> None:
         if self.closing:
@@ -376,29 +440,39 @@ class App(ctk.CTk):
             return
         self.check_event = threading.Event()
         manager = ToolManager(self.check_event)
-        updater = ToolUpdater(manager)
+        errors = UpdateErrors()
         self.status_label.configure(text="Checking required tools...")
 
         def check() -> None:
             try:
                 statuses = manager.probe()
                 state = UpdateState(
-                    errors=updater.last_errors(),
-                    previous=manager.store(YT_DLP_DISTRIBUTION).load().previous,
+                    errors=errors.load(),
+                    previous=tuple(
+                        distribution
+                        for distribution, store in manager.stores.items()
+                        if store.load().previous is not None
+                    ),
                 )
                 if any(status.damaged for status in statuses):
                     # Downloads are blocked anyway, and the dialog needs real versions.
                     statuses = manager.inspect_copies(statuses)
                     damaged = next(status for status in statuses if status.damaged)
-                    state = replace(state, recovery=recovery_options(manager, damaged))
+                    recovery = recovery_options(manager, damaged.spec.distribution)
+                    state = replace(state, recovery=recovery)
                 self.events.put(("tools_local", statuses, state))
                 if all(status.usable for status in statuses):
                     targets = manager.impersonation_targets(ToolPaths.active(statuses).yt_dlp)
                     self.events.put(("impersonation_targets", targets))
                     statuses = manager.inspect_copies(statuses)
-                    statuses = manager.check_updates(statuses)
-                    updater.forget_solved_errors(statuses)
-                    state = replace(state, pins=updater.read_pins(), errors=updater.last_errors())
+                    if WINGET_MAINTENANCE:
+                        winget = WingetMaintenance(manager)
+                        statuses = winget.check_updates(statuses)
+                        state = replace(state, pins=winget.read_pins())
+                    catalog = ReleaseCatalog(ReleaseClient(manager.runner.check_cancelled))
+                    statuses = find_releases(statuses, catalog)
+                    errors.forget_solved(statuses)
+                    state = replace(state, errors=errors.load())
                     self.events.put(("tools_updates", statuses, state))
             except Cancelled:
                 pass
@@ -416,41 +490,44 @@ class App(ctk.CTk):
             return
         for status in statuses:
             self._log(f"{status.spec.name}: {status.version or status.error}")
-            if status.shadows_winget:
-                self._log(shadow_notice(status))
         if self.tools_ready:
             self.status_label.configure(text="Ready; checking for tool updates...")
             return
-        self.install_button.pack_forget()
-        missing = [status for status in statuses if not status.usable and not status.damaged]
-        if not missing:
-            self.status_label.configure(text="yt-dlp cannot be used; downloads are blocked")
+        broken = broken_distributions(statuses)
+        if not broken:
+            self.install_button.pack_forget()
+            self.status_label.configure(text="A tool cannot be used; downloads are blocked")
             self._show_damage_dialog()
             return
-        details = "\n".join(f"- {s.spec.name}: {s.spec.description}\n  {s.error}" for s in missing)
-        self.status_label.configure(text="Required tools are missing or unusable")
-        if messagebox.askyesno(
-            "Required tools",
-            "Downloads require these tools:\n\n"
-            + details
-            + "\n\nInstall or repair them using winget?\n"
-            "Choose No to exit. If you just installed them, restart the app first.",
-        ):
-            self._install_missing()
-        else:
-            self._close()
+        self.status_label.configure(text="Required tools are missing; downloads are blocked")
+        self.install_button.configure(
+            text="Download tools", command=lambda: self._request_install(broken)
+        )
+        self.install_button.pack(side="left")
+        if not self._install_offered:
+            self._install_offered = True
+            self._request_install(broken)
 
     def _tools_updates(self, statuses: list[ToolStatus], state: UpdateState) -> None:
         self._set_tool_statuses(statuses, state)
         pending = pending_updates(statuses, state.pins)
         self._notice_pending = bool(pending) and not self._notice_shown
+        self._offer_pending = (
+            not self.managed_tools_offered
+            and windows_supported()
+            and bool(external_distributions(statuses))
+        )
         if pending:
+            self.install_button.configure(text="Update tools", command=self._show_update_notice)
             self.install_button.pack(side="left")
         else:
             self.install_button.pack_forget()
         for status in statuses:
             self._log(f"{status.spec.name}: {status.update_message}")
         if state.pins is not None:
+            for status in statuses:
+                if status.spec is YT_DLP and status.shadows_winget:
+                    self._log(shadow_notice(status))
             if state.pins.error:
                 self._log(f"winget pins unknown, nothing will be updated: {state.pins.error}")
             for package in sorted(state.pins.packages):
@@ -459,10 +536,8 @@ class App(ctk.CTk):
         self._set_busy(busy)
         if not busy:
             self.status_label.configure(
-                text="Ready; using the yt-dlp downloaded by this app (see Tools)"
-                if any(s.origin == "managed" for s in statuses)
-                else "Ready; another copy of yt-dlp is in use (see Tools)"
-                if any(s.shadows_winget for s in statuses)
+                text="Ready; another copy of yt-dlp is in use (see Tools)"
+                if state.pins is not None and any(s.shadows_winget for s in statuses)
                 else "Ready; updates available"
                 if pending
                 else "Ready; updates on hold, winget pins could not be read (see Tools)"
@@ -470,6 +545,8 @@ class App(ctk.CTk):
                 else "Ready"
                 if all(s.update in {"current", "available"} for s in statuses)
                 else "Ready; update status could not be verified"
+                if any(s.origin == "managed" and s.update == "unknown" for s in statuses)
+                else "Ready; some tools are not updated by this app (see Tools)"
             )
 
     def _input_changed(self, *_args: str) -> None:
@@ -631,6 +708,7 @@ class App(ctk.CTk):
                     "missing": self.missing.get(),
                     "quality": self.quality.get(),
                     "playlist_subfolder": self.subfolder.get(),
+                    "managed_tools_offered": self.managed_tools_offered,
                 }
             )
         except OSError as exc:
@@ -735,95 +813,179 @@ class App(ctk.CTk):
             self.cancel_button.configure(state="disabled")
             self._log("Cancellation requested.")
 
-    def _install_missing(self) -> None:
-        statuses = self.tool_statuses.copy()
+    def _request_install(self, distributions: list[Distribution]) -> None:
+        """Ask GitHub what would be downloaded; the user confirms it afterwards."""
+        if not windows_supported():
+            messagebox.showerror(
+                "Required tools",
+                f"This app can only download {join_labels(distributions)} on Windows. "
+                "Install them yourself and restart the app.",
+            )
+            return
 
-        def install(manager: ToolManager, log: Callable[[str], None]) -> str:
-            manager.install_missing(statuses, log)
-            return "Finished."
+        def query(manager: ToolManager, log: Callable[[str], None]) -> list[Release] | str:
+            log(f"Looking for {join_labels(distributions)} on GitHub...")
+            catalog = ReleaseCatalog(ReleaseClient(manager.runner.check_cancelled))
+            try:
+                return [catalog.required(distribution) for distribution in distributions]
+            except ManagedError as exc:
+                return str(exc)
 
-        self._run_maintenance(install)
+        def confirm(found: list[Release] | str) -> None:
+            if isinstance(found, str):
+                self._explain_unavailable(distributions, found)
+            else:
+                self._confirm_install(found)
+
+        self._run_tool_job(query, "query", confirm)
+
+    def _explain_unavailable(self, distributions: list[Distribution], reason: str) -> None:
+        self.status_label.configure(text="Nothing was downloaded")
+        if messagebox.askretrycancel(
+            "Tools",
+            f"The app could not find out what to download: {reason}.\n\n"
+            f"Retry, or install {join_labels(distributions)} yourself so that they are in PATH "
+            "and restart the app. You can also try again later in Tools.",
+        ):
+            self._request_install(distributions)
+
+    def _confirm_install(self, releases: list[Release]) -> None:
+        """Name tools, versions, source and sizes before anything is downloaded."""
+        details = "\n\n".join(
+            f"{release.title} ({size_text(release)})\ngithub.com/{release.repository}"
+            for release in releases
+        )
+        missing = broken_distributions(self.tool_statuses)
+        reason = (
+            "Downloads need tools that are missing or do not work.\n\n"
+            if any(release.distribution in missing for release in releases)
+            else ""
+        )
+        if messagebox.askyesno(
+            "Download tools",
+            f"{reason}Download these tools and use them in this app?\n\n{details}\n\n"
+            "Only this app uses them. They are stored in your Windows user profile, not next to "
+            "the app or in your downloads. Other copies installed on this computer do not change.",
+        ):
+            self._install(releases)
+        else:
+            self.status_label.configure(text="Nothing was downloaded")
+
+    def _install(self, releases: list[Release]) -> None:
+        self._change_tools(lambda manager, log: install_releases(manager, releases, log))
 
     def _update_tools(self, updates: list[ToolUpdate]) -> None:
-        """Run the updates confirmed in the notice; the pins are read again first."""
-        packages = [update.package for update in updates]
+        """Run exactly the updates confirmed in the notice."""
+        releases = [update.release for update in updates if update.release is not None]
+        packages = [update.package for update in updates if update.release is None]
 
-        def update(manager: ToolManager, log: Callable[[str], None]) -> str:
-            pinned = ToolUpdater(manager).update(packages, log)
-            if not pinned:
-                return "Finished."
-            names = ", ".join(pinned)
-            if len(pinned) == len(packages):
-                return f"Nothing was updated, because it is pinned in winget: {names}."
-            return f"Finished. Not updated because it is pinned in winget: {names}."
+        def update(manager: ToolManager, log: Callable[[str], None]) -> ToolChanges:
+            changes = install_releases(manager, releases, log, errors=UpdateErrors())
+            if packages:
+                # The pins are read again, so one added after the notice is respected.
+                pinned = WingetMaintenance(manager).update(packages, log)
+                kept = [f"{package}: not updated, it is pinned in winget" for package in pinned]
+                changes = replace(changes, failures=(*changes.failures, *kept))
+            return changes
 
-        self._run_maintenance(update)
+        self._change_tools(update)
 
-    def _try_latest(self, channel: Channel) -> None:
-        """Ask GitHub for the latest release; the user confirms before it is downloaded."""
+    def _try_latest(self, distribution: Distribution, channel: Channel) -> None:
+        """Ask GitHub for the latest release, without the waiting period."""
 
         def query(manager: ToolManager, log: Callable[[str], None]) -> Release:
-            log(f"Looking for the latest yt-dlp ({CHANNEL_LABELS[channel]}) on GitHub...")
-            return ManagedTool(manager).client.latest(channel)
+            log(f"Looking for the latest {distribution.label} on GitHub...")
+            client = ReleaseClient(manager.runner.check_cancelled)
+            found = newest(client.releases(distribution, channel), datetime.now(UTC), timedelta(0))
+            if found is None:
+                raise ManagedError(f"GitHub has no {distribution.label} release to download")
+            return found
 
-        self._run_tool_job(query, "release")
+        self._run_tool_job(query, "query", self._confirm_latest)
 
-    def _confirm_release(self, release: Release) -> None:
-        """Name channel, version and source before anything is downloaded."""
-        current = next((s for s in self.tool_statuses if s.spec is YT_DLP and s.usable), None)
-        if current is not None and current.version == release.version:
-            self._tool_result = f"You already have the latest version: {release.version}."
+    def _confirm_latest(self, release: Release) -> None:
+        """Name version, source, size and age before anything is downloaded."""
+        label = release.distribution.label
+        current = next(
+            (s for s in self.tool_statuses if s.spec.distribution is release.distribution), None
+        )
+        if current is not None and current.usable and release.reported_by(current.version):
+            self._tool_result = f"You already have the latest version: {release.title}."
             self.status_label.configure(text=self._tool_result)
             self._refresh_tools_window()
             messagebox.showinfo("Try latest", self._tool_result + "\nNothing was downloaded.")
             return
-        warning = f"\n\n{NIGHTLY_WARNING}" if release.channel == "nightly" else ""
+        warnings = [NIGHTLY_WARNING] if release.channel == "nightly" else []
+        age = release.age(datetime.now(UTC))
+        if age is not None and age < WAITING_PERIOD:
+            warnings.append(
+                f"This version has been public for only {age_text(age)}. The app normally waits "
+                f"{WAITING_PERIOD.days} days, because a broken or malicious release is usually "
+                "withdrawn soon after it is published."
+            )
         if messagebox.askyesno(
             "Try latest",
-            f"Download yt-dlp and use it in this app?\n\n"
-            f"Version: {release.version}\n"
+            f"Download {label} and use it in this app?\n\n"
+            f"Version: {release.shown_version}\n"
             f"Channel: {CHANNEL_LABELS[release.channel]}\n"
-            f"Source: github.com/{release.repository}{warning}\n\n"
-            'The yt-dlp installed on this computer does not change. "Go back" in Tools returns '
-            "to the one you use now.",
+            f"Published: {age_text(age) + ' ago' if age is not None else 'unknown'}\n"
+            f"Size: {size_text(release)}\n"
+            f"Source: github.com/{release.repository}\n\n"
+            + "".join(f"{warning}\n\n" for warning in warnings)
+            + f'Any other {label} installed on this computer does not change. "Go back" in Tools '
+            "returns to the one you use now.",
         ):
-            self._install_release(release)
+            self._install([release])
         else:
             self.status_label.configure(text="Nothing was downloaded")
-            if not self.tools_ready:
-                self._begin_tool_check()
 
-    def _install_release(self, release: Release) -> None:
-        self._change_yt_dlp(lambda managed, log: managed.install(release, log))
-
-    def _go_back(self) -> None:
-        self._change_yt_dlp(lambda managed, _log: managed.go_back())
-
-    def _reinstall(self, source: Source) -> None:
-        """Replace a damaged copy with the same version, which the dialog has just named."""
-        if source.channel is None:
-            self._try_latest("stable")
-        else:
-            self._install_release(Release(source.channel, source.version))
-
-    def _change_yt_dlp(
-        self, operation: Callable[[ManagedTool, Callable[[str], None]], ToolStatus]
-    ) -> None:
-        self._run_maintenance(
-            lambda manager, log: operation(ManagedTool(manager), log), "source_changed"
+    def _go_back(self, distribution: Distribution) -> None:
+        self._change_tools(
+            lambda manager, _log: ToolChanges(
+                (ManagedTool(manager, distribution=distribution).go_back(),)
+            )
         )
 
-    def _source_changed(self, status: ToolStatus) -> None:
-        """Report the yt-dlp now in use and check the tools again."""
-        text = f"Now using {in_use_text(status)}."
-        self._tool_result = "yt-dlp was changed."
+    def _use_source(self, distribution: Distribution, source: Source) -> None:
+        self._change_tools(
+            lambda manager, _log: ToolChanges(
+                (ManagedTool(manager, distribution=distribution).use(source),)
+            )
+        )
+
+    def _reinstall(self, distribution: Distribution, source: Source) -> None:
+        """Replace a damaged copy with the version that the dialog has just named."""
+        if source.channel is None or distribution is FFMPEG_DISTRIBUTION:
+            # The record does not say which build of FFmpeg it was, and old ones are deleted.
+            self._request_install([distribution])
+        else:
+            self._install([Release(source.channel, source.version, distribution)])
+
+    def _change_tools(
+        self, operation: Callable[[ToolManager, Callable[[str], None]], ToolChanges]
+    ) -> None:
+        """Run an operation that changes tools; downloads wait for the check after it."""
+        if self.worker and self.worker.is_alive():
+            return
+        self.check_event.set()
+        self.tools_ready = False
+        self._run_tool_job(operation, "tools_changed")
+
+    def _tools_changed(self, changes: ToolChanges) -> None:
+        """Report the tools now in use and check them again."""
+        lines = [f"Now using {in_use_text(status)}." for status in changes.changed]
+        lines += [f"Not changed. {failure}" for failure in changes.failures]
+        text = "\n".join(lines)
+        self._tool_result = text
         self._log(text)
-        # The window must not name the replaced copy while the new check runs.
-        self.tool_statuses = [status if s.spec is YT_DLP else s for s in self.tool_statuses]
+        # The window must not name the replaced copies while the new check runs.
+        new = {status.spec: status for status in changes.changed}
+        self.tool_statuses = [new.get(status.spec, status) for status in self.tool_statuses]
         self._set_busy(False)
         if not self.closing:
             self._begin_tool_check()
-            messagebox.showinfo("yt-dlp", text)
+            show = messagebox.showwarning if changes.failures else messagebox.showinfo
+            show("Tools", text[:1500])
 
     def _show_damage_dialog(self) -> None:
         """Offer the alternatives to a damaged copy, after a check or from Tools."""
@@ -832,31 +994,18 @@ class App(ctk.CTk):
             return
         if self._damage_dialog is not None and self._damage_dialog.winfo_exists():
             return
-        actions = RepairActions(
-            lambda: self._change_yt_dlp(lambda managed, _log: managed.use_winget()),
-            self._reinstall,
-            self._go_back,
-        )
+        actions = RepairActions(self._use_source, self._reinstall)
         self._damage_dialog = DamagedCopyDialog(
-            self, damaged.error, repair_options(damaged, self.update_state, actions)
+            self, damaged, repair_options(damaged, self.update_state, actions)
         )
-
-    def _run_maintenance(
-        self,
-        operation: Callable[[ToolManager, Callable[[str], None]], object],
-        event: str = "installed",
-    ) -> None:
-        """Run an operation that changes tools; downloads wait for the check after it."""
-        if self.worker and self.worker.is_alive():
-            return
-        self.check_event.set()
-        self.tools_ready = False
-        self._run_tool_job(operation, event)
 
     def _run_tool_job(
-        self, operation: Callable[[ToolManager, Callable[[str], None]], object], event: str
+        self,
+        operation: Callable[[ToolManager, Callable[[str], None]], T],
+        event: str,
+        on_result: Callable[[T], None] | None = None,
     ) -> None:
-        """Run a cancellable operation and deliver its result as an event."""
+        """Run a cancellable operation and deliver its result, and who handles it, as an event."""
         if self.worker and self.worker.is_alive():
             return
         self._tool_result = ""
@@ -870,7 +1019,7 @@ class App(ctk.CTk):
                     self.check_worker.join()
                 manager = ToolManager(engine.cancel_event)
                 result = operation(manager, lambda s: self.events.put(("status", s)))
-                self.events.put((event, result))
+                self.events.put((event, result, on_result))
             except Cancelled:
                 self.events.put(("stopped", None))
             except Exception as exc:
@@ -942,22 +1091,12 @@ class App(ctk.CTk):
                         self._log(f"Partial report: {report['report_path']}")
                     elif not self.closing:
                         self._begin_tool_check()
-                elif kind == "release":
+                elif kind == "query":
                     self._set_busy(False)
                     if not self.closing:
-                        self._confirm_release(event[1])
-                elif kind == "source_changed":
-                    self._source_changed(event[1])
-                elif kind == "installed":
-                    self._tool_result = event[1]
-                    self._set_busy(False)
-                    if not self.closing:
-                        messagebox.showinfo(
-                            "Tool maintenance",
-                            f"{event[1]} The app will recheck tools. "
-                            "Restart it if Windows PATH has changed.",
-                        )
-                        self._begin_tool_check()
+                        event[2](event[1])
+                elif kind == "tools_changed":
+                    self._tools_changed(event[1])
                 elif kind == "error":
                     if not (self.engine and self.engine.report):
                         self._tool_result = f"The last operation failed: {event[1][:300]}"
@@ -1015,7 +1154,9 @@ def main() -> None:
                 ToolStatus(spec, path="smoke-test", version="test", update="current")
                 for spec in SPECS
             ]
-            state = UpdateState(pins=PinState())
+            state = UpdateState()
+            # The offer of managed tools is a native dialog, which would wait for the user.
+            app.managed_tools_offered = True
             app._tools_local(statuses, state)
             app._tools_updates(statuses, state)
             assert app.tools_ready and app.start_button.cget("state") == "normal"
@@ -1046,21 +1187,26 @@ def main() -> None:
             assert not tools.advanced.winfo_manager()
             tools.toggle_advanced()
             assert tools.advanced.winfo_manager()
-            assert tools.channel == "stable" and tools.back_button.cget("state") == "disabled"
+            assert tools.channel == "stable" and len(tools.rows) == 3
+            assert all(row.back.cget("state") == "disabled" for row in tools.rows.values())
+            assert tools.switch_button.winfo_manager()
             assert "smoke-test" in tools.details.get("1.0", "end")
             tools.destroy()
+            deno = Release("stable", "2.9.10", DENO_DISTRIBUTION)
             app.tool_statuses = [
-                replace(s, update="available", available_version="next") for s in statuses
+                replace(s, update="available", available_version="2.9.10", release=deno)
+                for s in statuses
+                if s.spec.distribution is DENO_DISTRIBUTION
             ]
             app._show_update_notice()
             notice = app._update_notice
             assert notice is not None and notice.winfo_exists()
             notice.withdraw()
-            assert "yt-dlp: test → next" in notice.details.get("1.0", "end")
+            assert "deno: test → 2.9.10" in notice.details.get("1.0", "end")
             notice.later_button.invoke()
             assert not notice.winfo_exists() and app.worker is None
             damaged = ToolStatus(YT_DLP, error="Synthetic damage", source=Source("managed"))
-            winget = ToolCopy("smoke-test", "winget", "test")
+            winget = ToolStatus(YT_DLP, "smoke-test", "test", source=Source("winget"))
             app._set_tool_statuses([damaged], UpdateState(recovery=Recovery(winget)))
             app._show_damage_dialog()
             dialog = app._damage_dialog

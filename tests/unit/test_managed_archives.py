@@ -15,13 +15,9 @@ from test_managed_tools import FakeGitHub, Managed, github, managed
 
 from youtube_smart_downloader import managed_tools
 from youtube_smart_downloader.engine import DownloadEngine
-from youtube_smart_downloader.managed_tools import (
-    ManagedError,
-    ManagedTool,
-    Release,
-    published_sha256,
-)
+from youtube_smart_downloader.managed_tools import ManagedTool
 from youtube_smart_downloader.processes import Cancelled
+from youtube_smart_downloader.tool_releases import ManagedError, Release, published_sha256
 from youtube_smart_downloader.tool_source import (
     DENO_DISTRIBUTION,
     FFMPEG_DISTRIBUTION,

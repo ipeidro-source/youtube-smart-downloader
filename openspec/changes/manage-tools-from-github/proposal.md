@@ -31,8 +31,9 @@ None.
 
 ## Impact
 
-- `managed_yt_dlp.py`, `yt_dlp_source.py`: generalized to all tools, including archives with several files.
-- `tools.py`, `tool_updates.py`: discovery through GitHub; winget logic isolated behind a switch that is off.
+- `managed_tools.py`, `tool_source.py`: generalized to all tools, including archives with several files.
+- `tool_releases.py`, `tool_updates.py`: discovery through GitHub.
+- `winget.py`: winget logic isolated behind a constant that is off.
 - `engine.py`: runs every tool by absolute path and passes the FFmpeg and Deno locations to yt-dlp.
 - `app.py`, `tools_view.py`: dialogs and tool view.
 - Local storage: the managed folder holds all tools. The state written by version 0.3 is still read.

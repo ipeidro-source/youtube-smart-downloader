@@ -22,9 +22,17 @@ Pillow's bundled FreeType code is used under the FreeType License option: portio
 
 This list is intentionally conservative: some listed modules may not be collected by every Python/PyInstaller version. The build does not infer permission from a package name alone and fails if required installed license files are absent. Changes to dependencies, fonts, interpreter versions or bundling require renewed review. Build only with a trusted Python installation and inspect the PyInstaller analysis for unexpected binaries before approving a release.
 
-## Tools installed separately
+## Tools downloaded separately
 
-The application does not bundle or re-sign [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg/ffprobe](https://ffmpeg.org/legal.html) or [Deno](https://github.com/denoland/deno). Their actual releases and optional dependencies have their own notices and licenses. Installation and updates are explicitly confirmed. On request, the application can download the official yt-dlp executable from the [stable](https://github.com/yt-dlp/yt-dlp/releases) or [nightly](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases) releases to the user's computer. It is unmodified, is not part of this distribution and keeps its own terms: yt-dlp is released under the Unlicense, and its official executables include GPLv3+ components. Its SHA-256 is compared with the checksum published in the same release, which proves integrity but not authorship. Automatic update discovery can contact winget at startup; see [Privacy](PRIVACY.md).
+The application does not bundle or re-sign [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg/ffprobe](https://ffmpeg.org/legal.html) or [Deno](https://github.com/denoland/deno). Their actual releases and optional dependencies have their own notices and licenses. On request, and after confirmation, the application downloads these official files from GitHub to the user's computer. They are unmodified, are not part of this distribution and keep their own terms.
+
+| Tool | Published by | License |
+| --- | --- | --- |
+| yt-dlp | [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp/releases), or [yt-dlp/yt-dlp-nightly-builds](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases) if the user chooses it | Unlicense; its official executables include GPLv3+ components |
+| Deno | [denoland/deno](https://github.com/denoland/deno/releases) | MIT |
+| FFmpeg and ffprobe | [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases), `win64-gpl-shared` variant, linked by ffmpeg.org | GPL; the `LICENSE.txt` of the build is kept next to the programs |
+
+The SHA-256 of each file is compared with the checksum published in the same release, which proves integrity but not authorship. The application asks GitHub for new releases at startup; see [Privacy](PRIVACY.md).
 
 ## Sources of supplementary texts
 

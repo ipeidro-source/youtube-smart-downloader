@@ -68,7 +68,7 @@ The publication date is needed for the waiting period, and dated tags for FFmpeg
 
 - Candidate: the newest release of the channel, excluding drafts and, for stable channels, pre-releases, that has been public for at least three days. For FFmpeg, the newest dated tag that meets it, and inside it the highest stable branch.
 - FFmpeg is announced only when its version number increases, for example from 9.1 to 9.1.1 or 9.2. Daily builds of the same version are not announced, but "Try latest" can install one.
-- Reinstalling a damaged FFmpeg can find that its dated tag no longer exists upstream. The newest eligible build is then offered, and its version is shown.
+- Reinstalling a damaged FFmpeg offers the newest eligible build and shows its version, because the dated tag of the damaged one may no longer exist upstream.
 - Successful results are cached for six hours. Failures are retried at the next start and leave the state unknown.
 - Tools that use an existing copy are not queried.
 - The anonymous limit is 60 requests per hour and address. Three requests every six hours are far below it, and reaching it is a normal discovery failure.

@@ -18,16 +18,16 @@ from youtube_smart_downloader.tool_updates import (
     GENERIC_ERROR,
     PinState,
     ToolUpdate,
-    ToolUpdater,
     UpdateError,
+    UpdateErrors,
     UpdateState,
     available_updates,
-    is_pinned,
     pending_updates,
     short_error,
 )
 from youtube_smart_downloader.tools import SPECS, YT_DLP, ToolCopy, ToolManager, ToolStatus
 from youtube_smart_downloader.tools_view import advanced_details, tool_notices, update_text
+from youtube_smart_downloader.winget import WingetMaintenance, is_pinned
 
 # Real output read through a pipe on DEV-01 (winget 1.30.320, exit code 0).
 PINNED_OUTPUT = """Name   Id            Version    Source Pin type
@@ -75,16 +75,18 @@ class FakeWinget:
 
 
 @pytest.fixture
-def updater(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ToolUpdater:
-    for module in ("tools", "tool_updates"):
-        monkeypatch.setattr(f"youtube_smart_downloader.{module}.windows_supported", lambda: True)
+def updater(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> WingetMaintenance:
+    monkeypatch.setattr("youtube_smart_downloader.winget.windows_supported", lambda: True)
     monkeypatch.setattr("shutil.which", lambda name, **kwargs: name + ".exe")
-    manager = ToolManager(threading.Event(), tmp_path / "updates.json")
-    return ToolUpdater(manager, tmp_path / "errors.json")
+    return WingetMaintenance(
+        ToolManager(threading.Event()),
+        tmp_path / "updates.json",
+        UpdateErrors(tmp_path / "errors.json"),
+    )
 
 
-def use(updater: ToolUpdater, winget: FakeWinget) -> FakeWinget:
-    updater.manager.runner.run = winget  # type: ignore[method-assign]
+def use(updater: WingetMaintenance, winget: FakeWinget) -> FakeWinget:
+    updater.runner.run = winget  # type: ignore[method-assign]
     return winget
 
 
@@ -133,7 +135,7 @@ def test_pin_detection_only_needs_the_exact_id(output: str, expected: bool) -> N
     assert is_pinned(output, YT_DLP_PACKAGE) is expected
 
 
-def test_pins_are_read_with_a_read_only_command(updater: ToolUpdater) -> None:
+def test_pins_are_read_with_a_read_only_command(updater: WingetMaintenance) -> None:
     winget = use(updater, FakeWinget(PINNED_OUTPUT))
     assert updater.read_pins() == PinState(frozenset({YT_DLP_PACKAGE}))
     assert winget.commands == [["winget", "pin", "list", "--disable-interactivity"]]
@@ -143,7 +145,7 @@ def test_pins_are_read_with_a_read_only_command(updater: ToolUpdater) -> None:
     "failure", [RuntimeError("exit code 1"), TimeoutError("slow"), OSError("private detail")]
 )
 def test_failed_pin_query_is_unknown_and_blocks_every_update(
-    updater: ToolUpdater, failure: Exception
+    updater: WingetMaintenance, failure: Exception
 ) -> None:
     winget = use(updater, FakeWinget(failure))
     pins = updater.read_pins()
@@ -153,17 +155,17 @@ def test_failed_pin_query_is_unknown_and_blocks_every_update(
         updater.update([YT_DLP_PACKAGE], Mock())
     assert winget.upgraded == []
     # It is not a failure of the tool, so it is not stored as one.
-    assert updater.last_errors() == ()
+    assert updater.errors.load() == ()
 
 
 def test_pins_are_unknown_without_winget(
-    updater: ToolUpdater, monkeypatch: pytest.MonkeyPatch
+    updater: WingetMaintenance, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("shutil.which", lambda name, **kwargs: None)
     assert "unavailable" in updater.read_pins().error
 
 
-def test_pins_are_not_cached(updater: ToolUpdater) -> None:
+def test_pins_are_not_cached(updater: WingetMaintenance) -> None:
     winget = use(updater, FakeWinget())
     assert updater.read_pins().packages == frozenset()
     winget.pins = PINNED_OUTPUT
@@ -179,7 +181,7 @@ def test_pending_updates_exclude_pinned_packages_and_group_ffmpeg() -> None:
     assert pending_updates(statuses(YT_DLP_PACKAGE), None) == []
 
 
-def test_pinned_package_is_left_out_and_the_rest_is_updated(updater: ToolUpdater) -> None:
+def test_pinned_package_is_left_out_and_the_rest_is_updated(updater: WingetMaintenance) -> None:
     """Also covers a pin added after the notice: the list was confirmed without it."""
     winget = use(updater, FakeWinget(PINNED_OUTPUT))
     log = Mock()
@@ -190,7 +192,7 @@ def test_pinned_package_is_left_out_and_the_rest_is_updated(updater: ToolUpdater
     assert any("pinned" in call.args[0] for call in log.call_args_list)
 
 
-def test_update_only_touches_the_confirmed_packages(updater: ToolUpdater) -> None:
+def test_update_only_touches_the_confirmed_packages(updater: WingetMaintenance) -> None:
     winget = use(updater, FakeWinget())
     assert updater.update([DENO_PACKAGE], Mock()) == []
     assert winget.upgraded == [DENO_PACKAGE]
@@ -198,58 +200,58 @@ def test_update_only_touches_the_confirmed_packages(updater: ToolUpdater) -> Non
 
 
 def test_failed_update_is_stored_until_an_update_of_that_tool_succeeds(
-    updater: ToolUpdater,
+    updater: WingetMaintenance,
 ) -> None:
     lines = ["Found yt-dlp", "C:\\Users\\someone\\file.log", "Installer hash does not match"]
     winget = use(updater, FakeWinget(failures={YT_DLP_PACKAGE: (lines, RuntimeError("failed"))}))
     with pytest.raises(RuntimeError):
         updater.update([YT_DLP_PACKAGE], Mock())
-    (error,) = updater.last_errors()
+    (error,) = updater.errors.load()
     assert error.package == YT_DLP_PACKAGE and error.date
     assert error.message == "Found yt-dlp Installer hash does not match"
     updater.update([DENO_PACKAGE], Mock())
-    assert updater.last_errors() == (error,)
+    assert updater.errors.load() == (error,)
     winget.failures = {}
     updater.update([YT_DLP_PACKAGE], Mock())
-    assert updater.last_errors() == ()
+    assert updater.errors.load() == ()
 
 
 def test_error_is_forgotten_when_the_tool_is_current_however_it_was_updated(
-    updater: ToolUpdater,
+    updater: WingetMaintenance,
 ) -> None:
     errors = [
         UpdateError(package, "2026-12-20", "Earlier failure")
         for package in (YT_DLP_PACKAGE, DENO_PACKAGE)
     ]
-    updater.errors_path.write_text(json.dumps([vars(e) for e in errors]), encoding="utf-8")
+    updater.errors.errors_path.write_text(json.dumps([vars(e) for e in errors]), encoding="utf-8")
     # yt-dlp is still outdated; Deno was updated outside the application.
-    updater.forget_solved_errors(statuses(YT_DLP_PACKAGE))
-    assert updater.last_errors() == (errors[0],)
+    updater.errors.forget_solved(statuses(YT_DLP_PACKAGE))
+    assert updater.errors.load() == (errors[0],)
 
 
 def test_unwritable_error_file_does_not_stop_the_check(
-    updater: ToolUpdater, monkeypatch: pytest.MonkeyPatch
+    updater: WingetMaintenance, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     error = UpdateError(DENO_PACKAGE, "2026-12-20", "Earlier failure")
-    updater.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
+    updater.errors.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
     monkeypatch.setattr(
         "youtube_smart_downloader.tool_updates.atomic_text", Mock(side_effect=OSError("denied"))
     )
-    updater.forget_solved_errors(statuses())
-    assert updater.last_errors() == (error,)
+    updater.errors.forget_solved(statuses())
+    assert updater.errors.load() == (error,)
 
 
-def test_cancelled_update_does_not_change_the_stored_error(updater: ToolUpdater) -> None:
+def test_cancelled_update_does_not_change_the_stored_error(updater: WingetMaintenance) -> None:
     error = UpdateError(YT_DLP_PACKAGE, "2026-12-20", "Earlier failure")
-    updater.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
+    updater.errors.errors_path.write_text(json.dumps([vars(error)]), encoding="utf-8")
     use(updater, FakeWinget(failures={YT_DLP_PACKAGE: ([], Cancelled())}))
     with pytest.raises(Cancelled):
         updater.update([YT_DLP_PACKAGE], Mock())
-    assert updater.last_errors() == (error,)
+    assert updater.errors.load() == (error,)
 
 
 def test_unwritable_error_file_does_not_hide_the_update_result(
-    updater: ToolUpdater, monkeypatch: pytest.MonkeyPatch
+    updater: WingetMaintenance, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
         "youtube_smart_downloader.tool_updates.atomic_text", Mock(side_effect=OSError("denied"))
@@ -263,9 +265,9 @@ def test_unwritable_error_file_does_not_hide_the_update_result(
     "content",
     ["not json", "{}", "[1]", '[{"package": 1}]', '[{"package":"other","date":"","message":""}]'],
 )
-def test_invalid_error_file_is_ignored(updater: ToolUpdater, content: str) -> None:
-    updater.errors_path.write_text(content, encoding="utf-8")
-    assert updater.last_errors() == ()
+def test_invalid_error_file_is_ignored(updater: WingetMaintenance, content: str) -> None:
+    updater.errors.errors_path.write_text(content, encoding="utf-8")
+    assert updater.errors.load() == ()
 
 
 @pytest.mark.parametrize(
@@ -289,19 +291,19 @@ def test_stored_message_is_short() -> None:
     assert len(short_error(["word " * 200])) <= 200
 
 
-def test_shadowed_winget_copy_is_queried_and_explained(updater: ToolUpdater) -> None:
+def test_shadowed_winget_copy_is_queried_and_explained(updater: WingetMaintenance) -> None:
     def winget(command: list[str], **kwargs: Any) -> str:
         return f"yt-dlp {command[command.index('--id') + 1]} 1.5 2.0"
 
     run = Mock(side_effect=winget)
-    updater.manager.runner.run = run  # type: ignore[method-assign]
-    result = updater.manager.check_updates([shadowed()])[0]
+    updater.runner.run = run  # type: ignore[method-assign]
+    result = updater.check_updates([shadowed()])[0]
     assert run.call_count == 1
     assert result.update == "unknown" and result.inactive_update == "2.0"
     assert "comes first in PATH" in result.update_message
     assert "not a recognized winget" not in result.update_message
     # The answer is cached with the rest, and a change in the inactive copy renews it.
-    assert updater.manager.check_updates([shadowed()])[0] == result
+    assert updater.check_updates([shadowed()])[0] == result
     assert run.call_count == 1
 
 
@@ -326,7 +328,8 @@ def test_tools_window_explains_unknown_pins_only_when_they_hold_an_update() -> N
     assert "could not check" in tool_notices(statuses(YT_DLP_PACKAGE), state)[0]
     assert tool_notices(statuses(), state) == ["Nothing needs your attention."]
     assert "Unknown: winget returned an error" in advanced_details(statuses(), state)
-    assert "Not checked yet" in advanced_details(statuses(), UpdateState())
+    # Without winget maintenance there is nothing to say about its pins.
+    assert "inned" not in advanced_details(statuses(), UpdateState())
 
 
 class NoticeWindow:
@@ -366,6 +369,9 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Any:
         _refresh_tools_window=Mock(),
         _notice_pending=False,
         _notice_shown=False,
+        _offer_pending=False,
+        # The offer of managed tools has its own tests.
+        managed_tools_offered=True,
         grab_current=lambda: None,
         _log=Mock(),
         _set_busy=Mock(),
@@ -495,20 +501,19 @@ def test_notice_includes_the_last_error(app: Any) -> None:
 @pytest.mark.parametrize(
     "packages,pinned,expected",
     [
-        ([YT_DLP_PACKAGE], [], "Finished."),
-        ([YT_DLP_PACKAGE, DENO_PACKAGE], [DENO_PACKAGE], "Finished. Not updated because"),
-        ([DENO_PACKAGE], [DENO_PACKAGE], "Nothing was updated"),
+        ([YT_DLP_PACKAGE], [], 0),
+        ([YT_DLP_PACKAGE, DENO_PACKAGE], [DENO_PACKAGE], 1),
     ],
 )
 def test_user_is_told_about_packages_pinned_after_the_notice(
-    monkeypatch: pytest.MonkeyPatch, packages: list[str], pinned: list[str], expected: str
+    monkeypatch: pytest.MonkeyPatch, packages: list[str], pinned: list[str], expected: int
 ) -> None:
-    monkeypatch.setattr(ToolUpdater, "update", lambda self, confirmed, log: pinned)
-    app: Any = SimpleNamespace(_run_maintenance=Mock())
+    monkeypatch.setattr(WingetMaintenance, "update", lambda self, confirmed, log: pinned)
+    app: Any = SimpleNamespace(_change_tools=Mock())
     App._update_tools(app, [ToolUpdate(package, "1.0", "2.0") for package in packages])
-    summary = app._run_maintenance.call_args.args[0](Mock(), Mock())
-    assert summary.startswith(expected)
-    assert all(package in summary for package in pinned)
+    changes = app._change_tools.call_args.args[0](ToolManager(threading.Event()), Mock())
+    assert len(changes.failures) == expected
+    assert all(package in changes.failures[0] for package in pinned)
 
 
 def test_available_updates_ignore_unusable_tools() -> None:

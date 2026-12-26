@@ -68,6 +68,7 @@ def test_preference_write_error_is_shown_without_aborting_callback(
     )
     app.audio_languages = ["es"]
     app.subtitle_languages = []
+    app.managed_tools_offered = False
     App._save(app)
     warning.assert_called_once()
     app._log.assert_called_once()
@@ -84,32 +85,15 @@ def tools_ui() -> Any:
         status_label=Mock(),
         _log=Mock(),
         _close=Mock(),
-        _install_missing=Mock(),
+        _request_install=Mock(),
+        _show_update_notice=Mock(),
+        managed_tools_offered=True,
         _notice_shown=False,
         _refresh_tools_window=Mock(),
     )
     app._set_busy = lambda busy: App._set_busy(app, busy)
     app._set_tool_statuses = lambda *args: App._set_tool_statuses(app, *args)
     return app
-
-
-@pytest.mark.parametrize("install", [True, False])
-def test_missing_tools_block_download_and_offer_install_or_exit(
-    monkeypatch: pytest.MonkeyPatch, install: bool
-) -> None:
-    ask = Mock(return_value=install)
-    monkeypatch.setattr("youtube_smart_downloader.app.messagebox.askyesno", ask)
-    app = tools_ui()
-    App._tools_local(app, [ToolStatus(SPECS[2], error="Not found")], UpdateState())
-    assert not app.tools_ready
-    app.start_button.configure.assert_called_with(state="disabled")
-    assert "ffprobe" in ask.call_args.args[1]
-    if install:
-        app._install_missing.assert_called_once_with()
-        app._close.assert_not_called()
-    else:
-        app._close.assert_called_once()
-        app._install_missing.assert_not_called()
 
 
 def test_working_tools_allow_startup_without_a_popup(monkeypatch: pytest.MonkeyPatch) -> None:

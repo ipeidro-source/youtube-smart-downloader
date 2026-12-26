@@ -5,6 +5,7 @@ import json
 import os
 import threading
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Self
@@ -12,23 +13,25 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader import managed_tools
-from youtube_smart_downloader.managed_tools import (
+from youtube_smart_downloader import managed_tools, tool_releases
+from youtube_smart_downloader.managed_tools import ManagedTool, install_releases, recovery_options
+from youtube_smart_downloader.processes import Cancelled
+from youtube_smart_downloader.tool_releases import (
     ALLOWED_ORIGINS,
     ManagedError,
-    ManagedTool,
     Release,
     ReleaseClient,
-    recovery_options,
+    _CheckedRedirects,
 )
-from youtube_smart_downloader.processes import Cancelled
 from youtube_smart_downloader.tool_source import (
+    DENO_DISTRIBUTION,
     UNREADABLE,
     YT_DLP_DISTRIBUTION,
     Source,
     SourceState,
 )
-from youtube_smart_downloader.tools import SPECS, YT_DLP, Recovery, ToolManager, ToolStatus
+from youtube_smart_downloader.tool_updates import UpdateErrors
+from youtube_smart_downloader.tools import YT_DLP, Recovery, ToolManager, ToolStatus
 
 STABLE = Release("stable", "2026.12.12")
 NIGHTLY = Release("nightly", "2026.12.18.232715")
@@ -60,7 +63,7 @@ class FakeGitHub(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.base = f"http://127.0.0.1:{self.server_port}"
         self.redirect_base = self.base
-        self.latest = {STABLE.repository: STABLE.version, NIGHTLY.repository: NIGHTLY.version}
+        self.releases: object = []
         self.files: dict[str, bytes] = {}
         self.declared_length: int | None = None
         self.status = 200
@@ -101,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
         if server.status != 200:
             self.send_error(server.status)
             return
-        repository, _, rest = self.path.removeprefix("/").partition("/releases/")
+        rest = self.path.partition("/releases/")[2]
         if self.path.startswith("/assets/"):
             content = server.files.get(self.path.removeprefix("/assets"))
             if content is None:
@@ -109,8 +112,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             declared = server.declared_length if self.path.endswith(".exe") else None
             self.answer(content, declared or len(content))
-        elif rest == "latest":
-            self.redirect(f"{server.base}/{repository}/releases/tag/{server.latest[repository]}")
+        elif self.path.startswith("/api/repos/"):
+            content = json.dumps(server.releases).encode()
+            self.answer(content, len(content))
         elif rest.startswith("download/"):
             self.redirect(f"{server.redirect_base}/assets{self.path}")
         else:
@@ -133,6 +137,19 @@ class Handler(BaseHTTPRequestHandler):
 def github() -> Iterator[FakeGitHub]:
     with FakeGitHub() as server:
         yield server
+
+
+def entry(tag: str, files: list[str], days: float = 10, **extra: object) -> dict[str, object]:
+    """A release as the GitHub API describes it."""
+    published = datetime.now(UTC) - timedelta(days=days)
+    return {
+        "tag_name": tag,
+        "draft": False,
+        "prerelease": False,
+        "published_at": published.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "assets": [{"name": name, "size": 23_000_000} for name in files],
+        **extra,
+    }
 
 
 def add_copy(folder: Path, version: str) -> Path:
@@ -161,7 +178,7 @@ def managed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub)
     foreign = add_copy(tmp_path / "venv", PATH_VERSION)
     winget = add_copy(tmp_path / "WinGet/Packages/yt-dlp.yt-dlp_Source", WINGET_VERSION)
     monkeypatch.setenv("PATH", os.pathsep.join([str(foreign.parent), str(winget.parent)]))
-    manager = ToolManager(threading.Event(), tmp_path / "updates.json", tmp_path / "managed")
+    manager = ToolManager(threading.Event(), tmp_path / "managed")
     executed: list[str] = []
 
     def run(command: list[str], **kwargs: Any) -> str:
@@ -173,7 +190,10 @@ def managed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub)
 
     manager.runner.run = run  # type: ignore[method-assign]
     client = ReleaseClient(
-        manager.runner.check_cancelled, base=github.base, origins=frozenset({github.base})
+        manager.runner.check_cancelled,
+        base=github.base,
+        api=github.base + "/api",
+        origins=frozenset({github.base}),
     )
     result = Managed(manager, client)
     result.executed, result.foreign, result.winget = executed, foreign, winget
@@ -206,6 +226,7 @@ def stored(managed: Managed) -> list[str]:
 def test_only_official_origins_over_https_are_allowed() -> None:
     assert ALLOWED_ORIGINS == {
         "https://github.com",
+        "https://api.github.com",
         "https://release-assets.githubusercontent.com",
     }
     assert STABLE.repository == "yt-dlp/yt-dlp"
@@ -213,10 +234,9 @@ def test_only_official_origins_over_https_are_allowed() -> None:
 
 
 @pytest.mark.parametrize("release", [STABLE, NIGHTLY])
-def test_latest_release_is_installed_and_activated(
+def test_release_is_installed_and_activated(
     managed: Managed, github: FakeGitHub, release: Release
 ) -> None:
-    assert managed.client.latest(release.channel) == release
     log = Mock()
     status = managed.install(release, log)
     assert status.version == release.version and status.origin == "managed"
@@ -265,7 +285,7 @@ def test_oversized_download_is_stopped(managed: Managed, monkeypatch: pytest.Mon
 
 
 def test_download_has_a_total_time_limit(managed: Managed, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(managed_tools, "DOWNLOAD_TIMEOUT_SECONDS", -1.0)
+    monkeypatch.setattr(tool_releases, "DOWNLOAD_TIMEOUT_SECONDS", -1.0)
     with pytest.raises(ManagedError, match="too long"):
         managed.install(STABLE, Mock())
 
@@ -323,16 +343,15 @@ def test_redirect_to_another_origin_is_rejected_before_connecting(
 
 @pytest.mark.parametrize("address", ["http://github.com/x", "https://github.com.evil.test/x"])
 def test_redirect_must_keep_https_and_the_exact_host(address: str) -> None:
-    handler = managed_tools._CheckedRedirects(ALLOWED_ORIGINS)
+    handler = _CheckedRedirects(ALLOWED_ORIGINS)
     with pytest.raises(ManagedError, match="unexpected address"):
         handler.redirect_request(Mock(), Mock(), 302, "", Mock(), address)
 
 
 @pytest.mark.parametrize("tag", ["../../evil", "2026.12.12-beta", "v1", "2026.12.12/../x"])
-def test_unrecognized_tag_is_rejected(managed: Managed, github: FakeGitHub, tag: str) -> None:
-    github.latest[STABLE.repository] = tag
-    with pytest.raises(ManagedError, match="recognized"):
-        managed.client.latest("stable")
+def test_unrecognized_tag_is_ignored(managed: Managed, github: FakeGitHub, tag: str) -> None:
+    github.releases = [entry(tag, [STABLE.file, STABLE.checksums])]
+    assert managed.client.releases(YT_DLP_DISTRIBUTION, "stable") == []
 
 
 @pytest.mark.parametrize("status,message", [(404, "HTTP 404"), (429, "limiting requests")])
@@ -341,13 +360,13 @@ def test_github_errors_are_explained(
 ) -> None:
     github.status = status
     with pytest.raises(ManagedError, match=message):
-        managed.client.latest("stable")
+        managed.client.releases(YT_DLP_DISTRIBUTION, "stable")
 
 
 def test_unreachable_github_is_explained_without_addresses(managed: Managed) -> None:
-    managed.client.base = "http://127.0.0.1:1"
+    managed.client.api = "http://127.0.0.1:1"
     with pytest.raises(ManagedError) as error:
-        managed.client.latest("stable")
+        managed.client.releases(YT_DLP_DISTRIBUTION, "stable")
     assert "127.0.0.1" not in str(error.value)
 
 
@@ -393,7 +412,7 @@ def test_managed_source_is_preferred_to_path(
 def test_winget_source_is_used_even_behind_another_copy(
     managed: Managed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert managed.use_winget().version == WINGET_VERSION
+    assert managed.use(Source("winget")).version == WINGET_VERSION
     status = probe(managed, monkeypatch)
     assert status.version == WINGET_VERSION and status.origin == "winget"
     assert not status.shadows_winget
@@ -403,7 +422,7 @@ def test_winget_source_is_used_even_behind_another_copy(
 def test_missing_winget_source_is_a_missing_tool_and_not_a_silent_switch(
     managed: Managed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    managed.use_winget()
+    managed.use(Source("winget"))
     managed.winget.unlink()
     status = probe(managed, monkeypatch)
     assert not status.usable and not status.damaged and status.path == ""
@@ -543,17 +562,16 @@ def test_invalid_state_blocks_instead_of_switching(
     status = probe(managed, monkeypatch)
     assert status.damaged and managed.executed == []
     # The winget and PATH copies can still be offered.
-    (status,) = managed.manager.inspect_copies([status])
-    options = recovery_options(managed.manager, status)
+    options = recovery_options(managed.manager, YT_DLP_DISTRIBUTION)
     assert options.winget and options.winget.version == WINGET_VERSION
-    assert options.previous and options.previous.version == PATH_VERSION
+    assert [other.version for other in options.others] == [PATH_VERSION]
 
 
 @pytest.mark.parametrize("content", ["", "not json", "[]", "null"])
 def test_corrupt_state_can_be_replaced(managed: Managed, content: str) -> None:
     write_state(managed, content)
     assert active(managed).damaged
-    managed.use_winget()
+    managed.use(Source("winget"))
     assert active(managed).version == WINGET_VERSION
     # The damaged choice is not something to go back to.
     assert managed.store.load().previous == Source("path")
@@ -570,7 +588,7 @@ def test_damaged_copy_is_reinstalled_and_keeps_its_previous_source(managed: Mana
 def test_replacing_a_damaged_copy_forgets_it(managed: Managed) -> None:
     managed.install(STABLE, Mock())
     managed.store.path(source(STABLE)).unlink()
-    managed.use_winget()
+    managed.use(Source("winget"))
     assert managed.store.load() == SourceState(Source("winget"), Source("path"))
     assert stored(managed) == []
 
@@ -587,7 +605,8 @@ def test_recovery_only_offers_working_sources(
     managed.install(STABLE, Mock())
     managed.winget.write_bytes(BROKEN)
     managed.foreign.write_bytes(BROKEN)
-    assert recovery_options(managed.manager, damage(managed, monkeypatch)) == Recovery()
+    damage(managed, monkeypatch)
+    assert recovery_options(managed.manager, YT_DLP_DISTRIBUTION) == Recovery()
 
 
 def test_recovery_does_not_offer_the_winget_copy_twice(
@@ -595,16 +614,20 @@ def test_recovery_does_not_offer_the_winget_copy_twice(
 ) -> None:
     monkeypatch.setenv("PATH", str(managed.winget.parent))
     managed.install(STABLE, Mock())
-    options = recovery_options(managed.manager, damage(managed, monkeypatch))
-    assert options.winget and options.previous is None
+    damage(managed, monkeypatch)
+    options = recovery_options(managed.manager, YT_DLP_DISTRIBUTION)
+    assert options.winget and options.others == ()
 
 
-def test_repair_does_not_replace_a_damaged_managed_copy_with_winget(
-    managed: Managed, monkeypatch: pytest.MonkeyPatch
+def test_one_failed_installation_does_not_affect_the_others(
+    managed: Managed, github: FakeGitHub, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr("youtube_smart_downloader.tools.windows_supported", lambda: True)
-    monkeypatch.setattr("shutil.which", lambda name, **kwargs: name)
-    managed.manager.run_winget = Mock()  # type: ignore[method-assign]
-    damaged = ToolStatus(YT_DLP, "/managed", error="damaged", source=source(STABLE))
-    managed.manager.install_missing([damaged, ToolStatus(SPECS[3], error="Not found")], Mock())
-    assert [c.args[1] for c in managed.manager.run_winget.call_args_list] == ["DenoLand.Deno"]
+    errors = UpdateErrors(tmp_path / "errors.json")
+    deno = Release("stable", "2.9.10", DENO_DISTRIBUTION)
+    changes = install_releases(
+        managed.manager, [deno, STABLE], Mock(), client=managed.client, errors=errors
+    )
+    assert [status.version for status in changes.changed] == [STABLE.version]
+    assert len(changes.failures) == 1 and changes.failures[0].startswith("Deno: ")
+    assert active(managed).version == STABLE.version
+    assert [error.package for error in errors.load()] == ["DenoLand.Deno"]
