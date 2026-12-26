@@ -60,7 +60,13 @@ def test_repeated_keyboard_search_across_both_pickers() -> None:
                 if cancel == "escape":
                     root.focus_get().event_generate("<Escape>")
                 else:
+                    popup = picker.popup
+                    assert popup is not None
                     picker._outside_click(SimpleNamespace(x_root=-1, y_root=-1))
+                    root.update()
+                    # Still open: it must also receive the release of this click.
+                    assert picker.popup is popup and root.grab_current() is popup
+                    popup.event_generate("<ButtonRelease-1>")
                 root.update()
                 assert picker.popup is None and root.grab_current() is None
     finally:

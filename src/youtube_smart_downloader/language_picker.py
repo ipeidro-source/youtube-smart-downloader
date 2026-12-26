@@ -137,4 +137,6 @@ class LanguagePicker(ctk.CTkButton):
             popup.winfo_rootx() <= event.x_root < popup.winfo_rootx() + popup.winfo_width()
             and popup.winfo_rooty() <= event.y_root < popup.winfo_rooty() + popup.winfo_height()
         ):
-            self._close()
+            # CustomTkinter buttons act when the mouse is released. The popup keeps the grab
+            # until then, so that this click does not also press the button under the pointer.
+            popup.bind("<ButtonRelease-1>", lambda event: self._close())
