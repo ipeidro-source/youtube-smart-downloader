@@ -1,7 +1,7 @@
 # Project status
 
 ## Current baseline
-Application version 0.3.0. Published builds and their notes are in [GitHub Releases](https://github.com/ipeidro-source/youtube-smart-downloader/releases).
+Application version 0.3.1. Published builds and their notes are in [GitHub Releases](https://github.com/ipeidro-source/youtube-smart-downloader/releases).
 
 ## Current product
 Windows portable downloader for individual YouTube videos, playlists and reviewed TXT queues. Supports multiple audio and subtitle languages, preferred playback audio, MKV/MP4, video quality selection, optional fragments for individual/TXT requests, conditional resumption, local archives/reports, persistent preferences and confirmed external tool maintenance. Consolidated Specifications define the behavioral baseline.
@@ -17,6 +17,6 @@ Windows portable downloader for individual YouTube videos, playlists and reviewe
 - No separate opt-out for startup update discovery. See [privacy](PRIVACY.md). Use only supported YouTube sources and content you have permission to download.
 
 ## Next step
-The repository follows [engineering-standards](https://github.com/ipeidro-source/engineering-standards) v1.1.0 ([decision 0001](decisions/0001-adopt-engineering-standards.md)). The next release is v0.3.1, which has no functional changes: it checks the new build and publication process. Functional work resumes afterwards with [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21): download yt-dlp, Deno and FFmpeg/ffprobe from their official GitHub releases into an app-managed folder on Windows and Linux, instead of using winget. It needs its own Change.
+The repository follows [engineering-standards](https://github.com/ipeidro-source/engineering-standards) v1.1.0 ([decision 0001](decisions/0001-adopt-engineering-standards.md)). Version 0.3.1 has no functional changes: it is the first one built and published with that process. Functional work resumes afterwards with [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21): download yt-dlp, Deno and FFmpeg/ffprobe from their official GitHub releases into an app-managed folder on Windows and Linux, instead of using winget. It needs its own Change.
 
 Pending work and debt are tracked in [GitHub Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues); this document is not a backlog. General-purpose post-download transformations remain outside product scope.
