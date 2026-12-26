@@ -1,26 +1,24 @@
-"""Confirmed winget updates: pins, pending updates and the last error of each tool."""
+"""Updates that can be offered, and the last error of each tool."""
 
 from __future__ import annotations
 
 import json
 import re
-import shutil
-from collections import deque
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
 
-from .processes import Cancelled
 from .settings import config_file
 from .storage import atomic_text
-from .tool_source import Source
-from .tools import SPECS, Recovery, ToolManager, ToolStatus, windows_supported
+from .tool_releases import ManagedError, Release, ReleaseCatalog, version_number
+from .tool_source import FFMPEG_DISTRIBUTION, Distribution
+from .tools import SPECS, Recovery, ToolStatus
 
 PACKAGES = tuple(dict.fromkeys(spec.package for spec in SPECS))
-PIN_TIMEOUT_SECONDS = 12
 MAX_ERROR_LENGTH = 200
-GENERIC_ERROR = "winget did not finish correctly"
+GENERIC_ERROR = "The update did not finish correctly"
+NOT_MANAGED = "Not managed by this app"
 
 
 @dataclass(frozen=True)
@@ -42,25 +40,27 @@ class UpdateError:
 
 @dataclass(frozen=True)
 class ToolUpdate:
-    """An update that winget offers for a package."""
+    """An update of the tools of a package."""
 
     package: str
     installed: str
     available: str
     # False when the updated copy is hidden by another one that comes first in PATH.
     in_use: bool = True
+    # What is downloaded from GitHub; None when winget runs the update.
+    release: Release | None = None
 
 
 @dataclass(frozen=True)
 class UpdateState:
     """What the interface needs to know besides the tool statuses."""
 
-    # None until winget has been asked.
+    # None unless winget maintenance is enabled and winget has been asked.
     pins: PinState | None = None
     errors: tuple[UpdateError, ...] = ()
-    # The yt-dlp that "Go back" would restore.
-    previous: Source | None = None
-    # Only when the managed yt-dlp is damaged.
+    # The tools with a previous copy that "Go back" would restore.
+    previous: tuple[Distribution, ...] = ()
+    # Alternatives to the first damaged managed copy.
     recovery: Recovery = Recovery()
 
 
@@ -69,10 +69,59 @@ def tool_label(package: str) -> str:
     return " and ".join(spec.name for spec in SPECS if spec.package == package)
 
 
-def is_pinned(output: str, package: str) -> bool:
-    """Look for the exact id as a whole word; columns and headers are localized."""
-    output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
-    return package.lower() in output.lower().split()
+def shown_version(status: ToolStatus) -> str:
+    """Version for messages; a build of FFmpeg is named only by its version number."""
+    number = ".".join(str(part) for part in version_number(status.version))
+    return (status.spec.distribution is FFMPEG_DISTRIBUTION and number) or status.version
+
+
+def find_releases(statuses: list[ToolStatus], catalog: ReleaseCatalog) -> list[ToolStatus]:
+    """Look for newer releases of the managed copies; the other ones are not queried."""
+    found: dict[Distribution, ToolStatus] = {}
+    result = []
+    for status in statuses:
+        if status.origin != "managed":
+            if status.update_message == "Not checked":
+                status = replace(status, update_message=NOT_MANAGED)
+            result.append(status)
+            continue
+        distribution = status.spec.distribution
+        if distribution not in found:
+            found[distribution] = _find_release(status, catalog)
+        answer = found[distribution]
+        result.append(
+            replace(
+                status,
+                update=answer.update,
+                available_version=answer.available_version,
+                update_message=answer.update_message,
+                release=answer.release,
+            )
+        )
+    return result
+
+
+def _find_release(status: ToolStatus, catalog: ReleaseCatalog) -> ToolStatus:
+    source = status.source
+    unknown = replace(status, update="unknown", available_version="", release=None)
+    if source.channel is None:
+        return replace(unknown, update_message="Update status unknown")
+    try:
+        release = catalog.eligible(status.spec.distribution, source.channel)
+    except ManagedError as exc:
+        return replace(unknown, update_message=f"Update status unknown: {exc}")
+    if release is None:
+        return replace(unknown, update_message="Update status unknown: no release was found")
+    # Builds of the same FFmpeg version have the same number, so they are not announced.
+    if version_number(release.version) <= version_number(source.version):
+        return replace(unknown, update="current", update_message="Up to date")
+    return replace(
+        unknown,
+        update="available",
+        available_version=release.shown_version,
+        update_message=f"Update available: {release.shown_version}",
+        release=release,
+    )
 
 
 def available_updates(statuses: list[ToolStatus]) -> list[ToolUpdate]:
@@ -81,7 +130,9 @@ def available_updates(statuses: list[ToolStatus]) -> list[ToolUpdate]:
     for status in statuses:
         package = status.spec.package
         if status.usable and status.update == "available":
-            update = ToolUpdate(package, status.version, status.available_version)
+            update = ToolUpdate(
+                package, shown_version(status), status.available_version, release=status.release
+            )
         elif status.inactive_update:
             version = next((c.version for c in status.other_copies if c.origin == "winget"), "")
             update = ToolUpdate(package, version, status.inactive_update, in_use=False)
@@ -92,10 +143,14 @@ def available_updates(statuses: list[ToolStatus]) -> list[ToolUpdate]:
 
 
 def pending_updates(statuses: list[ToolStatus], pins: PinState | None) -> list[ToolUpdate]:
-    """List the updates that can be offered; none while the pins are unknown."""
-    if pins is None or pins.error:
-        return []
-    return [u for u in available_updates(statuses) if u.package not in pins.packages]
+    """List the updates that can be offered; none of winget while its pins are unknown."""
+    allowed = pins is not None and not pins.error
+    pinned = pins.packages if pins is not None else frozenset()
+    return [
+        update
+        for update in available_updates(statuses)
+        if update.release is not None or (allowed and update.package not in pinned)
+    ]
 
 
 def short_error(lines: list[str]) -> str:
@@ -110,32 +165,13 @@ def short_error(lines: list[str]) -> str:
     return " ".join(readable[-2:])[:MAX_ERROR_LENGTH] or GENERIC_ERROR
 
 
-class ToolUpdater:
-    """Read pins and run updates. It never creates, changes or removes a pin."""
+class UpdateErrors:
+    """The stored error of the last failed update of each package."""
 
-    def __init__(self, manager: ToolManager, errors_path: Path | None = None) -> None:
-        self.manager = manager
+    def __init__(self, errors_path: Path | None = None) -> None:
         self.errors_path = errors_path or config_file().with_name("tool-update-errors.json")
 
-    def read_pins(self) -> PinState:
-        """Ask winget every time: a cached answer could override a newer pin."""
-        if not windows_supported() or not shutil.which("winget"):
-            return PinState(error="winget is unavailable")
-        try:
-            output = self.manager.runner.run(
-                ["winget", "pin", "list", "--disable-interactivity"],
-                capture_all=True,
-                timeout=PIN_TIMEOUT_SECONDS,
-            )
-        except Cancelled:
-            raise
-        except TimeoutError:
-            return PinState(error="winget did not answer in time")
-        except (OSError, RuntimeError):
-            return PinState(error="winget returned an error")
-        return PinState(frozenset(p for p in PACKAGES if is_pinned(output, p)))
-
-    def last_errors(self) -> tuple[UpdateError, ...]:
+    def load(self) -> tuple[UpdateError, ...]:
         """Read the stored errors; an unreadable file counts as no errors."""
         try:
             rows = json.loads(self.errors_path.read_text(encoding="utf-8"))
@@ -148,54 +184,31 @@ class ToolUpdater:
             if e.package in PACKAGES and isinstance(e.date, str) and isinstance(e.message, str)
         )
 
-    def _store_error(self, package: str, message: str | None, log: Callable[[str], None]) -> None:
+    def store(self, package: str, message: str | None, log: Callable[[str], None]) -> None:
         """Replace the error of a package, or clear it when there is no message."""
-        errors = [e for e in self.last_errors() if e.package != package]
+        errors = [e for e in self.load() if e.package != package]
         if message is not None:
             errors.append(UpdateError(package, date.today().isoformat(), message))
         try:
-            self._write_errors(errors)
+            self._write(errors)
         except OSError as exc:
             log(f"Could not store the update result: {type(exc).__name__}")
 
-    def _write_errors(self, errors: list[UpdateError]) -> None:
-        if errors != list(self.last_errors()):
+    def _write(self, errors: list[UpdateError]) -> None:
+        if errors != list(self.load()):
             atomic_text(self.errors_path, json.dumps([asdict(e) for e in errors]))
 
-    def forget_solved_errors(self, statuses: list[ToolStatus]) -> None:
-        """Clear the error of every package that is now current, however it was updated."""
-        current = {s.spec.package for s in statuses if s.update == "current"}
+    def forget_solved(self, statuses: list[ToolStatus]) -> None:
+        """Clear the errors of what is now current, however it was updated, or not managed.
+
+        Version 0.3 stored errors of winget, which nothing else would clear.
+        """
+        solved = {
+            s.spec.package
+            for s in statuses
+            if s.update == "current" or s.update_message == NOT_MANAGED
+        }
         try:
-            self._write_errors([e for e in self.last_errors() if e.package not in current])
+            self._write([e for e in self.load() if e.package not in solved])
         except OSError:
             pass  # The old error stays visible and is cleared after a later check.
-
-    def update(self, packages: list[str], log: Callable[[str], None]) -> list[str]:
-        """Update the confirmed packages and return those left out because of a pin."""
-        pins = self.read_pins()
-        if pins.error:
-            raise RuntimeError(f"Nothing was updated: the winget pins are unknown ({pins.error}).")
-        pinned = [package for package in packages if package in pins.packages]
-        for package in pinned:
-            log(f"Not updated because it is pinned in winget: {package}")
-        for package in packages:
-            if package not in pins.packages:
-                self._update_package(package, log)
-        self.manager.finish_maintenance(log)
-        return pinned
-
-    def _update_package(self, package: str, log: Callable[[str], None]) -> None:
-        lines: deque[str] = deque(maxlen=30)
-
-        def on_line(line: str) -> None:
-            lines.append(line)
-            log(line)
-
-        # Cancelling is neither a failure nor a success, so it leaves the stored error as is.
-        log(f"Upgrade: {package}")
-        try:
-            self.manager.run_winget("upgrade", package, on_line)
-        except (OSError, RuntimeError, TimeoutError):
-            self._store_error(package, short_error(list(lines)), log)
-            raise
-        self._store_error(package, None, log)

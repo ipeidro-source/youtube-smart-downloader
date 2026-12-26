@@ -62,6 +62,8 @@ def normalize(data: dict[str, Any]) -> dict[str, Any]:
         result["automatic_subtitles"] = False
     if not isinstance(result.get("playlist_subfolder"), bool):
         result["playlist_subfolder"] = True
+    if not isinstance(result.get("managed_tools_offered"), bool):
+        result["managed_tools_offered"] = False
     if not isinstance(result.get("destination"), str) or not result["destination"].strip():
         result["destination"] = str(Path.home() / "Downloads")
     return result

@@ -259,7 +259,8 @@ def test_advanced_details_identify_every_copy() -> None:
     assert "2026.12.12" in winget and "Origin: winget" in winget and WINGET_COPY.path in winget
     assert "Version: unknown" in foreign and FOREIGN_COPY.path in foreign
     assert pins.endswith("None")
-    assert advanced_details([], CHECKED).startswith("No yt-dlp in use.")
+    missing = ToolStatus(SPECS[0], error="Not found")
+    assert advanced_details([missing], CHECKED).startswith("No yt-dlp in use.")
 
 
 @pytest.mark.parametrize("shadowed", [True, False])
@@ -273,6 +274,7 @@ def test_main_window_warns_about_a_shadowed_winget_copy(shadowed: bool) -> None:
         _set_busy=Mock(),
         _set_tool_statuses=Mock(),
         _notice_shown=False,
+        managed_tools_offered=True,
     )
     result = status(
         origin="other" if shadowed else "winget",

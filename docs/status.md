@@ -8,8 +8,9 @@ Windows portable downloader for individual YouTube videos, playlists and reviewe
 
 ## Operational limitations
 - Windows desktop is supported; Linux CI covers shared logic, not a supported Linux distribution. Executable is unsigned. External yt-dlp, FFmpeg/ffprobe and Deno are not bundled.
-- winget is required only for automatic maintenance. Catalogs may lag upstream; update discovery failures leave status unknown. Working manually installed tools remain usable. Cancelling maintenance may leave installed packages or independently elevated installers running; recheck tools and restart after PATH changes.
-- A yt-dlp copy downloaded with "Try latest" does not announce newer versions. The Tools window warns when it is more than 90 days old, and "Try latest" looks for a newer one.
+- The application downloads and updates its tools only from GitHub and only on Windows x64. Failures of update discovery leave the status unknown. Working copies installed by the user remain usable, but are not updated.
+- The SHA-256 of a tool is published by the same release, so it does not protect from a compromised upstream account. The waiting period of three days reduces that risk.
+- winget maintenance is kept in the code but disabled in every build. Without it there is no equivalent of its pins to hold back a version.
 - Language evidence is extractor metadata, not speech recognition. Incorrect upstream labels cannot be reliably detected. Caption availability and automatic-caption quality depend on YouTube. Playback behavior and codec compatibility vary by player. Structural checks are not complete decoding tests.
 - Active live streams, combined-only media and audio-only output are outside current capabilities. Fast fragments are approximate; playlists are whole-video only.
 - Resume requires compatible work and destination. Changed source titles or TXT names can change subfolders; use the previous folder with automatic subfolders disabled when appropriate. Older partial layouts are not automatically migrated. Expired media URLs require retry with fresh metadata.
@@ -17,6 +18,6 @@ Windows portable downloader for individual YouTube videos, playlists and reviewe
 - No separate opt-out for startup update discovery. See [privacy](PRIVACY.md). Use only supported YouTube sources and content you have permission to download.
 
 ## Next step
-The repository follows [engineering-standards](https://github.com/ipeidro-source/engineering-standards) v1.2.0 ([decision 0001](decisions/0001-adopt-engineering-standards.md)). Version 0.3.1 has no functional changes: it is the first one built and published with that process. Functional work resumes afterwards with [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21): download yt-dlp, Deno and FFmpeg/ffprobe from their official GitHub releases into an app-managed folder on Windows and Linux, instead of using winget. It needs its own Change.
+The repository follows [engineering-standards](https://github.com/ipeidro-source/engineering-standards) v1.2.0 ([decision 0001](decisions/0001-adopt-engineering-standards.md)). Version 0.3.1 has no functional changes: it is the first one built and published with that process. The next version downloads yt-dlp, Deno and FFmpeg/ffprobe from GitHub instead of using winget ([#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21)). It is implemented; the Change [`manage-tools-from-github`](../openspec/changes/manage-tools-from-github/proposal.md) is consolidated and archived after its acceptance on Windows.
 
 Pending work and debt are tracked in [GitHub Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues); this document is not a backlog. General-purpose post-download transformations remain outside product scope.
