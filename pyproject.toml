@@ -34,6 +34,7 @@ dev = [
     "Pillow>=13,<14",
     "pyinstaller>=6,<7",
     "pytest>=8,<10",
+    "pytest-cov>=7,<8",
     "ruff>=0.9,<1",
     # Used by the local offline media tests. The application does not bundle it.
     "yt-dlp>=2026.10.26",
@@ -62,6 +63,10 @@ convention = "google"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-config", "--strict-markers"]
+
+[tool.coverage.run]
+branch = true
+source = ["youtube_smart_downloader"]
 
 [tool.mypy]
 files = ["src", "scripts", "tests"]

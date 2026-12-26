@@ -1,0 +1,25 @@
+# Project settings for scripts/ci_policy.py.
+
+# Exact paths that never need the heavy jobs. LICENSE, docs/PRIVACY.md, docs/THIRD_PARTY.md
+# and docs/UNINSTALL.md ship with the executable, so they are not listed. Any other path
+# requires full validation.
+documentation = [
+  "README.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "SECURITY.md",
+  "docs/architecture.md",
+  "docs/development.md",
+  "docs/status.md",
+]
+
+# Every job that "CI result" needs, except "changes", and when it is required:
+#   always    on every run
+#   openspec  when openspec/ changes, and on full validation
+#   full      on full validation only
+[jobs]
+workflows = "always"
+openspec = "openspec"
+test = "full"
+coverage = "full"
+windows-executable = "full"

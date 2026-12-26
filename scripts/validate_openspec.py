@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check_contract(root: Path) -> None:
-    """Reject any difference from the approved OpenSpec configuration and schema."""
+    """Raise ValueError if the OpenSpec config, schema or templates differ from the pins."""
     expected = json.loads(
         (root / "tools/openspec/platform-contract.json").read_text(encoding="utf-8")
     )
@@ -29,7 +29,7 @@ def check_contract(root: Path) -> None:
 
 
 def main() -> None:
-    """Validate the contract, the Specifications and the active Changes."""
+    """Validate the repository with the pinned OpenSpec executable."""
     check_contract(ROOT)
     version = (ROOT / "tools/openspec/version").read_text(encoding="ascii").strip()
     executable = ROOT / ".tools/openspec" / version / "openspec"
@@ -44,7 +44,7 @@ def main() -> None:
     actual = subprocess.check_output(
         [str(executable), "--version"], env=environment, text=True
     ).strip()
-    if actual != version or version != "1.15.0":
+    if actual != version:
         raise ValueError("OpenSpec version mismatch")
     run("schema", "validate", "platform-minimal", "--json")
     run("validate", "--specs", "--strict", "--json", "--no-interactive")
