@@ -1,31 +1,43 @@
-# AGENTS.md
+# AGENTS.md — YouTube Smart Downloader
 
-## Product scope
-YouTube Smart Downloader acquires multimedia from YouTube according to user preferences. Acquisition, track selection, download quality, temporal ranges, assembly necessary for the requested output and local file management are in scope. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation belong to separate tools such as MediaTrack Forge. Language verification relies on source metadata, not speech recognition.
+<!-- BEGIN engineering-standards v1.0.0 — generated, do not edit by hand -->
 
-## Technology and architecture
-Preserve Python 3.11+, CustomTkinter/Tkinter, yt-dlp, FFmpeg/ffprobe, Deno, setuptools/pip, pytest, Ruff, mypy, PyInstaller and GitHub Actions. Follow `docs/architecture.md` and the existing `src/youtube_smart_downloader/` layout. Do not migrate tooling or architecture to match the development platform. Keep planning independently testable, GUI coordination separate from external processes and persistence, and type annotations consistent with mypy. Avoid unrelated refactoring and speculative abstractions.
+## 1. Purpose and scope
+Windows desktop application that acquires multimedia from YouTube according to user preferences: acquisition, track selection, download quality, temporal ranges, assembly for the requested output and local file management. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation are out of scope and belong to tools such as MediaTrack Forge. See `docs/architecture.md`.
 
-## Before working
-Read applicable Specifications, documentation, code and tests. Review related GitHub Issues and Pull Requests before implementing or extending any task. Confirm scope, acceptance criteria, overlapping work and constraints. Report contradictory evidence; do not invent behavior or silently expand scope.
+## 2. Sources of truth
+GitHub is the single source of truth. Read selectively, only what the task needs:
+- `docs/status.md` — current state and next step (read first).
+- `docs/architecture.md`, `docs/decisions/` — structure and approved decisions.
+- `docs/development.md` — environment, canonical validation commands, CI, release.
+- GitHub Issues — the only backlog, including technical debt.
+Inspect actual code, configuration and tests. Report contradictions; do not silently redefine.
 
-## SDD
-Git is authoritative for code, documentation, Specifications and Changes. Use OpenSpec CLI 1.15.0 and approved `platform-minimal` schema version 1. Consolidated `openspec/specs/` describes current behavior; `openspec/changes/` describes proposed changes via proposal and deltas. `design.md` and `tasks.md` are optional. Write observable requirements and scenarios; preserve unaffected requirements. Do not consolidate future behavior before implementation and acceptance. Validate with the approved distribution; validation/archive is not execution approval, DONE or merge authorization. Respect immutable Git references, baseline verification and human gates.
+## 3. Roles and workflow
+- The owner makes material decisions (scope, domain, architecture, technology), approves, squash-merges, tags and releases.
+- Implementing agents work on a dedicated branch and Git worktree per line of work; never two agents in one tree.
+- Review happens in a fresh context, not in the implementer's session.
+- Ask before material decisions; make routine choices autonomously and state assumptions.
 
-## Dependencies and quality
-Dependency changes require justification and review, including appropriate declarations, pins and licensing. No unrequested upgrades. Run applicable `ruff check .`, `ruff format --check .`, `python -m mypy`, `pytest -q` and existing CI checks. Preserve and extend regression tests. Prefer local synthetic media fixtures to YouTube requests. Media integration requires yt-dlp, FFmpeg and ffprobe; Windows GUI, executable, packaging and startup checks require Windows. Report skipped/unavailable/unexecuted checks and distinguish historical CI evidence. Never execute real AI inference or agent experiments consuming subscription/API quota without explicit authorization.
+## 4. Language
+English for every repository artifact. Conversation with the owner may be in Spanish.
 
-## Security and privacy
-Treat user files, URLs, signed media URLs, logs, preferences and temporary metadata as sensitive. Never commit user data, credentials or generated media. Preserve input validation, explicit media selection, subprocess safety, no-overwrite publication and recoverable work. Tool installation/updates require confirmation. Do not add telemetry, accounts or remote storage without an approved Change. Use synthetic or sanitized fixtures.
+## 5. Code policy
+Typed (strict checker), classic and efficient, standard library first, no speculative abstractions, public API documented, automated environment setup. Details: engineering-standards `policies/code.md` and the active profiles, summarised in `docs/development.md`.
 
-## Git and documentation
-Use a dedicated branch from the approved baseline; prefer one cohesive commit for small reviewable work. Do not mix unrelated functional, infrastructure and documentary changes. PRs describe scope, related issues/Changes, impact, validation and limitations; include applicable code, tests, documentation and consolidated Specifications. Human review and merge are mandatory. Never automatically merge, tag or publish releases without explicit authorization. Maintain README for usage, architecture for technical decisions, project-status for current state, and privacy/notices/uninstall documents for distribution contracts. GitHub Issues is the source of truth for pending work and debt; no duplicate backlog. Update affected Specifications with accepted behavior changes.
+## 6. Validation
+Run the canonical commands in `docs/development.md` locally before pushing. CI is a verification gate, not an edit-test loop. Report exactly which checks ran; never claim unexecuted validation.
 
-## Distribution and validation boundaries
-Do not use the downloader as a general-purpose post-download media converter. Preserve the supported Windows desktop workflow and the current quality and dependency checks; Linux test success does not establish Windows GUI or packaging correctness. Run the existing full release validation for release candidates. CI validates the approved standalone OpenSpec 1.15.0, platform-minimal v1 contract, Specifications and optional active Changes when OpenSpec or non-documentary files change; manual, reusable and release runs require full validation. Maintain the conservative allowlist in scripts/ci_policy.py and the stable CI result gate; unknown files, incomplete comparisons and distributed notices must never skip full checks. Local validation does not replace Windows runner evidence or human review. Do not copy the development platform's database, agent implementation or technology stack into this product.
+## 7. Git, PRs and CI
+Conventional Commits PR titles (they become the squash commit). One cohesive commit or a few logical ones. Fill the PR template: goal, linked Issues, changes, validation, risks. Inspect the final CI run of the head commit. Never merge, tag, release, force-push, rewrite history or touch other branches.
 
-## Privacy of repository content and GitHub publications — mandatory
+## 8. Technical debt and Issues
+Every finding is fixed and validated, or recorded in an Issue (impact, priority P0–P3, acceptance criteria, source link), or explicitly discarded with a reason. Search before creating. An Issue is not authorization to implement.
 
+## 9. Dependencies and releases
+New dependencies need justification. No unrequested upgrades; Dependabot PRs follow normal review. Releases only from owner-created tags; published artifacts are the ones CI tested.
+
+## 10. Security and privacy
 Apply this policy to private and public repositories alike. Publish only the minimum technical information needed for reproducibility, maintenance and review.
 
 - Never publish personal or employment details, physical device names, operating-system usernames, private absolute paths, network shares, private IP addresses or hostnames, operational infrastructure identifiers, account identifiers, credentials, tokens, signed URLs, personal media or other sensitive user data.
@@ -34,3 +46,32 @@ Apply this policy to private and public repositories alike. Publish only the min
 - Keep secrets and private operational evidence outside Git and GitHub, including private repositories and restricted artifacts. Preserve useful technical evidence in sanitized form. Do not change legitimate repository-relative paths, public dependency references or technical identifiers required by the versioned contract.
 - Before committing, pushing or publishing anything to GitHub, review the complete outgoing content (including staged diff, commit message and publication text) for sensitive information. Check generated evidence and attachments separately; automated checks complement, not replace, this review. If uncertain, redact or withhold the sensitive detail and consult the user privately.
 - If sensitive information is already published, notify the user privately without repeating it in public comments. Assess remediation and credential revocation/rotation where relevant. Do not rewrite Git history, force-push or perform destructive remediation without explicit authorization.
+
+<!-- END engineering-standards -->
+
+## 11. Project-specific rules
+### Product boundaries
+- Language verification relies on source metadata, not speech recognition.
+- Do not use the downloader as a general-purpose post-download media converter.
+- Do not copy the development platform's database, agent implementation or technology stack into this product.
+- Keep planning independently testable, and GUI coordination separate from external processes and persistence.
+
+### Runtime safety
+- Treat user files, URLs, signed media URLs, logs, preferences and temporary metadata as sensitive.
+- Preserve input validation, explicit media selection, subprocess safety, no-overwrite publication and recoverable work.
+- Tool installation and updates require user confirmation. No telemetry, accounts or remote storage without an approved Change.
+
+### OpenSpec
+- Use OpenSpec CLI 1.15.0 and the approved `platform-minimal` schema version 1, validated with the pinned distribution.
+- `openspec/specs/` describes current behavior; `openspec/changes/` describes proposed changes through a proposal and deltas. `design.md` and `tasks.md` are optional.
+- Write observable requirements and scenarios, and preserve unaffected requirements. Do not consolidate behavior before implementation and acceptance.
+- Validation and archive do not grant execution approval, DONE or merge authorization. Respect immutable Git references, baseline verification and human gates.
+
+### Validation boundaries
+- Prefer local synthetic media fixtures to YouTube requests. Media integration requires yt-dlp, FFmpeg and ffprobe.
+- GUI, executable, packaging and startup checks require Windows; Linux success does not establish them. Local validation does not replace Windows runner evidence or human review.
+- Keep the conservative allowlist in `scripts/ci_policy.py` and the stable `CI result` gate. Unknown files, incomplete comparisons and distributed notices never skip full checks.
+- Never run real AI inference or agent experiments that consume quota without explicit authorization.
+
+### Distributed documents
+`LICENSE`, `docs/PRIVACY.md`, `docs/THIRD_PARTY.md` and `docs/UNINSTALL.md` ship with the executable. Keep their names and update them with any change that affects them.

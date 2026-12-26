@@ -33,37 +33,17 @@ https://www.youtube.com/watch?v=abcdefghijk;01:30;
 Individual videos and TXT entries support optional whole-second ranges (`90`, `01:30`, `01:02:30`). Blank start means zero; blank end means source end. URL time parameters are not used. Different ranges of one video can coexist. Fast cuts are approximate; playlists always download whole videos.
 
 ## Local files and preferences
-Choose a destination and optionally a source-named subfolder. Existing media is never overwritten. Session JSON reports and archives remain local. Compatible partial work may be reused on retry. Archives distinguish whole videos and fragments, not quality or track variants; use a different destination for another variant. Preferences are stored in `%APPDATA%/YouTubeSmartDownloader/settings.json`. See [current limitations](docs/project-status.md) and [uninstallation](docs/UNINSTALL.md) for details.
+Choose a destination and optionally a source-named subfolder. Existing media is never overwritten. Session JSON reports and archives remain local. Compatible partial work may be reused on retry. Archives distinguish whole videos and fragments, not quality or track variants; use a different destination for another variant. Preferences are stored in `%APPDATA%/YouTubeSmartDownloader/settings.json`. See [current limitations](docs/status.md) and [uninstallation](docs/UNINSTALL.md) for details.
 
 ## Development
-Python 3.11+; Windows is the supported desktop platform.
-
-```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements-dev.txt -e ".[dev]"
-python -m youtube_smart_downloader
-pytest -q
-ruff check .
-ruff format --check .
-python -m mypy
-```
-
-Media integration tests require yt-dlp, FFmpeg and ffprobe on PATH and use local synthetic media. Windows GUI tests require Windows. Build and verify the portable executable locally:
-
-```powershell
-python scripts/build_windows.py
-python scripts/check_windows_exe.py
-python scripts/smoke_windows.py
-python scripts/package_release.py
-```
-
-These commands do not publish releases. CI uses conservative change detection: listed general documents skip the test matrix and executable build; OpenSpec changes validate the approved schema, Specifications and active Changes. Distributed notices, code, tests, tooling and unknown files run the full Windows Python 3.11–3.13 / Ubuntu 24.04 Python 3.12 matrix and Windows distribution checks. Manual runs, reusable calls and releases always run full validation. The stable `CI result` check verifies required jobs and intentional skips. See [CI policy and branch protection](docs/architecture.md#ci-validation). Releases require a matching version tag on a commit integrated into main and successful full validation.
+See [Development](docs/development.md) for the environment, validation commands, CI and releases.
 
 ## Documentation
 - [Architecture](docs/architecture.md)
-- [Current project status and limitations](docs/project-status.md)
+- [Development](docs/development.md)
+- [Current status and limitations](docs/status.md)
 - [Agent instructions](AGENTS.md)
+- [Security policy](SECURITY.md)
 - [Product Specifications](openspec/specs/)
 - [Privacy](docs/PRIVACY.md)
 - [Third-party notices](docs/THIRD_PARTY.md)

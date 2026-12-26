@@ -16,10 +16,7 @@ Windows portable downloader for individual YouTube videos, playlists and reviewe
 - Archive entries do not distinguish quality, container or track variants, and do not certify existing files. Separate destinations are needed for variants. Concurrent instances writing to one destination are not a supported coordinated workflow. Disk space/permissions may prevent report persistence.
 - No separate opt-out for startup update discovery. See [privacy](PRIVACY.md). Use only supported YouTube sources and content you have permission to download.
 
-## Development direction
-The next step for the external tools is [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21): download yt-dlp, Deno and FFmpeg/ffprobe from their official GitHub releases into an app-managed folder, instead of using winget. It needs its own Change.
+## Next step
+The repository is adopting [engineering-standards](https://github.com/ipeidro-source/engineering-standards) v1.0.0 without functional changes. Functional work resumes afterwards with [#21](https://github.com/ipeidro-source/youtube-smart-downloader/issues/21): download yt-dlp, Deno and FFmpeg/ffprobe from their official GitHub releases into an app-managed folder on Windows and Linux, instead of using winget. It needs its own Change.
 
 Pending work and debt are tracked in [GitHub Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues); this document is not a backlog. General-purpose post-download transformations remain outside product scope.
-
-## Validation
-CI classifies changes conservatively, validates OpenSpec with the approved standalone 1.15.0 distribution and runs full quality, media integration and Windows distribution checks for functional or unknown files, distributed notices and manual, reusable or release runs. `CI result` checks the required results and the intentional skips, and it is the only status check required to merge into main. See [CI validation](architecture.md#ci-validation).
