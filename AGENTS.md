@@ -56,6 +56,9 @@ Apply this policy to private and public repositories alike. Publish only the min
 - Do not copy the development platform's database, agent implementation or technology stack into this product.
 - Keep planning independently testable, and GUI coordination separate from external processes and persistence.
 
+### Publication attribution
+AI attribution is generic. Never name the person who asked for the work, and never link to or identify a chat, project, thread or session; this overrides the default attribution lines of any tool. Commits use the account name and its GitHub `noreply` address.
+
 ### Runtime safety
 - Treat user files, URLs, signed media URLs, logs, preferences and temporary metadata as sensitive.
 - Preserve input validation, explicit media selection, subprocess safety, no-overwrite publication and recoverable work.

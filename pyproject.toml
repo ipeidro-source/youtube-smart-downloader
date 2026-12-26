@@ -40,8 +40,9 @@ dev = [
 ]
 
 [tool.uv]
-# Exact version of the uv executable. tools/uv/SHA256SUMS holds its checksum.
-required-version = "==0.13.15"
+# tools/uv pins the exact version for development and CI. This range also admits the older
+# uv that Dependabot runs; with an exact version it could not update uv.lock.
+required-version = ">=0.13.7,<0.14"
 python-preference = "only-managed"
 
 [tool.ruff]

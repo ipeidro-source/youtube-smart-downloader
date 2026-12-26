@@ -3,7 +3,7 @@
 Prepare the development environment on Windows x64 with the pinned tools.
 
 .DESCRIPTION
-Uses the uv in PATH if it is the version pinned in pyproject.toml. Otherwise it installs
+Uses the uv in PATH if it is the version pinned in tools/uv/version. Otherwise it installs
 that version in .tools/uv, after checking its SHA-256. It never changes PATH or any other
 global setting. Then it installs the pinned Python and the locked dependencies in .venv.
 
@@ -29,9 +29,7 @@ function Test-UvVersion([string]$Program, [string]$Version) {
     try { return ((& $Program --version) -split ' ')[1] -eq $Version } finally { Pop-Location }
 }
 
-$project = Get-Content (Join-Path $root 'pyproject.toml') -Raw
-if ($project -notmatch '(?m)^required-version = "==([0-9.]+)"') { throw 'uv is not pinned' }
-$version = $Matches[1]
+$version = (Get-Content (Join-Path $root 'tools/uv/version') -Raw).Trim()
 
 $installed = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1

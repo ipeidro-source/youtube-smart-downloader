@@ -4,7 +4,7 @@ Python 3.11+. Windows is the supported desktop platform; Linux runs the shared-l
 
 ## Environment
 
-[uv](https://docs.astral.sh/uv/) manages Python and the packages. `pyproject.toml` pins the uv version, `.python-version` the interpreter and `uv.lock` every package with its hash.
+[uv](https://docs.astral.sh/uv/) manages Python and the packages. `tools/uv/version` pins uv, `.python-version` the interpreter and `uv.lock` every package with its hash.
 
 On Windows x64, from the repository root, or with the **Bootstrap environment** task of VS Code:
 
@@ -22,9 +22,10 @@ Media integration tests also need FFmpeg and ffprobe in PATH and use local synth
 
 ### Updates
 
-- **Packages:** `uv lock --upgrade-package <name>`, then `uv sync --locked`.
+- **Packages and GitHub Actions:** Dependabot opens weekly Pull Requests, with the same CI and review as any other. By hand: `uv lock --upgrade-package <name>`, then `uv sync --locked`.
 - **Python:** change `.python-version`. The executable includes that interpreter, so review `docs/THIRD_PARTY.md` and test the executable.
-- **uv:** change `required-version` in `pyproject.toml`, `tools/uv/SHA256SUMS` and the checksums in the workflows.
+- **uv:** change `tools/uv/version`, `tools/uv/SHA256SUMS` and the version and checksums in the workflows; a test checks that they match. `required-version` in `pyproject.toml` is a range because Dependabot runs its own uv, usually a few releases older. If Dependabot reports an unsupported uv version, widen the range.
+- **actionlint:** change `tools/actionlint/version` and `tools/actionlint/SHA256SUMS`.
 
 ## Validation commands
 
@@ -59,7 +60,7 @@ The owner creates a `vX.Y.Z` tag that matches the version in `pyproject.toml`, t
 
 ## CI validation
 
-The CI workflow remains subscribed to every pull request, pushes to main, manual runs and reusable calls. `changes` runs standard-library policy regression tests before emitting a plan. It checks full Git history, uses the PR merge base against the PR head (or push before/after), and reads a NUL-delimited diff with rename detection disabled so both rename paths are classified. Added, modified and deleted paths share the same conservative rules. Empty comparisons, missing commits, shallow history, invalid events or detection errors require full validation. If the detection job itself fails, full downstream validation is attempted and the final gate fails.
+The CI workflow runs on pull requests to main, pushes to main, manual runs and reusable calls. `changes` runs standard-library policy regression tests before emitting a plan. It checks full Git history, uses the PR merge base against the PR head (or push before/after), and reads a NUL-delimited diff with rename detection disabled so both rename paths are classified. Added, modified and deleted paths share the same conservative rules. Empty comparisons, missing commits, shallow history, invalid events or detection errors require full validation. If the detection job itself fails, full downstream validation is attempted and the final gate fails.
 
 | Changes / invocation | Policy tests | OpenSpec | Four test environments | Windows executable, startup and packaging |
 |---|---|---|---|---|
@@ -73,6 +74,8 @@ The CI workflow remains subscribed to every pull request, pushes to main, manual
 
 README.md is an explicit exception: the package build reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
 
+`Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
+
 The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all four environment results. The release workflow and `windows-artifact-id` output are unchanged; a failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
 
 ### OpenSpec
@@ -83,7 +86,7 @@ OpenSpec installation copies only the standalone installer, version and SHA-256 
 
 ### Actions and runners
 
-Existing Actions versions remain pinned: checkout 7.0.1, setup-python 7.1.0 (jobs that only need the standard library), setup-uv 10.3.0, upload-artifact 7.0.2, download-artifact 8.0.2 and softprops/action-gh-release 3.0.4. Their published action.yml files all declare Node.js 24. Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available. The release publisher retains its existing runner to avoid unrelated publication changes.
+Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available. The release publisher retains its existing runner to avoid unrelated publication changes.
 
 ### Branch protection
 
