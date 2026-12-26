@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77.0.3", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["uv_build>=0.13.15,<0.14"]
+build-backend = "uv_build"
 
 [project]
 name = "youtube-smart-downloader"
@@ -25,17 +25,24 @@ copyright = "Copyright (c) 2026 ipeidro"
 internal-name = "YouTubeSmartDownloader"
 original-filename = "YouTubeSmartDownloader.exe"
 
-[project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.9,<1", "pyinstaller>=6,<7", "mypy>=1.14,<2", "Pillow>=11,<13"]
-
 [project.scripts]
 youtube-smart-downloader = "youtube_smart_downloader.app:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[dependency-groups]
+dev = [
+    "mypy>=1.14,<2",
+    "Pillow>=11,<13",
+    "pyinstaller>=6,<7",
+    "pytest>=8,<10",
+    "ruff>=0.9,<1",
+    # Used by the local offline media tests. The application does not bundle it.
+    "yt-dlp>=2026.10.26",
+]
 
-[tool.setuptools.package-data]
-youtube_smart_downloader = ["assets/*.ico", "assets/*.png"]
+[tool.uv]
+# Exact version of the uv executable. tools/uv/SHA256SUMS holds its checksum.
+required-version = "==0.13.15"
+python-preference = "only-managed"
 
 [tool.ruff]
 line-length = 100
@@ -45,7 +52,6 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
 
 [tool.mypy]
 files = ["src", "scripts"]

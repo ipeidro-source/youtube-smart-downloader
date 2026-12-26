@@ -1,6 +1,9 @@
 """YouTube Smart Downloader, a Windows-first GUI for yt-dlp."""
 
-__version__ = "0.3.0"
+from importlib.metadata import version
+
+# pyproject.toml is the only place that declares the version.
+__version__ = version("youtube-smart-downloader")
 APP_NAME = "YouTube Smart Downloader"
 AUTHOR = "ipeidro"
 COPYRIGHT = "Copyright (c) 2026 ipeidro"

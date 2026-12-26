@@ -44,7 +44,7 @@ class ClassificationTests(unittest.TestCase):
             (["src/youtube_smart_downloader/app.py"], True, True),
             (["tests/test_app.py"], True, True),
             (["scripts/build_windows.py"], True, True),
-            (["requirements-dev.txt"], True, True),
+            (["uv.lock"], True, True),
             ([".github/workflows/ci.yml"], True, True),
             (["new-doc.md"], True, True),
             (["openspec/unknown.py"], True, True),

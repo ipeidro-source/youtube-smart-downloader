@@ -40,5 +40,5 @@ def test_build_rejects_runtime_version_different_from_package(tmp_path):
     module = tmp_path / "src/youtube_smart_downloader/__init__.py"
     module.parent.mkdir(parents=True)
     module.write_text('__version__ = "999.0.0"', encoding="utf-8")
-    with pytest.raises(ValueError, match="same version"):
+    with pytest.raises(ValueError, match="uv sync"):
         load_release_metadata(tmp_path)
