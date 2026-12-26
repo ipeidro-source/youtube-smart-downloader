@@ -864,8 +864,8 @@ class App(ctk.CTk):
         if messagebox.askyesno(
             "Download tools",
             f"{reason}Download these tools and use them in this app?\n\n{details}\n\n"
-            "They are stored in the folder of this app. Other copies installed on this computer "
-            "do not change.",
+            "Only this app uses them. They are stored in your Windows user profile, not next to "
+            "the app or in your downloads. Other copies installed on this computer do not change.",
         ):
             self._install(releases)
         else:
