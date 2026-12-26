@@ -30,7 +30,7 @@ youtube-smart-downloader = "youtube_smart_downloader.app:main"
 
 [dependency-groups]
 dev = [
-    "mypy>=1.14,<2",
+    "mypy>=1.14,<3",
     "Pillow>=13,<14",
     "pyinstaller>=6,<7",
     "pytest>=8,<10",
