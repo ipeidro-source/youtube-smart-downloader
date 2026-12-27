@@ -29,6 +29,7 @@ The pure modules only import each other. The interface decides nothing about for
 | requests.py | Download requests and temporal ranges |
 | core.py | Preferences, format and track planning |
 | engine.py | One job: metadata, acquisition, assembly, validation and report |
+| limits.py | Ranges and defaults of the waits; recognition of the limits of YouTube |
 | subtitles.py | Cue clipping and timestamp adjustment |
 | processes.py | External process execution and cancellation |
 | ffmpeg_output.py | Reason of an FFmpeg failure, without private data |
@@ -37,6 +38,7 @@ The pure modules only import each other. The interface decides nothing about for
 | tool_source.py | Chosen source of each tool, state files, integrity and retention of managed copies |
 | tool_releases.py | yt-dlp, Deno and FFmpeg releases on GitHub: discovery, waiting period, cache, files and checksums |
 | managed_tools.py | Verification, extraction, activation, rollback and alternatives to damaged copies |
+| advanced_view.py | Window of the advanced settings |
 | dialogs.py | Native dialogs that report whether one is open |
 | tools.py | Active tool resolution, tool probing and impersonation |
 | tool_updates.py | Updates of the managed copies, pending updates and last update error |
@@ -51,16 +53,16 @@ All modules reside under `src/youtube_smart_downloader/`. Pure planning is indep
 1. **Check the tools.** At startup, each tool is resolved to one absolute path and run once to get its version. Downloads stay disabled until all four work.
 2. **Classify the source.** `inputs` turns a link into a video, a playlist or an ambiguous case, or a TXT file into an ordered list of requests.
 3. **Validate.** `Preferences.validate()` rejects inconsistent choices. The job receives immutable values, so later changes in the window do not affect it.
-4. **Expand.** A playlist is read once to get its entries. Then the videos are processed in order, one at a time.
+4. **Expand.** A playlist is read once to get its entries. Then the videos are processed in order, one at a time, with a pause between the ones that need requests. An entry of a list already in the archive is recognized here, without any request.
 5. **Inspect.** yt-dlp returns the metadata of the video. The range is checked against its duration, and the identity against the archive.
 6. **Plan.** `select_video` and `resolve_tracks` choose the exact formats and subtitles, and record what is missing.
-7. **Acquire.** yt-dlp downloads those formats, from the inspected metadata, into a private work folder. The intermediate file is always MKV.
-8. **Assemble.** Subtitles are downloaded, converted to SubRip and, for fragments, clipped. FFmpeg creates the final container with its labels.
+7. **Acquire.** yt-dlp downloads those formats, from the inspected metadata, into a private work folder. That metadata does not include the page of the video, so yt-dlp cannot extract it again after a failure. The intermediate file is always MKV.
+8. **Assemble.** Subtitles are downloaded, converted to SubRip and, for fragments, clipped. One that cannot be downloaded is left out of the plan and reported. FFmpeg creates the final container with its labels.
 9. **Validate.** ffprobe checks the result against the plan.
 10. **Publish.** The file is renamed to its final name without replacing another one, the archive is updated and the work folder deleted.
 11. **Report.** The session report is written after each video and at the end, also when the job fails or is cancelled.
 
-The failure of one video is recorded and the queue continues. A failure that affects all of them, such as a missing tool, an unavailable browser profile or a report that cannot be written, ends the session.
+The failure of one video is recorded and the queue continues. When YouTube limits or blocks a request, it is repeated once after the configured wait. If a video is still blocked, the queue stops and the remaining entries are reported as not processed; a limit of the subtitles does not stop it. A failure that affects all of them, such as a missing tool, an unavailable browser profile or a report that cannot be written, ends the session.
 
 ## Main types
 

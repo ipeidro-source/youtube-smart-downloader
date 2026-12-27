@@ -104,9 +104,10 @@ def test_missing_audio_reason_lists_available_languages_once() -> None:
         for index, language in enumerate(("en", "en", "es-419", "tlh", None))
     ]
     assert missing_audio_reason(tracks, ("es-ES", "fr")) == (
-        "Requested audio languages not available: Spanish (Spain) [es-ES], French [fr]. "
-        "Available: unknown language, English (no region) [en], "
-        "Spanish (Latin America) [es-419], tlh"
+        "This video has no Spanish (Spain) or French audio. It has: unknown language, "
+        "English (no region), Spanish (Latin America), tlh.\n"
+        "To download it:\n"
+        '• In Advanced settings, set "If no requested audio" to "Use original/default".'
     )
 
 
@@ -127,9 +128,13 @@ def test_any_region_is_suggested_only_for_a_generic_track(
     assert select_audio(tracks, requested).format_id is None
     reason = missing_audio_reason(tracks, (requested,))
     if option:
-        assert reason.endswith(f"To accept any region, request {option}")
+        assert reason.splitlines()[1:] == [
+            "To download it, do one of these:",
+            f"• Choose {option} as the audio language.",
+            '• In Advanced settings, set "If no requested audio" to "Use original/default".',
+        ]
     else:
-        assert "any region, request" not in reason
+        assert "Choose" not in reason
 
 
 def test_no_independent_audio_reason() -> None:

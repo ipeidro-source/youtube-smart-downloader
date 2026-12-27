@@ -498,7 +498,7 @@ def test_skipped_video_still_creates_its_named_folder(
     assert Path(report["directory"]) == tmp_path / "Sample"
     # The track is generic Spanish: the video has audio, but not the requested one.
     reason = report["items"][0]["reason"]
-    assert reason.startswith("Requested audio languages not available: Spanish (Spain) [es-ES].")
+    assert reason.startswith("This video has no Spanish (Spain) audio.")
     assert '"Spanish (any region)"' in reason
     assert report["omitted"] == [f"Sample: {reason}"]
 

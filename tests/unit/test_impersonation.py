@@ -47,7 +47,7 @@ def test_unavailable_forced_profile_fails_before_metadata(
     metadata = Mock()
     monkeypatch.setattr(engine, "missing_tools", lambda: [])
     monkeypatch.setattr(engine, "_metadata", metadata)
-    with pytest.raises(ValueError, match="unavailable"):
+    with pytest.raises(ValueError, match="unavailable.*Advanced settings > Impersonation"):
         engine.download(
             "https://youtu.be/abcdefghijk", tmp_path, False, Preferences(impersonation="chrome")
         )

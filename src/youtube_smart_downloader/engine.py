@@ -9,11 +9,14 @@ import shutil
 import threading
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from .core import (
+    ADVANCED_SETTINGS_LABEL,
+    IMPERSONATION_LABEL,
     PLAYER_CHALLENGE_HINT,
     AudioChoice,
     Preferences,
@@ -31,6 +34,15 @@ from .core import (
 from .ffmpeg_output import LOG_LEVEL, ErrorCollector, clean
 from .inputs import classify_url
 from .languages import container_language
+from .limits import (
+    LIMIT_RETRIES,
+    RETRY_WAIT,
+    TOO_MANY_REQUESTS,
+    YouTubeBlocked,
+    block_reason,
+    subtitle_failure,
+    too_many_requests,
+)
 from .processes import Cancelled as Cancelled
 from .processes import ProcessRunner
 from .requests import DownloadRequest, TimeRange
@@ -39,16 +51,27 @@ from .storage import (
     archive_clip,
     archive_video,
     atomic_text,
-    clip_key,
+    is_archived,
     publish_file,
-    read_archive,
-    read_clip_archive,
     write_report,
 )
 from .subtitles import clip_subrip
 from .tools import ToolManager, ToolPaths
 
+T = TypeVar("T")
+
 _POSTPROCESSING_ERROR = "ERROR: Postprocessing: "
+
+# Fields of the inspected metadata that a download must not receive: the results of another
+# one, and the page of the video, which yt-dlp would extract again after a failure.
+_EXCLUDED_METADATA = {
+    "requested_downloads",
+    "requested_formats",
+    "_filename",
+    "filename",
+    "filepath",
+    "webpage_url",
+}
 
 
 class DownloadEngine:
@@ -69,6 +92,7 @@ class DownloadEngine:
         self.runner = ProcessRunner(self.cancel_event)
         self.report: DownloadReport | None = None
         self.impersonation = "auto"
+        self.retry_wait_seconds = RETRY_WAIT.default
 
     def missing_tools(self) -> list[str]:
         """Return the names of the required tools that were not found."""
@@ -77,6 +101,26 @@ class DownloadEngine:
     def cancel(self) -> None:
         """Ask the running job to stop. It can be called from another thread."""
         self.cancel_event.set()
+
+    def _wait(self, seconds: int, message: str) -> None:
+        """Show a wait and make it, unless the job is cancelled."""
+        self.status(message)
+        if self.cancel_event.wait(seconds):
+            raise Cancelled()
+
+    def _retry_blocked(self, request: Callable[[], T]) -> T:
+        """Make a request to YouTube and, if it is blocked, repeat it after the wait."""
+        for _attempt in range(LIMIT_RETRIES):
+            try:
+                return request()
+            except YouTubeBlocked as exc:
+                self._wait(
+                    self.retry_wait_seconds,
+                    f"YouTube is rejecting requests ({exc.reason}). "
+                    f"Trying again in {self.retry_wait_seconds} seconds…",
+                )
+                self.status("Trying again…")
+        return request()
 
     @staticmethod
     def _source_directory(
@@ -110,6 +154,7 @@ class DownloadEngine:
     ) -> str:
         """Run yt-dlp. With a work folder, explain also the failures of FFmpeg."""
         challenge_failed = False
+        media_limited = False
         error_reported = False
         merge_error = ""
         ffmpeg_errors = ErrorCollector(workdir) if workdir else None
@@ -119,12 +164,14 @@ class DownloadEngine:
             arguments = ["--verbose", "--ppa", f"Merger+ffmpeg_o:-loglevel {LOG_LEVEL}", *arguments]
 
         def on_line(line: str) -> None:
-            nonlocal challenge_failed, error_reported, merge_error
+            nonlocal challenge_failed, error_reported, media_limited, merge_error
             error_reported = error_reported or line.startswith("ERROR:")
             if player_challenge_failed(line):
                 challenge_failed = True
             if ffmpeg_errors:
                 ffmpeg_errors.add(line)
+                # The error of a stream in fragments does not repeat why each one failed.
+                media_limited = media_limited or too_many_requests(line)
                 if line.startswith(_POSTPROCESSING_ERROR):
                     line = merge_error = ffmpeg_errors.explain(line)
             if json_output:
@@ -164,6 +211,8 @@ class DownloadEngine:
                 raise RuntimeError(
                     f"{merge_error} Next attempt: {clean(error, ffmpeg_errors.workdir)}"
                 ) from exc
+            if media_limited:
+                raise YouTubeBlocked(TOO_MANY_REQUESTS) from exc
             if ffmpeg_errors and not error_reported and " failed: " in error:
                 # Without an error line, the runner reports the last lines of the output. In
                 # verbose mode they can include private paths and signed URLs.
@@ -182,7 +231,13 @@ class DownloadEngine:
             "--flat-playlist" if flat else "--no-playlist",
             url,
         ]
-        data = self._run(args, json_output=True)
+        try:
+            data = self._run(args, json_output=True)
+        except RuntimeError as exc:
+            reason = block_reason(str(exc))
+            if reason:
+                raise YouTubeBlocked(reason) from exc
+            raise
         try:
             # stderr shares the pipe; warnings may surround the single JSON line.
             for line in reversed(data.splitlines()):
@@ -283,6 +338,35 @@ class DownloadEngine:
         ):
             raise RuntimeError("The final fragment is longer than expected")
 
+    def _report_archived(self, report: DownloadReport, item: dict[str, Any], title: str) -> None:
+        item.update(status="archived", reason="Already recorded in this folder's archive")
+        report["archived"].append(title)
+        self.status(f"Already archived: {title} (track selection and format are not rechecked)")
+
+    def _skip_archived(
+        self,
+        entry: dict[str, Any],
+        video_url: str,
+        directory: Path,
+        report: DownloadReport,
+        time_range: TimeRange | None,
+    ) -> bool:
+        """Report an entry of a queue that is already archived, without requesting it."""
+        try:
+            video_id = classify_url(video_url).video_id
+        except ValueError:
+            return False
+        if not video_id or not is_archived(directory, video_id, time_range):
+            return False
+        title = str(entry.get("title") or video_id)
+        item: dict[str, Any] = {"url": video_url, "id": video_id, "title": title}
+        if time_range:
+            item["time_range"] = {"start": time_range.start, "end": time_range.end}
+            title += f" [{time_range.key}s]"
+        report["items"].append(item)
+        self._report_archived(report, item, title)
+        return True
+
     def _download_one(
         self,
         video_url: str,
@@ -294,7 +378,7 @@ class DownloadEngine:
         total: int,
         time_range: TimeRange | None = None,
     ) -> None:
-        metadata = self._metadata(video_url)
+        metadata = self._retry_blocked(lambda: self._metadata(video_url))
         video_id = str(metadata.get("id") or "")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id):
             raise ValueError("Invalid video identifier")
@@ -310,15 +394,8 @@ class DownloadEngine:
         duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else None
         if time_range:
             duration = time_range.duration(duration)
-        archived = (
-            clip_key(video_id, time_range) in read_clip_archive(directory)
-            if time_range
-            else "youtube " + video_id in read_archive(directory)
-        )
-        if archived:
-            item.update(status="archived", reason="Already recorded in this folder's archive")
-            report["archived"].append(title)
-            self.status(f"Already archived: {title} (track selection and format are not rechecked)")
+        if is_archived(directory, video_id, time_range):
+            self._report_archived(report, item, title)
             return
         formats = metadata.get("formats") or []
         plan = resolve_tracks(metadata, prefs)
@@ -354,6 +431,7 @@ class DownloadEngine:
                 for a in plan.audios
             ],
             included_subtitles=[{k: x[k] for k in ("language", "source")} for x in plan.subtitles],
+            failed_subtitles=[],
             default_audio_index=plan.default_index,
             original_audio={"language": original.detected_language, "verified": original.verified},
             container=plan.container,
@@ -381,7 +459,7 @@ class DownloadEngine:
             )
             item.update(status="omitted", reason=reason)
             report["omitted"].append(f"{title}: {reason}")
-            self.status(f"Skipped: {title} ({reason})")
+            self.status(f"Skipped: {title}: {reason}")
             return
         if metadata.get("is_live"):
             raise ValueError("Wait for the live stream to finish before downloading")
@@ -437,6 +515,7 @@ class DownloadEngine:
         verification: dict[str, Any] = {"plan": plan} if explicit_tracks else {}
         if time_range:
             verification["clip"] = True
+        failed_subtitles: list[dict[str, str]] = []
         ready = False
         if staged.exists():
             try:
@@ -460,16 +539,7 @@ class DownloadEngine:
             # Download exactly the metadata whose language we inspected, without a second
             # extraction that could assign different suffixes to multilingual format IDs.
             snapshot = {
-                key: value
-                for key, value in metadata.items()
-                if key
-                not in {
-                    "requested_downloads",
-                    "requested_formats",
-                    "_filename",
-                    "filename",
-                    "filepath",
-                }
+                key: value for key, value in metadata.items() if key not in _EXCLUDED_METADATA
             }
             snapshot["formats"] = [
                 f
@@ -491,9 +561,25 @@ class DownloadEngine:
                 container="mkv" if explicit_tracks else "mp4",
                 copy_streams=explicit_tracks,
             )
-            self._run(args, current=number, total=total, workdir=workdir)
+            self._retry_blocked(
+                lambda: self._run(args, current=number, total=total, workdir=workdir)
+            )
             if explicit_tracks:
-                self._assemble(snapshot, workdir, video_id, staged, plan, time_range, duration)
+                subtitles, failed_subtitles = self._download_subtitles(
+                    snapshot, workdir, plan.subtitles
+                )
+                plan = replace(plan, subtitles=tuple(subtitle for subtitle, _path in subtitles))
+                verification["plan"] = plan
+                item.update(
+                    included_subtitles=[
+                        {key: x[key] for key in ("language", "source")} for x in plan.subtitles
+                    ],
+                    failed_subtitles=failed_subtitles,
+                )
+                files = [path for _subtitle, path in subtitles]
+                self._assemble(
+                    snapshot, workdir, video_id, staged, plan, files, time_range, duration
+                )
         self._verify_media(staged, duration, **verification)
         self.runner.check_cancelled()
         prefix = f"{index:03d} - " if index is not None else ""
@@ -517,10 +603,105 @@ class DownloadEngine:
             f"{title}: {', '.join(a.detected_language for a in plan.audios)} "
             f"({plan.container.upper()})"
         )
+        if failed_subtitles:
+            details = ", ".join(f"{x['language']} ({x['reason']})" for x in failed_subtitles)
+            report["incomplete"].append(f"{title}: {details}")
+            self.status(
+                f"WARNING: {title}: published without subtitles that could not be downloaded: "
+                f"{details}. To try them again, download the video to another folder"
+            )
         try:
             shutil.rmtree(workdir)
         except OSError as exc:
             self.status(f"Download complete; could not clean temporary files: {exc}")
+
+    def _download_subtitles(
+        self, metadata: dict[str, Any], workdir: Path, subtitles: tuple[dict[str, Any], ...]
+    ) -> tuple[list[tuple[dict[str, Any], Path]], list[dict[str, str]]]:
+        """Return the subtitles with their files, and the ones that could not be downloaded."""
+        downloaded = []
+        failed = []
+        # After a persistent limit, waiting for every other subtitle would be useless.
+        limited = False
+        for index, subtitle in enumerate(subtitles):
+            language = str(subtitle["language"])
+            ready = workdir / f"subtitle-{index}.ready.srt"
+            reason = self._download_subtitle(metadata, workdir, subtitle, index, ready)
+            for _attempt in range(0 if limited else LIMIT_RETRIES):
+                if reason != TOO_MANY_REQUESTS:
+                    break
+                self._wait(
+                    self.retry_wait_seconds,
+                    f"YouTube is limiting the subtitles ({reason}). "
+                    f"Trying {language} again in {self.retry_wait_seconds} seconds…",
+                )
+                reason = self._download_subtitle(metadata, workdir, subtitle, index, ready)
+            limited = limited or reason == TOO_MANY_REQUESTS
+            if reason:
+                failed.append({"language": language, "reason": reason})
+            else:
+                downloaded.append((subtitle, ready))
+        return downloaded, failed
+
+    def _download_subtitle(
+        self,
+        metadata: dict[str, Any],
+        workdir: Path,
+        subtitle: dict[str, Any],
+        index: int,
+        ready: Path,
+    ) -> str:
+        """Download and convert one subtitle. Return why it could not be downloaded, if so."""
+        if ready.is_file():
+            return ""
+        language = subtitle["language"]
+        name = f"subtitle-{index}"
+        converted = workdir / f"{name}.{language}.srt"
+        # A cancelled conversion can leave part of it, which yt-dlp would accept.
+        converted.unlink(missing_ok=True)
+        snapshot = dict(metadata)
+        snapshot["subtitles"] = {language: subtitle["formats"]}
+        snapshot["automatic_captions"] = {}
+        info = workdir / f"{name}.info.json"
+        atomic_text(info, json.dumps(snapshot, ensure_ascii=False))
+        error: RuntimeError | None = None
+        try:
+            output = self._run(
+                [
+                    "--load-info-json",
+                    str(info),
+                    "--skip-download",
+                    # Without it, yt-dlp does not say why a subtitle failed.
+                    "--ignore-errors",
+                    "--write-subs",
+                    "--sub-langs",
+                    language,
+                    "--sub-format",
+                    "srt/vtt/ttml/best",
+                    "--convert-subs",
+                    "srt",
+                    "-P",
+                    str(workdir),
+                    "-o",
+                    f"{name}.%(ext)s",
+                ]
+            )
+        except RuntimeError as exc:
+            self.runner.check_cancelled()
+            error = exc
+            output = str(exc)
+        received = [
+            path
+            for path in workdir.glob(f"{name}.*")
+            if path.name.startswith(f"{name}.{language}.") and path.suffix != ".part"
+        ]
+        if received and (error or not converted.is_file()):
+            raise RuntimeError(f"Subtitle conversion failed: {language}") from error
+        if not received:
+            return subtitle_failure(output)
+        # Only a complete conversion gets this name, so a later attempt can trust it.
+        converted.replace(ready)
+        return ""
 
     def _assemble(
         self,
@@ -529,37 +710,12 @@ class DownloadEngine:
         video_id: str,
         staged: Path,
         plan: TrackPlan,
+        downloaded_subtitles: list[Path],
         time_range: TimeRange | None,
         duration: float | None,
     ) -> None:
         subtitle_files = []
-        for index, subtitle in enumerate(plan.subtitles):
-            snapshot = dict(metadata)
-            snapshot["subtitles"] = {subtitle["language"]: subtitle["formats"]}
-            snapshot["automatic_captions"] = {}
-            info = workdir / f"subtitle-{index}.info.json"
-            atomic_text(info, json.dumps(snapshot, ensure_ascii=False))
-            self._run(
-                [
-                    "--load-info-json",
-                    str(info),
-                    "--skip-download",
-                    "--write-subs",
-                    "--sub-langs",
-                    subtitle["language"],
-                    "--sub-format",
-                    "srt/vtt/ttml/best",
-                    "--convert-subs",
-                    "srt",
-                    "-P",
-                    str(workdir),
-                    "-o",
-                    f"subtitle-{index}.%(ext)s",
-                ]
-            )
-            path = workdir / f"subtitle-{index}.{subtitle['language']}.srt"
-            if not path.is_file():
-                raise RuntimeError(f"Subtitle download failed: {subtitle['language']}")
+        for index, path in enumerate(downloaded_subtitles):
             if time_range:
                 clipped = workdir / f"subtitle-{index}.clip.srt"
                 atomic_text(
@@ -648,6 +804,23 @@ class DownloadEngine:
         except RuntimeError as exc:
             raise RuntimeError(errors.explain(str(exc))) from exc
 
+    def _report_not_processed(
+        self, report: DownloadReport, videos: list[tuple[Any, int | None]], first: int
+    ) -> None:
+        """List the entries of a queue that were not requested because of a block."""
+        for number, (entry, _index) in enumerate(videos, first):
+            try:
+                video_url = self._video_url(entry)
+            except ValueError:
+                video_url = f"Entry {number}"
+            report["not_processed"].append(video_url)
+            item: dict[str, Any] = {"url": video_url, "status": "not_processed"}
+            time_range = entry.get("time_range") if isinstance(entry, dict) else None
+            if isinstance(time_range, TimeRange):
+                item["time_range"] = {"start": time_range.start, "end": time_range.end}
+            report["items"].append(item)
+        self.status(f"The list stops here: {len(videos)} videos were not requested")
+
     def download(
         self,
         url: str | DownloadRequest | list[str] | list[DownloadRequest],
@@ -660,6 +833,7 @@ class DownloadEngine:
         """Download a video, a playlist or a batch of videos and return the report."""
         prefs.validate()
         self.impersonation = prefs.impersonation
+        self.retry_wait_seconds = prefs.retry_wait_seconds
         single_range = None
         if isinstance(url, DownloadRequest):
             single_range = url.time_range
@@ -686,6 +860,8 @@ class DownloadEngine:
             "archived": [],
             "omitted": [],
             "failed": [],
+            "incomplete": [],
+            "not_processed": [],
             "items": [],
             "directory": str(directory),
             "state": "running",
@@ -703,7 +879,8 @@ class DownloadEngine:
                 targets = ToolManager(self.cancel_event).impersonation_targets(self.tools.yt_dlp)
                 if prefs.impersonation not in targets:
                     raise ValueError(
-                        "Impersonation profile unavailable. Choose Automatic or update yt-dlp."
+                        "Impersonation profile unavailable. Choose Automatic in "
+                        f"{ADVANCED_SETTINGS_LABEL} > {IMPERSONATION_LABEL}, or update yt-dlp."
                     )
             videos: list[tuple[Any, int | None]]
             if isinstance(url, list):
@@ -716,7 +893,7 @@ class DownloadEngine:
                 ]
             elif playlist:
                 self.status("Reading playlist…")
-                listing = self._metadata(url, flat=True)
+                listing = self._retry_blocked(lambda: self._metadata(url, flat=True))
                 entries = listing.get("entries") or []
                 directory = self._source_directory(
                     directory, str(listing.get("title") or "Playlist"), prefs, report
@@ -726,26 +903,37 @@ class DownloadEngine:
                 videos = [(entry, i) for i, entry in enumerate(entries, 1)]
             else:
                 videos = [({"url": url, "time_range": single_range}, None)]
+            requested = False
             for number, (entry, index) in enumerate(videos, 1):
                 self.runner.check_cancelled()
                 video_url = f"Entry {number}"
                 first_item = len(report["items"])
-                self.status(f"Analyzing video {number} of {len(videos)}…")
                 time_range = (
                     entry.get("time_range") if isinstance(entry, dict) and not playlist else None
                 )
                 try:
                     video_url = self._video_url(entry)
-                    self._download_one(
-                        video_url,
-                        index,
-                        directory,
-                        prefs,
-                        report,
-                        number,
-                        len(videos),
-                        time_range=time_range,
-                    )
+                    if index is None or not self._skip_archived(
+                        entry, video_url, directory, report, time_range
+                    ):
+                        if requested and prefs.video_pause_seconds:
+                            self._wait(
+                                prefs.video_pause_seconds,
+                                f"Video {number} of {len(videos)} starts in "
+                                f"{prefs.video_pause_seconds} seconds…",
+                            )
+                        requested = True
+                        self.status(f"Analyzing video {number} of {len(videos)}…")
+                        self._download_one(
+                            video_url,
+                            index,
+                            directory,
+                            prefs,
+                            report,
+                            number,
+                            len(videos),
+                            time_range=time_range,
+                        )
                 except Cancelled:
                     if len(report["items"]) > first_item:
                         report["items"][-1]["status"] = "cancelled"
@@ -767,6 +955,13 @@ class DownloadEngine:
                             }
                         report["items"].append(failed_item)
                     self.status(f"Video {number} failed: {exc}")
+                    if isinstance(exc, YouTubeBlocked):
+                        report["error"] = str(exc)
+                        remaining = videos[number:]
+                        if remaining:
+                            self._report_not_processed(report, remaining, number + 1)
+                            report["state"] = "stopped"
+                            return report
                 finally:
                     write_report(report)
                 self.progress(number, len(videos), "100%")
