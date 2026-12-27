@@ -1,6 +1,6 @@
 # AGENTS.md — YouTube Smart Downloader
 
-<!-- BEGIN engineering-standards v1.4.0 — generated, do not edit by hand -->
+<!-- BEGIN engineering-standards v1.5.0 — generated, do not edit by hand -->
 
 ## 1. Purpose and scope
 Windows desktop application that acquires multimedia from YouTube according to user preferences: acquisition, track selection, download quality, temporal ranges, assembly for the requested output and local file management. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation are out of scope and belong to tools such as MediaTrack Forge. See `docs/architecture.md`.
@@ -8,6 +8,7 @@ Windows desktop application that acquires multimedia from YouTube according to u
 ## 2. Sources of truth
 GitHub is the single source of truth. Read selectively, only what the task needs:
 - `docs/status.md` — current state and next step (read first).
+- `docs/product-requirements.md` — purpose, users, scope and requirements.
 - `docs/architecture.md`, `docs/decisions/` — structure and approved decisions.
 - `docs/development.md` — environment, canonical validation commands, CI, release.
 - GitHub Issues — the only backlog, including technical debt.
