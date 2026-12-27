@@ -73,6 +73,12 @@ Apply this policy to private and public repositories alike. Publish only the min
 - Preserve input validation, explicit media selection, subprocess safety, no-overwrite publication and recoverable work.
 - Tool installation and updates require user confirmation. No telemetry, accounts or remote storage without an approved Change.
 
+### Times, retries and limits
+- No magic numbers: a value that decides how the application behaves (waits, timeouts, retries, sizes, counts) has a name, with its unit if it has one, and one place that defines it. Obvious values, such as an index, 0, 1 or a unit conversion, do not need a name.
+- If the value changes what the user waits for or gets, such as the wait before retrying a download, it is also a setting: with a default, a valid range that is checked when it is read, and a place in the interface. The Change defines them.
+- Three kinds of value are named constants and not settings: internal values, such as the polling interval of the window; technical timeouts that only detect a process or server that does not answer; and limits that protect the user, such as the maximum download size.
+- This applies to new and modified code. Tests may use literals, but take the defaults of the application from their definition.
+
 ### OpenSpec
 - Use OpenSpec CLI 1.15.0 and the approved `platform-minimal` schema version 1, validated with the pinned distribution.
 - `openspec/specs/` describes current behavior; `openspec/changes/` describes proposed changes through a proposal and deltas. `design.md` and `tasks.md` are optional.
