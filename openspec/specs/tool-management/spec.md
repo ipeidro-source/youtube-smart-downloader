@@ -55,6 +55,22 @@ The system SHALL offer Automatic and supported locally detected browser families
 - **WHEN** Automatic is selected
 - **THEN** network profile decisions remain with the acquisition tool.
 
+#### Scenario: Forced family
+- **WHEN** a browser family is selected
+- **THEN** it is applied to metadata, media and subtitle requests.
+
+#### Scenario: Listed families
+- **WHEN** the installed yt-dlp reports the browsers that it can impersonate
+- **THEN** only their families are offered, without using the network.
+
+#### Scenario: List unavailable
+- **WHEN** the families cannot be read
+- **THEN** only Automatic is offered and downloads remain available.
+
+#### Scenario: Limits
+- **WHEN** a family or Automatic is used
+- **THEN** no cookies, account or personal browser profile are used, and the IP address is not hidden.
+
 ### Requirement: Active tool resolution
 The system SHALL resolve a single active copy of each tool, use it by absolute path for readiness, impersonation discovery, metadata, downloads, assembly and validation, and identify its path, version and origin as winget, app-managed or other PATH copy. FFmpeg and ffprobe SHALL share one source when it is app-managed.
 

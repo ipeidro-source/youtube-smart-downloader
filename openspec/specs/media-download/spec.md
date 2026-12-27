@@ -21,6 +21,18 @@ The system SHALL acquire the selected independent video and audio streams using 
 - **WHEN** eligible media are selected
 - **THEN** acquisition uses those inspected tracks without implicit format fallback.
 
+#### Scenario: Same metadata
+- **WHEN** a video has been inspected and its tracks selected
+- **THEN** the media is acquired from that same metadata.
+
+#### Scenario: Personal configuration
+- **WHEN** the user has a yt-dlp configuration file
+- **THEN** it is ignored.
+
+#### Scenario: Sign-in required
+- **WHEN** YouTube requires an account to access the video
+- **THEN** the video fails, because the application does not sign in or import cookies.
+
 ### Requirement: Video quality
 The system SHALL offer best available, 1080p, 720p and 480p video quality preferences and respect a selected maximum resolution.
 

@@ -29,12 +29,32 @@ The system SHALL require at least one requested audio language and select matchi
 - **WHEN** Spanish (any region) is requested
 - **THEN** a matching regional or generic Spanish track may be selected by bitrate without preferring Spain.
 
+#### Scenario: Any region
+- **WHEN** a language is requested without region, such as English or Portuguese
+- **THEN** tracks labeled with that language and any region are eligible.
+
+#### Scenario: Specific region
+- **WHEN** a regional variant is requested, such as English (United States), and only another region or the generic language exists
+- **THEN** the request is not satisfied.
+
+#### Scenario: Latin American Spanish
+- **WHEN** Spanish (Latin America) is requested and the tracks are labeled with a country, such as `es-MX`
+- **THEN** they do not satisfy the request; Spanish (any region) accepts them.
+
+#### Scenario: Track without language
+- **WHEN** an independent audio track has no language label
+- **THEN** it does not satisfy a request for a specific language.
+
 ### Requirement: Playback preference
 The system SHALL preserve requested track order and assign one default audio track, using the first available requested track if the preferred track is absent.
 
 #### Scenario: Preferred audio missing
 - **WHEN** the preferred requested audio is absent but another requested audio is available
 - **THEN** the first available requested audio becomes default.
+
+#### Scenario: Preferred audio shared by two requests
+- **WHEN** the preferred language resolves to a track already selected by another request
+- **THEN** that track is the default one.
 
 ### Requirement: Missing audio policy
 The system SHALL apply the skip or original-audio fallback policy only when no requested audio can be selected; fallback SHALL NOT establish verification of the missing requested language.
@@ -46,6 +66,14 @@ The system SHALL apply the skip or original-audio fallback policy only when no r
 #### Scenario: Fallback
 - **WHEN** no requested track is available and fallback is selected
 - **THEN** an available original/default choice may be used without claiming the requested language was verified.
+
+#### Scenario: Some audio available
+- **WHEN** at least one requested language is available and fallback is selected
+- **THEN** no original track is added.
+
+#### Scenario: Fallback evidence
+- **WHEN** fallback is used
+- **THEN** the report marks the video as fallback, lists the missing languages and does not mark the audio as verified.
 
 ### Requirement: Language evidence
 The system SHALL use source metadata for language evidence; original-audio verification requires an explicit source marker.

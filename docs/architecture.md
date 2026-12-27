@@ -4,6 +4,20 @@
 
 Local Windows desktop acquisition application, with no backend, accounts, application database or telemetry. Media assembly/conversion is limited to producing the requested download; general-purpose media editing belongs to other tools such as MediaTrack Forge. Python 3.11+, CustomTkinter/Tkinter, uv, yt-dlp, FFmpeg/ffprobe, Deno, pytest, Ruff, mypy, PyInstaller and GitHub Actions. Linux is a secondary shared-logic testing environment, not a supported desktop distribution.
 
+```text
+app, dialogs, tools_view, language_picker, about     interface, on the Tk thread
+ |            |
+ |       managed_tools, tool_updates, tool_releases, winget    tool maintenance
+ |            |
+engine --- tools, tool_source                        one download job; copy of each tool in use
+ |     \
+ |      processes, storage                           external programs; local files
+ |
+core, inputs, requests, subtitles, languages         pure rules, without network, processes or interface
+```
+
+The pure modules only import each other. The interface decides nothing about formats or tracks: it collects the choices and shows the results.
+
 ## Modules
 
 | Module | Responsibility |
@@ -14,7 +28,7 @@ Local Windows desktop acquisition application, with no backend, accounts, applic
 | inputs.py | Source classification and TXT validation |
 | requests.py | Download requests and temporal ranges |
 | core.py | Preferences, format and track planning |
-| engine.py | Metadata, acquisition, assembly and validation |
+| engine.py | One job: metadata, acquisition, assembly, validation and report |
 | subtitles.py | Cue clipping and timestamp adjustment |
 | processes.py | External process execution and cancellation |
 | storage.py | Atomic local persistence and output publication |
@@ -31,13 +45,68 @@ Local Windows desktop acquisition application, with no backend, accounts, applic
 
 All modules reside under `src/youtube_smart_downloader/`. Pure planning is independent of GUI/network operations.
 
-## Execution
+## Flow
 
-Validate inputs/preferences, resolve source queue, inspect metadata, determine ranges and archive eligibility, plan independent video/audio and available subtitles, acquire selected media, assemble, validate staged result, publish without overwriting, record archive and report. Recoverable work can remain after failures. Individual failures are distinguished from session failures. GUI uses Tk event loop and worker events; each download engine has its own cancellation event. External process termination is managed by the process runner. Concurrent writers to one destination are not coordinated by an interprocess archive lock.
+1. **Check the tools.** At startup, each tool is resolved to one absolute path and run once to get its version. Downloads stay disabled until all four work.
+2. **Classify the source.** `inputs` turns a link into a video, a playlist or an ambiguous case, or a TXT file into an ordered list of requests.
+3. **Validate.** `Preferences.validate()` rejects inconsistent choices. The job receives immutable values, so later changes in the window do not affect it.
+4. **Expand.** A playlist is read once to get its entries. Then the videos are processed in order, one at a time.
+5. **Inspect.** yt-dlp returns the metadata of the video. The range is checked against its duration, and the identity against the archive.
+6. **Plan.** `select_video` and `resolve_tracks` choose the exact formats and subtitles, and record what is missing.
+7. **Acquire.** yt-dlp downloads those formats, from the inspected metadata, into a private work folder. The intermediate file is always MKV.
+8. **Assemble.** Subtitles are downloaded, converted to SubRip and, for fragments, clipped. FFmpeg creates the final container with its labels.
+9. **Validate.** ffprobe checks the result against the plan.
+10. **Publish.** The file is renamed to its final name without replacing another one, the archive is updated and the work folder deleted.
+11. **Report.** The session report is written after each video and at the end, also when the job fails or is cancelled.
+
+The failure of one video is recorded and the queue continues. A failure that affects all of them, such as a missing tool, an unavailable browser profile or a report that cannot be written, ends the session.
+
+## Main types
+
+| Type | Meaning |
+|---|---|
+| `YouTubeInput` | Kind of a link and its canonical addresses |
+| `DownloadRequest`, `TimeRange` | A video and, optionally, its whole-second range |
+| `TextImport` | Valid requests of a TXT file, invalid lines and duplicates |
+| `Preferences` | Choices of the user for the whole job |
+| `AudioChoice`, `TrackPlan` | Selected audio and its evidence; all the tracks of a video, and the missing ones |
+| `DownloadReport` | Result of the session, with one item per video |
+| `ToolStatus`, `ToolPaths` | Result of checking a tool; the four paths fixed for a job |
+| `Source`, `SourceState`, `ManagedCopy` | Chosen copy of a tool, the previous one and the hashes of the managed ones |
+| `Release` | Version of a tool that can be downloaded from GitHub |
+
+Requests, preferences, plans and tool states are frozen dataclasses. The report is a dictionary, because it is saved as JSON.
+
+## Threads and cancellation
+
+Tk runs on the main thread. A download or a tool operation runs in one worker thread, and the tool check in another. They only communicate through an event queue that the window reads every 100 ms.
+
+Each job has its own cancellation event and is never reused. `ProcessRunner` checks the event while a program runs and, when it is set, stops the whole process tree. Closing the window cancels the work and waits for the threads to finish.
+
+Concurrent writers to one destination are not coordinated by an interprocess archive lock.
 
 ## Media policy
 
-Current output requires independent video and audio streams, assembled into MKV or MP4. Compatible streams are copied where applicable; conversion supports the requested container. ffprobe verifies structure, not speech, complete decoding or universal playback. Subtitle tracks are embedded. See Specifications for observable rules.
+The output has one independent video stream and at least one independent audio stream. Formats that YouTube offers only combined are not used.
+
+| Stream | MKV | MP4 |
+|---|---|---|
+| Video | Copied | H.264, H.265, AV1 and VP9 copied; others converted to H.264 |
+| Audio | Copied | AAC, Opus, MP3, AC-3, E-AC-3 and ALAC copied; others converted to AAC |
+| Subtitles | SubRip | `mov_text` |
+
+The language of each track is written twice: the ISO 639-2 code for the players, which has no region, and the full code, such as `es-419`, in the title. The metadata of the source is not copied. ffprobe verifies structure, not speech, complete decoding or universal playback.
+
+## Rules
+
+- Never replace a requested language or quality with another one silently.
+- Download exactly the formats that were inspected and planned.
+- Never overwrite a file of the user. Only the private work folder is cleaned.
+- Record a video in the archive only after validating and publishing it.
+- Programs run with argument lists, without a shell, and by absolute path.
+- Ignore the personal yt-dlp configuration.
+- Download or change a tool only after the user confirms it.
+- When a program fails, the error names it without its path.
 
 ## Persistence
 
@@ -46,6 +115,32 @@ Current output requires independent video and audio streams, assembled into MKV 
 ## Tools and distribution
 
 External tools are not bundled. Each tool check resolves every tool to one absolute path, which readiness, impersonation, metadata, downloads, assembly and validation share and which stays fixed during a job. yt-dlp receives the FFmpeg and Deno paths. The source chosen by the user (none, winget or app-managed) takes precedence over PATH, which is never modified. Releases are read from the public GitHub API; only stable ones (or nightly, for a nightly yt-dlp) that have been public for three days are offered, except with "Try latest". FFmpeg uses the highest stable branch of a dated build and is announced only when its version number increases. Copies that the application did not download are neither looked up nor updated. An installation downloads the file and its checksums from one tag, only over HTTPS and allowed hosts, and activates it by replacing the state file after the SHA-256 and the reported version match. Several tools are activated one by one. Every tool check verifies the SHA-256 of the active managed copy before running it; a damaged copy blocks downloads and the user chooses the replacement. The active and previous copies are kept. Other copies in PATH are listed with their origin. winget maintenance is disabled in every build, so no winget process starts; its tests run with it enabled. When enabled, the interface warns if the active yt-dlp hides the winget copy, and `winget pin list` is read after each discovery and again before updating, never from the cache; pinned packages are excluded and nothing is updated if the pins are unknown. Global yt-dlp configuration is ignored. Impersonation uses installed tool profiles, not personal profiles. Synthetic local HTTP media tests avoid YouTube; Windows GUI and packaged startup require Windows. CI tests Windows Python 3.11–3.13 and Ubuntu 24.04 Python 3.12; builds portable PyInstaller executable and verifies metadata, notices, startup and packaging. Releases require matching version tag and main ancestry.
+
+## Trust limits
+
+- YouTube and yt-dlp are trusted for languages, durations and formats. A wrong label cannot be detected.
+- Tools in PATH are trusted, because the user installed them. The managed ones are checked against the SHA-256 published in the same release, which does not protect from a compromised upstream account.
+- The application is not a sandbox: yt-dlp and FFmpeg process untrusted media with the permissions of the user.
+- Impersonation changes the network characteristics that yt-dlp presents. It gives neither anonymity nor access to an account.
+- The archive proves that a download finished, not that its file still exists.
+- Reports, logs and partial work contain titles, links and local paths. They stay on the computer, and the user must review them before sharing.
+
+## Specifications
+
+| Specification | Subject |
+|---|---|
+| [source-input](../openspec/specs/source-input/spec.md) | Links and TXT files |
+| [media-segments](../openspec/specs/media-segments/spec.md) | Start and end times, and fragments |
+| [audio-selection](../openspec/specs/audio-selection/spec.md) | Audio languages, variants, default and fallback |
+| [subtitle-selection](../openspec/specs/subtitle-selection/spec.md) | Published and automatic subtitles |
+| [media-download](../openspec/specs/media-download/spec.md) | Video quality and acquisition |
+| [media-container](../openspec/specs/media-container/spec.md) | MKV and MP4, labels and validation |
+| [output-management](../openspec/specs/output-management/spec.md) | Names, publication, archive and reports |
+| [download-execution](../openspec/specs/download-execution/spec.md) | Queue, progress, cancellation and recovery |
+| [desktop-interface](../openspec/specs/desktop-interface/spec.md) | Window, preferences and dialogs |
+| [tool-management](../openspec/specs/tool-management/spec.md) | External tools and impersonation |
+
+The scope and its reasons are in the [product requirements](product-requirements.md).
 
 ## SDD boundary
 
