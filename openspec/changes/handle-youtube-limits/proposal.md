@@ -10,10 +10,18 @@ The three were seen in one session on Windows: a subtitle failed with 429, yt-dl
 
 ## What Changes
 
-- **Subtitles:** after a 429, wait 60 seconds and request only that subtitle again. If a selected subtitle cannot be downloaded, publish the video without it and say which one is missing and why.
+- **Subtitles:** after a 429, wait and request only that subtitle again, once. If a selected subtitle cannot be downloaded, publish the video without it and say which one is missing and why.
 - **No hidden attempts:** a failed download is reported without a new extraction by yt-dlp.
-- **Block by YouTube:** recognize it, explain it in plain language and stop the queue. The entries that were not requested are reported as not processed.
-- **Pace of a queue:** wait 10 seconds between videos that need requests to YouTube. Entries already in the archive are recognized without any request, so repeating a stopped list goes straight to the pending ones.
+- **Block by YouTube:** recognize it, wait and try the same video again, once. If YouTube rejects it again, explain it in plain language and stop the queue. The entries that were not requested are reported as not processed.
+- **Pace of a queue:** pause between videos that need requests to YouTube. Entries already in the archive are recognized without any request, so repeating a stopped list goes straight to the pending ones.
+- **Advanced settings:** a new window, opened from the main one, with both waits and two existing controls that move there: "If no requested audio" and "Impersonation".
+
+| Setting | Default | Range |
+|---|---|---|
+| If no requested audio | Skip video | Skip video, Use original/default |
+| Impersonation | Automatic | Automatic and the profiles of the installed yt-dlp |
+| Wait before trying again | 60 seconds | 10 to 3600 |
+| Pause between videos | 10 seconds | 0 to 600; 0 means no pause |
 
 ## Capabilities
 
@@ -27,24 +35,26 @@ None.
 - media-download: a failed acquisition is not repeated with new metadata.
 - download-execution: adds the block by YouTube and the pace of a queue.
 - output-management: archived entries of a queue are recognized before requesting them, and the report includes the new results.
-- desktop-interface: the summary includes incomplete subtitles and entries not processed.
+- desktop-interface: adds the advanced settings and their preferences, and the summary includes incomplete subtitles and entries not processed.
 
 ## Impact
 
-- `engine.py`, `core.py`, `storage.py`, the summary in `app.py`, and their tests. No new dependencies, settings or controls.
+- `engine.py`, `core.py`, `storage.py`, `settings.py`, `app.py`, a new module for the window, and their tests. No new dependencies.
+- The settings file gains two values. The existing ones keep their names and values, so nothing has to be migrated.
 - The session report gains fields for the subtitles that failed and the entries not processed, and one more final state. The existing fields do not change.
-- `docs/product-requirements.md`: FR-08 (a subtitle can be missing), FR-15 (a block by YouTube stops the list) and a new acceptance scenario for each. `docs/usage.md` and `docs/status.md`.
-- Queues take about 10 seconds more per video.
+- `docs/product-requirements.md`: FR-08 (a subtitle can be missing), FR-15 (a persistent block by YouTube stops the list), a new requirement for the advanced settings and an acceptance scenario for each. `docs/usage.md`, which explains the two controls that move, and `docs/status.md`.
+- With the default values, queues take about 10 seconds more per video.
 
 ## Out of Scope
 
 - Signing in, importing cookies, proxies or any way to avoid the limits of YouTube.
 - Downloading later only the missing subtitles (#47), and resuming a stopped queue automatically.
-- Settings for the waits.
+- Settings for the number of retries, and moving other controls to the advanced settings.
 - Retries of a complete partial file (#26).
 
 ## Constraints
 
+- Every wait is configurable. The default values and the ranges are defined with a name in a single place, not as literals in the code that waits.
 - Every wait can be cancelled immediately and is shown in the status.
 - A subtitle is never dropped silently.
 - A subtitle that was downloaded but cannot be embedded still makes the video fail, because it indicates a problem of the file and not of YouTube.
@@ -55,16 +65,19 @@ None.
 - A temporary 429 ends in a complete video with that subtitle, without manual steps.
 - A persistent 429 ends in a published and validated video with the other subtitles, in their order, and a visible warning with the language and the reason.
 - After a failure, no new extraction is requested and the reported error is the original one.
-- After a block, no more videos are requested. The message does not mention cookies, and the report distinguishes failed and not processed entries.
+- A temporary block ends in a downloaded video after one wait, without manual steps.
+- If the block continues after the retry, no more videos are requested. The message does not mention cookies, and the report distinguishes failed and not processed entries.
 - Repeating a list does not request the videos already archived in that folder.
 - Cancelling during a wait stops the work immediately.
+- The values saved in the advanced settings are used by the next download and kept after a restart. An invalid value cannot be saved.
+- The main window keeps every other control in its place.
 
 ## Tests
 
-- Unit: recognition of the messages, decisions about waits, results of a stopped queue, archived entries without requests and cancellation, with a simulated clock.
+- Unit: recognition of the messages, decisions about waits with default and changed values, limits and invalid values of the settings, the advanced settings window, results of a stopped queue, archived entries without requests and cancellation, with a simulated clock.
 - Integration, with the real yt-dlp and FFmpeg and a local server: a subtitle that answers 429 once or always, the other subtitles embedded, and no request to the page of the video after a failure.
 - Ruff, mypy, pytest and OpenSpec validation. Windows jobs in CI.
-- Manual, on Windows: a short playlist with subtitles, and repeating it. A block will not be provoked on purpose.
+- Manual, on Windows: the advanced settings window, a short playlist with subtitles, and repeating it. A block will not be provoked on purpose.
 
 ## Definition of Done
 

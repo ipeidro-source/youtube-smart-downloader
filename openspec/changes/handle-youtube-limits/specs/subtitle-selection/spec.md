@@ -1,10 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: Subtitle rate limit
-The system SHALL request a subtitle again once, after waiting 60 seconds, when YouTube rejects it because of too many requests.
+The system SHALL request a subtitle again once, after the configured wait, when YouTube rejects it because of too many requests.
 
 #### Scenario: Temporary limit
-- **WHEN** a subtitle is answered with HTTP 429 and the second request succeeds
+- **WHEN** a subtitle is answered with HTTP 429 and the request after the wait succeeds
 - **THEN** the video includes that subtitle, in the selected order.
 
 #### Scenario: Persistent limit

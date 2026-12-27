@@ -1,18 +1,26 @@
 ## ADDED Requirements
 
 ### Requirement: Block by YouTube
-The system SHALL stop requesting videos when YouTube rejects the requests of the user, and explain it without recommending unsupported actions.
+The system SHALL try a request that YouTube blocks once more after the configured wait and, if it is blocked again, stop requesting videos and explain it without recommending unsupported actions.
 
 #### Scenario: Bot check
 - **WHEN** YouTube asks to confirm that the user is not a bot
-- **THEN** the error says that YouTube is rejecting requests for now and recommends trying again later, without mentioning cookies.
+- **THEN** the status shows the wait, and the same video is requested once more when it ends.
+
+#### Scenario: Temporary block
+- **WHEN** the request after the wait succeeds
+- **THEN** the video is processed and the queue continues normally.
+
+#### Scenario: Persistent block
+- **WHEN** the request after the wait is also blocked
+- **THEN** no more requests are made, and the error says that YouTube is rejecting requests for now and recommends trying again later, without mentioning cookies.
 
 #### Scenario: Too many requests
 - **WHEN** inspecting a video or a playlist fails because of a limited session or HTTP 429
 - **THEN** it is handled like the bot check.
 
 #### Scenario: Remaining entries
-- **WHEN** an entry of a queue receives the block
+- **WHEN** an entry of a queue is still blocked after its retry
 - **THEN** that entry is reported as failed, and the following ones are not requested and are reported as not processed.
 
 #### Scenario: Repeated list
@@ -20,22 +28,26 @@ The system SHALL stop requesting videos when YouTube rejects the requests of the
 - **THEN** the videos already downloaded are skipped and the others are processed.
 
 ### Requirement: Pace of a queue
-The system SHALL wait 10 seconds between the entries of a queue that need requests to YouTube.
+The system SHALL pause for the configured time between the entries of a queue that need requests to YouTube.
 
 #### Scenario: Next video
 - **WHEN** a video of a queue finishes, fails or is omitted and another one must be requested
-- **THEN** the status shows the wait before the next one starts.
+- **THEN** the status shows the pause before the next one starts.
 
 #### Scenario: Archived entries
 - **WHEN** an entry is already archived
-- **THEN** there is no wait for it.
+- **THEN** there is no pause for it.
 
 #### Scenario: Individual video
 - **WHEN** only one video is requested
-- **THEN** there is no wait.
+- **THEN** there is no pause.
+
+#### Scenario: Pause disabled
+- **WHEN** the configured pause is 0 seconds
+- **THEN** the next video starts immediately.
 
 #### Scenario: Cancelled wait
-- **WHEN** the user cancels during the wait
+- **WHEN** the user cancels during a pause or during the wait after a block
 - **THEN** the session stops immediately and earlier results are retained.
 
 ## MODIFIED Requirements
@@ -44,7 +56,7 @@ The system SHALL wait 10 seconds between the entries of a queue that need reques
 The system SHALL process videos in queue order and report progress and individual outcomes.
 
 #### Scenario: Entry failure
-- **WHEN** an individual video fails for a reason other than a block by YouTube and the session can continue
+- **WHEN** an individual video fails for a reason other than a persistent block by YouTube and the session can continue
 - **THEN** the failure is reported and remaining entries are processed.
 
 #### Scenario: Completed with failures

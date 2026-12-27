@@ -12,20 +12,32 @@ In the code: each entry of a queue is inspected before looking at the archive, s
 
 ### Waits
 
-| Wait | Value | Reason |
-|---|---|---|
-| Before retrying a subtitle | 60 seconds, once | In [yt-dlp#13831](https://github.com/yt-dlp/yt-dlp/issues/13831), shorter waits still failed |
-| Between videos of a queue | 10 seconds | Lower end of the 10 to 20 seconds of the `sleep` preset of yt-dlp |
+| Setting | Default | Range | Reason |
+|---|---|---|---|
+| Wait before trying again | 60 seconds | 10 to 3600 | In [yt-dlp#13831](https://github.com/yt-dlp/yt-dlp/issues/13831), shorter waits still failed; a block can last an hour |
+| Pause between videos | 10 seconds | 0 to 600 | Lower end of the 10 to 20 seconds of the `sleep` preset of yt-dlp |
 
-YouTube does not publish its limits, so these values reduce the risk but do not guarantee anything. They are constants, not settings: the application is for users who should not need to know them.
+YouTube does not publish its limits, so the defaults reduce the risk but do not guarantee anything. That is why both are settings. They are whole seconds.
 
-If the retry also fails, the limit is considered persistent: the following subtitles of the session are requested once, without waiting. Otherwise, a long list could wait one minute per subtitle for nothing.
+One value serves the retry of a subtitle and the retry of a blocked video: both answer the same question, how long to leave YouTube alone, and two almost equal fields would be harder to understand.
 
-### The queue stops after a block
+If the retry of a subtitle also fails, the limit is considered persistent: the following subtitles of the session are requested once, without waiting. Otherwise, a long list could wait one minute per subtitle for nothing.
 
-The bot check, the limited session and HTTP 429 while inspecting a video affect every entry. Continuing adds requests while YouTube is rejecting them. Waiting inside the application was rejected, because the block can last an hour or more and its duration is unknown.
+### One retry after a block, and then stop
 
-The entry that received the block is reported as failed, and the following ones as not processed. Repeating the list later continues with them, because the finished ones are in the archive.
+The bot check, the limited session and HTTP 429 while inspecting a video or a playlist are handled like the 429 of a subtitle: wait, and try the same request again, once. An immediate retry is not used, because it adds a request while YouTube is rejecting them.
+
+If the retry is also blocked, the queue stops: the block affects every entry, and each new request can extend it. That entry is reported as failed and the following ones as not processed. Repeating the list later continues with them, because the finished ones are in the archive.
+
+If the retry succeeds, the queue continues normally, and a later block of another entry has its own retry.
+
+### Advanced settings
+
+- **Same Change:** the waits must be configurable, so they need the window, and the window has little reason to exist without them. The implementation can still be divided into two Pull Requests: first the window with the two existing controls, then the limits and their settings.
+- **Button:** "Advanced settings..." takes the place that the two controls leave, next to "Maximum quality" and "Format". These are options of the download, while the buttons of the header are about the application. The header was the alternative.
+- **Save and Cancel:** the number fields can hold an invalid value while the user types, so the changes are applied together with "Save". "Restore defaults" only fills in the four fields; nothing changes until "Save".
+- **During a download:** the window can be used, but a session keeps the values that it started with.
+- **Impersonation profiles:** they are known some seconds after startup. An open window receives them without losing the changes of the user.
 
 ### A video without a subtitle is archived
 

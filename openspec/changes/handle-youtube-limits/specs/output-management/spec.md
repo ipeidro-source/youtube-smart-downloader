@@ -75,5 +75,5 @@ The system SHALL retain local session reports and a latest-report copy, distingu
 - **THEN** its result includes the language and the reason, separately from the subtitles that the video does not offer.
 
 #### Scenario: Stopped queue
-- **WHEN** a queue stops because of a block by YouTube
+- **WHEN** a queue stops because of a persistent block by YouTube
 - **THEN** the report lists the entries not processed and its final state says that the session was stopped.
