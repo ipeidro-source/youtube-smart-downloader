@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .languages import LANGUAGE_NAMES
+from .limits import FRAGMENT_RETRY_SECONDS, RETRY_WAIT, VIDEO_PAUSE
 from .requests import TimeRange
 
 LANGUAGES = {
@@ -22,7 +23,15 @@ LANGUAGES = {
     "original": "Original / default",
     "auto": "Automatic",
 }
+SUBTITLE_FORMATS = frozenset({"srt", "vtt", "ttml", "srv3", "json3"})
+FRAGMENT_RETRY_ARGS = ("--retry-sleep", f"fragment:{FRAGMENT_RETRY_SECONDS}")
 NO_AUDIO_TRACKS = "No independent audio tracks"
+
+# Names of controls that the messages also mention.
+ADVANCED_SETTINGS_LABEL = "Advanced settings"
+MISSING_AUDIO_LABEL = "If no requested audio"
+FALLBACK_LABEL = "Use original/default"
+IMPERSONATION_LABEL = "Impersonation"
 QUALITY = {"best": None, "1080": 1080, "720": 720, "480": 480}
 
 
@@ -96,6 +105,8 @@ class Preferences:
     automatic_subtitles: bool = False
     container: str = "mkv"
     impersonation: str = "auto"
+    retry_wait_seconds: int = RETRY_WAIT.default
+    video_pause_seconds: int = VIDEO_PAUSE.default
 
     @property
     def requested_audio(self) -> tuple[str, ...]:
@@ -106,6 +117,10 @@ class Preferences:
         """Raise ValueError if any choice is invalid or inconsistent."""
         if not valid_impersonation(self.impersonation):
             raise ValueError("Invalid impersonation profile")
+        if not RETRY_WAIT.valid(self.retry_wait_seconds):
+            raise ValueError("Invalid wait before trying again")
+        if not VIDEO_PAUSE.valid(self.video_pause_seconds):
+            raise ValueError("Invalid pause between videos")
         if not self.requested_audio or any(
             not valid_language(x, audio=True) for x in self.requested_audio
         ):
@@ -227,12 +242,11 @@ def _audio_tracks(formats: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _language_label(language: str) -> str:
     names = {normalize_language(code): name for code, name in LANGUAGE_NAMES.items()}
-    name = names.get(normalize_language(language))
-    return f"{name} [{language}]" if name else language
+    return names.get(normalize_language(language)) or language
 
 
 def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ...]) -> str:
-    """Explain why no requested audio language could be selected."""
+    """Explain why no requested audio language could be selected, and what to change."""
     tracks = _audio_tracks(formats)
     if not tracks:
         return NO_AUDIO_TRACKS
@@ -242,22 +256,31 @@ def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ..
         # The names say "any region", which is not true of a track with a generic label.
         label = _language_label(language).replace("any region", "no region")
         available.setdefault(normalize_language(language), label or "unknown language")
-    reason = (
-        f"Requested audio languages not available: {', '.join(map(_language_label, requested))}. "
-        f"Available: {', '.join(available[code] for code in sorted(available))}"
-    )
+    lines = [
+        f"This video has no {' or '.join(map(_language_label, requested))} audio. "
+        f"It has: {', '.join(available[code] for code in sorted(available))}."
+    ]
     generic = dict.fromkeys(
         base
         for base, separator, _region in (normalize_language(x).partition("-") for x in requested)
         if separator and base in available
+    )
+    change_policy = (
+        f'In {ADVANCED_SETTINGS_LABEL}, set "{MISSING_AUDIO_LABEL}" to "{FALLBACK_LABEL}".'
     )
     if generic:
         options = " or ".join(
             f'"{name if "any region" in name else name + " (any region)"}"'
             for name in (LANGUAGE_NAMES.get(base, base) for base in generic)
         )
-        reason += f". To accept any region, request {options}"
-    return reason
+        lines += [
+            "To download it, do one of these:",
+            f"• Choose {options} as the audio language.",
+            f"• {change_policy}",
+        ]
+    else:
+        lines += ["To download it:", f"• {change_policy}"]
+    return "\n".join(lines)
 
 
 def select_audio(formats: list[dict[str, Any]], language: str) -> AudioChoice:
@@ -353,6 +376,7 @@ def download_args(
         "--continue",
         "--no-overwrites",
         "--abort-on-error",
+        *FRAGMENT_RETRY_ARGS,
         "--windows-filenames",
         "--keep-video",
         "-P",
@@ -428,9 +452,7 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
             keys.sort(key=lambda k: normalize_language(k) != normalize_language(requested))
             for key in keys:
                 formats = [
-                    f
-                    for f in candidates[key]
-                    if f.get("url") and f.get("ext") in {"srt", "vtt", "ttml", "srv3", "json3"}
+                    f for f in candidates[key] if f.get("url") and f.get("ext") in SUBTITLE_FORMATS
                 ]
                 if formats:
                     selected = {"language": key, "source": source, "formats": formats}

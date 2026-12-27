@@ -69,6 +69,8 @@ def test_preference_write_error_is_shown_without_aborting_callback(
     app.audio_languages = ["es"]
     app.subtitle_languages = []
     app.managed_tools_offered = False
+    app.retry_wait_seconds = 60
+    app.video_pause_seconds = 10
     App._save(app)
     warning.assert_called_once()
     app._log.assert_called_once()
@@ -171,6 +173,8 @@ def test_ambiguous_link_requires_scope_choice(
         output_container=value("mp4"),
         impersonation=value("auto"),
         missing=value("skip"),
+        retry_wait_seconds=90,
+        video_pause_seconds=0,
         quality=value("best"),
         subfolder=value(True),
         _save=Mock(),
@@ -245,6 +249,8 @@ def test_txt_name_is_forwarded_to_the_download_job(
         output_container=value("mp4"),
         impersonation=value("auto"),
         missing=value("skip"),
+        retry_wait_seconds=90,
+        video_pause_seconds=0,
         quality=value("best"),
         subfolder=value(True),
         _save=Mock(),
@@ -256,7 +262,9 @@ def test_txt_name_is_forwarded_to_the_download_job(
     # The job runs the executable that the tool check approved.
     assert create.call_args.kwargs == {"tools": ToolPaths(yt_dlp="/checked/yt-dlp")}
     assert engine.download.call_args.kwargs["batch_name"] == "My links"
-    assert engine.download.call_args.args[3].playlist_subfolder
+    prefs = engine.download.call_args.args[3]
+    assert prefs.playlist_subfolder
+    assert (prefs.retry_wait_seconds, prefs.video_pause_seconds) == (90, 0)
 
 
 def test_editing_the_input_clears_the_previous_txt_name() -> None:

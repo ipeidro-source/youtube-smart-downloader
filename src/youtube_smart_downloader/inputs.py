@@ -19,6 +19,11 @@ class YouTubeInput:
     video_url: str = ""
     playlist_url: str = ""
 
+    @property
+    def video_id(self) -> str:
+        """Identifier of the video, or an empty text for a playlist."""
+        return self.video_url.rpartition("v=")[2]
+
 
 def classify_url(url: str) -> YouTubeInput:
     """Identify the video or playlist of a link. Raise ValueError if it has none."""

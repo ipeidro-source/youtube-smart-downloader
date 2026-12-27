@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from youtube_smart_downloader import settings
+from youtube_smart_downloader.limits import RETRY_WAIT, VIDEO_PAUSE
 
 
 @pytest.fixture
@@ -91,3 +92,27 @@ def test_legacy_spanish_setup_adopts_new_initial_languages(config: Path) -> None
     assert data["audio_languages"] == ["es-ES", "en"]
     assert data["default_audio"] == "es-ES"
     assert data["subtitle_languages"] == ["es", "en"]
+
+
+def test_settings_of_an_earlier_version_get_the_default_waits(config: Path) -> None:
+    config.write_text('{"missing": "fallback", "impersonation": "chrome"}', encoding="utf-8")
+    data = settings.load()
+    assert data["retry_wait_seconds"] == RETRY_WAIT.default
+    assert data["video_pause_seconds"] == VIDEO_PAUSE.default
+    assert data["missing"] == "fallback" and data["impersonation"] == "chrome"
+
+
+@pytest.mark.parametrize("wait", [9, 3601, "60", 60.0, True, None])
+def test_wait_out_of_range_is_replaced_alone(config: Path, wait: object) -> None:
+    config.write_text(
+        json.dumps({"retry_wait_seconds": wait, "video_pause_seconds": 0}), encoding="utf-8"
+    )
+    data = settings.load()
+    assert data["retry_wait_seconds"] == RETRY_WAIT.default
+    assert data["video_pause_seconds"] == 0
+
+
+def test_waits_round_trip(config: Path) -> None:
+    settings.save({"retry_wait_seconds": 3600, "video_pause_seconds": 600})
+    data = settings.load()
+    assert (data["retry_wait_seconds"], data["video_pause_seconds"]) == (3600, 600)

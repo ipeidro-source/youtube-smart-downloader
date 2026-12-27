@@ -20,6 +20,8 @@ class DownloadReport(TypedDict):
     archived: list[str]
     omitted: list[str]
     failed: list[str]
+    incomplete: list[str]
+    not_processed: list[str]
     items: list[dict[str, Any]]
     directory: str
     state: str
@@ -94,3 +96,10 @@ def archive_clip(directory: Path, video_id: str, time_range: TimeRange) -> None:
     archive = read_clip_archive(directory)
     archive.add(clip_key(video_id, time_range))
     atomic_text(directory / ".ytsd-clips.txt", "\n".join(sorted(archive)) + "\n")
+
+
+def is_archived(directory: Path, video_id: str, time_range: TimeRange | None) -> bool:
+    """Tell whether the video, or that part of it, was already downloaded to the directory."""
+    if time_range:
+        return clip_key(video_id, time_range) in read_clip_archive(directory)
+    return "youtube " + video_id in read_archive(directory)

@@ -19,7 +19,8 @@ import customtkinter as ctk
 
 from . import APP_NAME, __version__
 from .about import AboutWindow
-from .core import LANGUAGES, Preferences
+from .advanced_view import AdvancedSettings, AdvancedWindow
+from .core import ADVANCED_SETTINGS_LABEL, LANGUAGES, Preferences
 from .dialogs import dialog_open, filedialog, messagebox
 from .engine import Cancelled, DownloadEngine
 from .inputs import classify_url, parse_text_links
@@ -28,6 +29,7 @@ from .languages import LANGUAGE_NAMES
 from .managed_tools import ManagedTool, ToolChanges, install_releases, recovery_options
 from .requests import DownloadRequest, parse_time_range
 from .settings import load, save
+from .storage import DownloadReport
 from .tool_releases import (
     WAITING_PERIOD,
     ManagedError,
@@ -91,6 +93,25 @@ def age_text(age: timedelta) -> str:
     return f"{count} {unit}{'' if count == 1 else 's'}"
 
 
+def session_summary(report: DownloadReport) -> str:
+    """Count the results of a session and explain the ones that are not complete."""
+    lines = [
+        f"{'Stopped' if report['not_processed'] else 'Completed'}: "
+        f"{len(report['downloaded'])} downloaded; "
+        f"{len(report['archived'])} already archived; "
+        f"{len(report['omitted'])} skipped; {len(report['failed'])} errors."
+    ]
+    if report["incomplete"]:
+        lines.append(f"Downloaded without some subtitles: {len(report['incomplete'])}.")
+    if report["not_processed"]:
+        lines.append(f"Not processed: {len(report['not_processed'])}.")
+    if report["error"]:
+        lines.append(report["error"])
+    if report["not_processed"]:
+        lines.append("Repeat the same list later to continue with the remaining videos.")
+    return "\n".join([*lines, f"Report: {report['report_path']}"])
+
+
 def size_text(release: Release) -> str:
     """Approximate download size."""
     return f"about {max(1, round(release.size / 1_000_000))} MB"
@@ -120,6 +141,8 @@ class App(ctk.CTk):
         self.check_worker: threading.Thread | None = None
         self._about_window: AboutWindow | None = None
         self._tools_window: ToolsWindow | None = None
+        self._advanced_window: AdvancedWindow | None = None
+        self.impersonation_profiles: list[str] = []
         self.title(APP_NAME)
         icon_directory = Path(__file__).with_name("assets")
         self._app_icon = tk.PhotoImage(file=str(icon_directory / "app-icon.png"))
@@ -148,6 +171,8 @@ class App(ctk.CTk):
         self.output_container = tk.StringVar(value=data["container"])
         self.impersonation = tk.StringVar(value=data["impersonation"])
         self.missing = tk.StringVar(value=str(data.get("missing") or "skip"))
+        self.retry_wait_seconds = int(data["retry_wait_seconds"])
+        self.video_pause_seconds = int(data["video_pause_seconds"])
         self.quality = tk.StringVar(value=str(data.get("quality") or "best"))
         self.subfolder = tk.BooleanVar(value=bool(data.get("playlist_subfolder", True)))
         self.managed_tools_offered = bool(data["managed_tools_offered"])
@@ -277,15 +302,10 @@ class App(ctk.CTk):
         self._render_tracks()
         options = ctk.CTkFrame(main, fg_color="transparent")
         options.pack(fill="x", pady=(0, 8))
-        options.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="options")
-        for column, title in enumerate(
-            ("Maximum quality", "Format", "If no requested audio", "Impersonation")
-        ):
+        options.grid_columnconfigure((0, 1, 2), weight=1, uniform="options")
+        for column, title in enumerate(("Maximum quality", "Format")):
             ctk.CTkLabel(options, text=title, height=22, anchor="w").grid(
-                row=0,
-                column=column,
-                sticky="ew",
-                padx=(0, 8) if column < 3 else 0,
+                row=0, column=column, sticky="ew", padx=(0, 8)
             )
         self.quality_menu = ctk.CTkOptionMenu(
             options,
@@ -301,26 +321,9 @@ class App(ctk.CTk):
         ctk.CTkOptionMenu(options, values=["mkv", "mp4"], variable=self.output_container).grid(
             row=1, column=1, sticky="ew", padx=(0, 8)
         )
-        self.missing_menu = ctk.CTkOptionMenu(
-            options,
-            values=["Skip video", "Use original/default"],
-            command=lambda label: self.missing.set("skip" if label == "Skip video" else "fallback"),
-        )
-        self.missing_menu.grid(row=1, column=2, sticky="ew", padx=(0, 8))
-        self.missing_menu.set(
-            "Skip video" if self.missing.get() == "skip" else "Use original/default"
-        )
-        self.impersonation_menu = ctk.CTkOptionMenu(
-            options,
-            values=["Automatic"],
-            command=lambda label: self.impersonation.set(
-                "auto" if label == "Automatic" else label.lower()
-            ),
-        )
-        self.impersonation_menu.grid(row=1, column=3, sticky="ew")
-        self.impersonation_menu.set(
-            "Automatic" if self.impersonation.get() == "auto" else self.impersonation.get().title()
-        )
+        ctk.CTkButton(
+            options, text=f"{ADVANCED_SETTINGS_LABEL}...", command=self._show_advanced
+        ).grid(row=1, column=2, sticky="ew")
         actions = ctk.CTkFrame(main, fg_color="transparent")
         actions.pack(fill="x", pady=(0, 8))
         self.start_button = ctk.CTkButton(actions, text="Download", command=self._start)
@@ -351,6 +354,38 @@ class App(ctk.CTk):
             self._about_window.focus_set()
             return
         self._about_window = AboutWindow(self)
+
+    def _show_advanced(self) -> None:
+        if self.closing:
+            return
+        if self._advanced_window is not None and self._advanced_window.winfo_exists():
+            self._advanced_window.lift()
+            self._advanced_window.focus_set()
+            return
+        self._advanced_window = AdvancedWindow(
+            self,
+            AdvancedSettings(
+                self.missing.get(),
+                self.impersonation.get(),
+                self.retry_wait_seconds,
+                self.video_pause_seconds,
+            ),
+            self.impersonation_profiles,
+            self._save_advanced,
+        )
+
+    def _save_advanced(self, settings: AdvancedSettings) -> None:
+        """Keep the values for the next download. A running one has its own copy."""
+        self.missing.set(settings.missing)
+        self.impersonation.set(settings.impersonation)
+        self.retry_wait_seconds = settings.retry_wait_seconds
+        self.video_pause_seconds = settings.video_pause_seconds
+        self._save()
+
+    def _set_impersonation_profiles(self, profiles: list[str]) -> None:
+        self.impersonation_profiles = profiles
+        if self._advanced_window is not None and self._advanced_window.winfo_exists():
+            self._advanced_window.set_profiles(profiles)
 
     def _show_tools(self) -> None:
         if self.closing:
@@ -706,6 +741,8 @@ class App(ctk.CTk):
                     "container": self.output_container.get(),
                     "impersonation": self.impersonation.get(),
                     "missing": self.missing.get(),
+                    "retry_wait_seconds": self.retry_wait_seconds,
+                    "video_pause_seconds": self.video_pause_seconds,
                     "quality": self.quality.get(),
                     "playlist_subfolder": self.subfolder.get(),
                     "managed_tools_offered": self.managed_tools_offered,
@@ -779,6 +816,8 @@ class App(ctk.CTk):
             automatic_subtitles=self.automatic_subtitles.get(),
             container=self.output_container.get(),
             impersonation=self.impersonation.get(),
+            retry_wait_seconds=self.retry_wait_seconds,
+            video_pause_seconds=self.video_pause_seconds,
         )
         try:
             prefs.validate()
@@ -1037,9 +1076,7 @@ class App(ctk.CTk):
                     if not self.closing:
                         self._tools_local(event[1], event[2])
                 elif kind == "impersonation_targets":
-                    self.impersonation_menu.configure(
-                        values=["Automatic", *[name.title() for name in event[1]]]
-                    )
+                    self._set_impersonation_profiles(event[1])
                 elif kind == "tools_updates":
                     if not self.closing:
                         self._tools_updates(event[1], event[2])
@@ -1055,7 +1092,8 @@ class App(ctk.CTk):
                         else:
                             self._close()
                 elif kind == "status":
-                    self.status_label.configure(text=event[1][:160])
+                    # A message can have more lines; the log shows them all.
+                    self.status_label.configure(text=event[1].partition("\n")[0][:160])
                     self._log(event[1])
                 elif kind == "progress":
                     _, n, total, percentage = event
@@ -1067,16 +1105,18 @@ class App(ctk.CTk):
                 elif kind == "done":
                     report = event[1]
                     self._set_busy(False)
-                    self.bar.set(1)
-                    summary = (
-                        f"Completed: {len(report['downloaded'])} downloaded; "
-                        f"{len(report['archived'])} already archived; "
-                        f"{len(report['omitted'])} skipped; {len(report['failed'])} errors.\n"
-                        f"Report: {report['report_path']}"
-                    )
+                    if not report["not_processed"]:
+                        self.bar.set(1)
+                    summary = session_summary(report)
                     self._log(summary)
                     self.status_label.configure(
-                        text="Finished with errors" if report["failed"] else "Finished"
+                        text="Stopped: YouTube is rejecting requests"
+                        if report["not_processed"]
+                        else "Finished with errors"
+                        if report["failed"]
+                        else "Finished; some subtitles are missing"
+                        if report["incomplete"]
+                        else "Finished"
                     )
                     if not self.closing:
                         messagebox.showinfo("Download report", summary)

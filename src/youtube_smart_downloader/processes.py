@@ -13,9 +13,20 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
+_EXIT_SECONDS = 1
+"""Time for a process that was already finishing when taskkill could not stop it."""
+
 
 class Cancelled(Exception):
     """The operation was cancelled and its child processes have been stopped."""
+
+
+def _exits(process: subprocess.Popen[str]) -> bool:
+    try:
+        process.wait(timeout=_EXIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
 
 
 class ProcessRunner:
@@ -42,7 +53,7 @@ class ProcessRunner:
                     creationflags=subprocess.CREATE_NO_WINDOW,
                     check=False,
                 )
-                if result.returncode and process.poll() is None:
+                if result.returncode and not _exits(process):
                     process.kill()
                     process.wait(timeout=5)
                     detail = result.stderr.decode(errors="replace")[-300:]
