@@ -108,3 +108,11 @@ The system SHALL explain why a video is omitted for lack of audio, distinguishin
 #### Scenario: No independent audio
 - **WHEN** a video has no independent audio tracks
 - **THEN** the reason is that there are no independent audio tracks.
+
+#### Scenario: What to change
+- **WHEN** a video with independent audio tracks is omitted because none of the requested languages is available
+- **THEN** the reason also says that "Use original/default", in "If no requested audio" of the advanced settings, downloads it with its original audio.
+
+#### Scenario: Nothing to change
+- **WHEN** the video has no independent audio tracks
+- **THEN** the reason does not suggest that setting, because it would not help.

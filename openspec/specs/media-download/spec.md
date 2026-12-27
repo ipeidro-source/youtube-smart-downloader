@@ -33,6 +33,10 @@ The system SHALL acquire the selected independent video and audio streams using 
 - **WHEN** YouTube requires an account to access the video
 - **THEN** the video fails, because the application does not sign in or import cookies.
 
+#### Scenario: Failed acquisition
+- **WHEN** acquiring the media or a subtitle fails
+- **THEN** the original error is reported and the video is not inspected again until the user retries.
+
 ### Requirement: Video quality
 The system SHALL offer best available, 1080p, 720p and 480p video quality preferences and respect a selected maximum resolution.
 

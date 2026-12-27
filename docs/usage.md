@@ -56,7 +56,7 @@ The languages come from the labels of YouTube. The application does not listen t
 
 They are optional and are embedded in the file, not saved separately. Published subtitles are always preferred. **Allow automatic subtitles** also accepts the ones that YouTube generates or translates automatically, whose quality varies. Subtitles do not have to match the audio languages.
 
-If YouTube does not deliver a subtitle, the video is saved without it, and the log, the summary and the report say which one is missing. To try it again, download the video to another folder, because this one records it as downloaded.
+If YouTube does not deliver a subtitle, the video is saved without it, the log and the report say which one is missing, and the summary shows how many videos are affected. To try it again, download the video to another folder, because this one records it as downloaded.
 
 ## Choose quality and format
 
