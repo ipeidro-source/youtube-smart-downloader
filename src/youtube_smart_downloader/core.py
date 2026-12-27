@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from .languages import LANGUAGE_NAMES
 from .requests import TimeRange
 
 LANGUAGES = {
@@ -21,6 +22,7 @@ LANGUAGES = {
     "original": "Original / default",
     "auto": "Automatic",
 }
+NO_AUDIO_TRACKS = "No independent audio tracks"
 QUALITY = {"best": None, "1080": 1080, "720": 720, "480": 480}
 
 
@@ -154,8 +156,16 @@ def safe_name(value: str) -> str:
     return name
 
 
+def _is_hls(track: dict[str, Any]) -> bool:
+    return str(track.get("protocol") or "").startswith("m3u8")
+
+
 def select_video(formats: list[dict[str, Any]], quality: str) -> str | None:
-    """Return the best video-only format within the quality limit, if there is one."""
+    """Return the best video-only format within the quality limit, if there is one.
+
+    HLS goes after the other formats of the same height and frame rate: it is stored as
+    MPEG-TS, and FFmpeg can fail to merge it.
+    """
     ceiling = QUALITY[quality]
     options = [
         f
@@ -167,7 +177,9 @@ def select_video(formats: list[dict[str, Any]], quality: str) -> str | None:
     ]
     if not options:
         return None
-    options.sort(key=lambda f: (f.get("height") or 0, f.get("fps") or 0, f.get("tbr") or 0))
+    options.sort(
+        key=lambda f: (f.get("height") or 0, f.get("fps") or 0, not _is_hls(f), f.get("tbr") or 0)
+    )
     return str(options[-1]["format_id"])
 
 
@@ -203,21 +215,60 @@ def _original_track(track: dict[str, Any]) -> bool:
     )
 
 
-def select_audio(formats: list[dict[str, Any]], language: str) -> AudioChoice:
-    """Select ONE audio-only format. No silent fallback for a specified language.
-
-    Generic 'es' cannot establish Spain vs LatAm; reject it for the Spain-specific
-    selection unless no region is requested. Missing language metadata is not proof.
-    """
-    tracks = [
+def _audio_tracks(formats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
         f
         for f in formats
         if f.get("acodec") not in {None, "none"}
         and f.get("vcodec") == "none"
         and f.get("format_id")
     ]
+
+
+def _language_label(language: str) -> str:
+    names = {normalize_language(code): name for code, name in LANGUAGE_NAMES.items()}
+    name = names.get(normalize_language(language))
+    return f"{name} [{language}]" if name else language
+
+
+def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ...]) -> str:
+    """Explain why no requested audio language could be selected."""
+    tracks = _audio_tracks(formats)
     if not tracks:
-        return AudioChoice(None, "?", "No independent audio tracks", False)
+        return NO_AUDIO_TRACKS
+    available: dict[str, str] = {}
+    for track in tracks:
+        language = str(track.get("language") or "")
+        # The names say "any region", which is not true of a track with a generic label.
+        label = _language_label(language).replace("any region", "no region")
+        available.setdefault(normalize_language(language), label or "unknown language")
+    reason = (
+        f"Requested audio languages not available: {', '.join(map(_language_label, requested))}. "
+        f"Available: {', '.join(available[code] for code in sorted(available))}"
+    )
+    generic = dict.fromkeys(
+        base
+        for base, separator, _region in (normalize_language(x).partition("-") for x in requested)
+        if separator and base in available
+    )
+    if generic:
+        options = " or ".join(
+            f'"{name if "any region" in name else name + " (any region)"}"'
+            for name in (LANGUAGE_NAMES.get(base, base) for base in generic)
+        )
+        reason += f". To accept any region, request {options}"
+    return reason
+
+
+def select_audio(formats: list[dict[str, Any]], language: str) -> AudioChoice:
+    """Select ONE audio-only format. No silent fallback for a specified language.
+
+    Generic 'es' cannot establish Spain vs LatAm; reject it for the Spain-specific
+    selection unless no region is requested. Missing language metadata is not proof.
+    """
+    tracks = _audio_tracks(formats)
+    if not tracks:
+        return AudioChoice(None, "?", NO_AUDIO_TRACKS, False)
 
     if language not in {"auto", "original"}:
         choices = [f for f in tracks if language_matches(str(f.get("language") or ""), language)]

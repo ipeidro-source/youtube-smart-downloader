@@ -31,6 +31,7 @@ The pure modules only import each other. The interface decides nothing about for
 | engine.py | One job: metadata, acquisition, assembly, validation and report |
 | subtitles.py | Cue clipping and timestamp adjustment |
 | processes.py | External process execution and cancellation |
+| ffmpeg_output.py | Reason of an FFmpeg failure, without private data |
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
 | tool_source.py | Chosen source of each tool, state files, integrity and retention of managed copies |
@@ -87,7 +88,7 @@ Concurrent writers to one destination are not coordinated by an interprocess arc
 
 ## Media policy
 
-The output has one independent video stream and at least one independent audio stream. Formats that YouTube offers only combined are not used.
+The output has one independent video stream and at least one independent audio stream. Formats that YouTube offers only combined are not used. The video is chosen by height, frame rate and bitrate; at the same height and frame rate, HLS goes after the other formats, because FFmpeg can fail to merge its MPEG-TS packets.
 
 | Stream | MKV | MP4 |
 |---|---|---|
@@ -106,7 +107,7 @@ The language of each track is written twice: the ISO 639-2 code for the players,
 - Programs run with argument lists, without a shell, and by absolute path.
 - Ignore the personal yt-dlp configuration.
 - Download or change a tool only after the user confirms it.
-- When a program fails, the error names it without its path.
+- When a program fails, the error names it without its path. The errors of FFmpeg are shown without folders or URLs.
 
 ## Persistence
 

@@ -21,7 +21,7 @@ Alternative rejected: excluding HLS completely. It would lower the resolution, o
 
 ### The FFmpeg reason comes from the verbose output of yt-dlp
 
-The download runs with `--verbose`. Its output includes command lines, private paths and signed URLs, so it is not shown or stored: only the recognized FFmpeg error lines are added to the error, after removing paths and URLs.
+The download runs with `--verbose`. Its output includes command lines, private paths and signed URLs, so it is not shown or stored: only the recognized FFmpeg error lines are added to the error, after removing paths and URLs. yt-dlp also passes `-loglevel repeat+level+info` to the FFmpeg merge, so that each line has its level and the errors are recognized by it and not by their text.
 
 Alternatives rejected:
 
