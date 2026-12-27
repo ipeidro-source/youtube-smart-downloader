@@ -110,6 +110,7 @@ class DownloadEngine:
     ) -> str:
         """Run yt-dlp. With a work folder, explain also the failures of FFmpeg."""
         challenge_failed = False
+        error_reported = False
         merge_error = ""
         ffmpeg_errors = ErrorCollector(workdir) if workdir else None
         if ffmpeg_errors:
@@ -118,7 +119,8 @@ class DownloadEngine:
             arguments = ["--verbose", "--ppa", f"Merger+ffmpeg_o:-loglevel {LOG_LEVEL}", *arguments]
 
         def on_line(line: str) -> None:
-            nonlocal challenge_failed, merge_error
+            nonlocal challenge_failed, error_reported, merge_error
+            error_reported = error_reported or line.startswith("ERROR:")
             if player_challenge_failed(line):
                 challenge_failed = True
             if ffmpeg_errors:
@@ -154,15 +156,23 @@ class DownloadEngine:
                 on_line=on_line,
             )
         except RuntimeError as exc:
-            if challenge_failed:
-                # Lead with the actionable cause; keep yt-dlp's own error for diagnosis.
-                raise RuntimeError(f"{PLAYER_CHALLENGE_HINT} Details: {exc}") from exc
+            error = str(exc)
             if ffmpeg_errors and merge_error:
                 # yt-dlp may try again after a failed merge, and end with an unrelated error.
-                final = ffmpeg_errors.explain(str(exc))
-                if _POSTPROCESSING_ERROR not in str(exc):
-                    final = f"{merge_error} Next attempt: {clean(str(exc), ffmpeg_errors.workdir)}"
-                raise RuntimeError(final) from exc
+                if _POSTPROCESSING_ERROR in error:
+                    raise RuntimeError(ffmpeg_errors.explain(error)) from exc
+                raise RuntimeError(
+                    f"{merge_error} Next attempt: {clean(error, ffmpeg_errors.workdir)}"
+                ) from exc
+            if ffmpeg_errors and not error_reported and " failed: " in error:
+                # Without an error line, the runner reports the last lines of the output. In
+                # verbose mode they can include private paths and signed URLs.
+                error = "yt-dlp failed: it stopped without reporting an error"
+            if challenge_failed:
+                # Lead with the actionable cause; keep yt-dlp's own error for diagnosis.
+                raise RuntimeError(f"{PLAYER_CHALLENGE_HINT} Details: {error}") from exc
+            if error != str(exc):
+                raise RuntimeError(error) from exc
             raise
 
     def _metadata(self, url: str, flat: bool = False) -> dict[str, Any]:
