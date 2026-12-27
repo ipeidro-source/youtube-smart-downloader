@@ -14,7 +14,7 @@ The three were seen in one session on Windows: a subtitle failed with 429, yt-dl
 - **No hidden attempts:** a failed download is reported without a new extraction by yt-dlp.
 - **Block by YouTube:** recognize it while inspecting or downloading, wait and try the same video again, once. If YouTube rejects it again, explain it in plain language and stop the queue. The entries that were not requested are reported as not processed.
 - **Pace of a queue:** pause between videos that need requests to YouTube. Entries already in the archive are recognized without any request, so repeating a stopped list goes straight to the pending ones.
-- **Advanced settings:** a new window, opened from the main one, with both waits and two existing controls that move there: "If no requested audio" and "Impersonation".
+- **Advanced settings:** a new window, opened from the main one, with both waits and two existing controls that move there: "If no requested audio" and "Impersonation". The main window shows a short text next to the button when any of them is not the default one.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -50,7 +50,6 @@ None.
 - Signing in, importing cookies, proxies or any way to avoid the limits of YouTube.
 - Downloading later only the missing subtitles (#47), and resuming a stopped queue automatically.
 - Settings for the number of retries, and moving other controls to the advanced settings.
-- A mark in the main window when an advanced setting is not the default one.
 - Retries of a complete partial file (#26).
 
 ## Constraints

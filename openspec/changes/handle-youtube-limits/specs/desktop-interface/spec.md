@@ -23,6 +23,10 @@ The system SHALL provide a window, opened from the main one, to configure the mi
 - **WHEN** the user restores the defaults
 - **THEN** the fields of this window show their default values, which are stored only if the user saves them.
 
+#### Scenario: Changed values
+- **WHEN** any stored value of this window is not its default
+- **THEN** the main window shows "Custom values" next to the button; with all the defaults, it shows nothing.
+
 #### Scenario: Active download
 - **WHEN** the user saves changes while a download is running
 - **THEN** that download keeps the values that it started with.
