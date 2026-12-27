@@ -9,6 +9,7 @@ documentation = [
   "CLAUDE.md",
   "SECURITY.md",
   "docs/architecture.md",
+  "docs/claude-project.md",
   "docs/development.md",
   "docs/status.md",
 ]
@@ -17,9 +18,10 @@ documentation = [
 #   always    on every run
 #   openspec  when openspec/ changes, and on full validation
 #   full      on full validation only
+#   heavy     on full validation, except pushes to main
 [jobs]
 workflows = "always"
 openspec = "openspec"
 test = "full"
 coverage = "full"
-windows-executable = "full"
+windows-executable = "heavy"

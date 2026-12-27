@@ -86,13 +86,15 @@ The CI workflow runs on pull requests to main, pushes to main, manual runs and r
 
 | Changes / invocation | Policy tests | OpenSpec | Four test environments and coverage | Windows executable, startup and packaging |
 |---|---|---|---|---|
-| Only README.md, AGENTS.md, docs/architecture.md, docs/development.md, docs/status.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
+| Only README.md, AGENTS.md, docs/architecture.md, docs/claude-project.md, docs/development.md, docs/status.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
 | Only recognized OpenSpec documents (approved config/schema/templates, capability spec.md, Change proposal/design/tasks/.openspec.yaml and delta specs, including archives) | Yes | Yes | No | No |
 | General documents plus openspec/ | Yes | Yes | No | No |
 | LICENSE, docs/PRIVACY.md, docs/THIRD_PARTY.md, docs/UNINSTALL.md | Yes | Yes | Yes | Yes |
 | Source, tests, scripts, dependencies, workflows, assets or any unlisted file | Yes | Yes | Yes | Yes |
 | Mixed with any full-validation path, detection uncertainty or empty comparison | Yes | Yes | Yes | Yes |
 | Manual, reusable (including release), tags or unsupported event | Yes | Yes | Yes | Yes |
+
+A push to `main` follows the same table, but only runs the test environment that measures coverage (Windows with Python 3.12) and does not build the executable. The Pull Request already checked the rest on the same content, because the ruleset requires an up-to-date branch. To repeat everything on `main`, run the CI workflow by hand.
 
 README.md is an explicit exception: the package build reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
 
@@ -102,7 +104,7 @@ The `CI result` job runs with `always()` after all jobs. It requires successful 
 
 ### Coverage
 
-There is no minimum coverage, but it must not drop. `coverage` takes the report of the tests on Windows with Python 3.12, shows it in the run summary and compares it with the latest `coverage-baseline` artifact of `main`. A Pull Request fails if line or branch coverage drops by more than 0.1 points. If there is no baseline, because none was published or it expired after 90 days, the job passes with a warning; the next full CI run on `main` publishes a new one.
+There is no minimum coverage, but it must not drop. `coverage` takes the report of the tests on Windows with Python 3.12, shows it in the run summary and compares it with the latest `coverage-baseline` artifact of `main`. A Pull Request fails if line or branch coverage drops by more than 0.1 points. If there is no baseline, because none was published or it expired after 90 days, the job passes with a warning; the next push to `main` that changes code publishes a new one.
 
 To accept a justified drop, state the reason in the Pull Request; the owner adds the label `coverage:accepted-drop` and re-runs the `coverage` job.
 
