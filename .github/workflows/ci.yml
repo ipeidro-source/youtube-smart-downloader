@@ -67,7 +67,8 @@ jobs:
 
   openspec:
     needs: changes
-    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.openspec != 'false') }}
+    # Also runs if the plan fails. With always(), a superseded run would not stop.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.openspec != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -84,7 +85,7 @@ jobs:
 
   test:
     needs: changes
-    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -144,7 +145,7 @@ jobs:
 
   coverage:
     needs: [changes, test]
-    if: ${{ always() && needs.test.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
+    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -198,7 +199,7 @@ jobs:
   windows-executable:
     timeout-minutes: 15
     needs: [changes, test]
-    if: ${{ always() && needs.test.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
+    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.full != 'false') }}
     runs-on: windows-2025
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
