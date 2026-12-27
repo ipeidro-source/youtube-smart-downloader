@@ -65,6 +65,7 @@ The identity of an individual link or a playlist entry is known before any reque
 
 - yt-dlp repeats a rejected fragment ten times without waiting. The application stops it at the first 429, for the media and for the subtitles, and makes the only retry itself.
 - yt-dlp also skips a lost fragment and ends successfully. For subtitles, `--abort-on-unavailable-fragments` avoids publishing an incomplete one. The same gap in HLS video already existed and is recorded in [#73](https://github.com/ipeidro-source/youtube-smart-downloader/issues/73).
+- The delta of `subtitle-selection` asked the summary for the missing subtitle and its reason, while `desktop-interface` asked only for how many videos. The owner chose the count, so the consolidated Specification of `subtitle-selection` differs from the delta in that sentence.
 
 ## Acceptance on Windows
 

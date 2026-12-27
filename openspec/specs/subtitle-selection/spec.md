@@ -62,7 +62,7 @@ The system SHALL embed selected available subtitles as selectable tracks, preser
 
 #### Scenario: Subtitle not downloaded
 - **WHEN** an available selected subtitle cannot be downloaded
-- **THEN** the video is published with the other selected tracks, and the log, the summary and the report say which subtitle is missing and why.
+- **THEN** the video is published with the other selected tracks, the log and the report say which subtitle is missing and why, and the summary counts the video.
 
 #### Scenario: Subtitle failure
 - **WHEN** a downloaded subtitle cannot be converted or embedded
