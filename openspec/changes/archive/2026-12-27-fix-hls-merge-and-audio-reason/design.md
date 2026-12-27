@@ -7,7 +7,7 @@ With yt-dlp 2026.12.12 and FFmpeg 6.1 on Linux, using local synthetic media:
 
 From the yt-dlp source code, not tested with YouTube: its HLS audio formats have no codec, so the application does not select them. The audio order does not need this change.
 
-**To confirm on Windows:** the log in #53 names stream 1, which is the audio track in the merge of the application. In the synthetic test the rejected stream is 0, the video. The manual check must use a video that failed before.
+**Accepted on Windows**, with the executable built by CI: a video affected by #53 was downloaded and merged, and a video with only generic Spanish audio was skipped for Spanish (Spain) with the new reason. The log in #53 names stream 1, the audio track in the merge of the application, while the synthetic test fails in stream 0, the video. That difference was not explained, because the original formats are not known.
 
 ## Decisions
 

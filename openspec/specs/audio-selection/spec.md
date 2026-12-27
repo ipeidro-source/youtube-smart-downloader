@@ -89,3 +89,22 @@ The system SHALL use source metadata for language evidence; original-audio verif
 #### Scenario: Automatic audio
 - **WHEN** Automatic is requested
 - **THEN** the selected independent track follows the extractor's reported language preference, then audio bitrate and total bitrate, and is not reported as verified original audio.
+
+### Requirement: Missing audio explanation
+The system SHALL explain why a video is omitted for lack of audio, distinguishing a video without independent audio tracks from one that lacks the requested languages.
+
+#### Scenario: Requested languages not available
+- **WHEN** a video is omitted because none of the requested audio languages is available, but it has independent audio tracks
+- **THEN** the reason says that the requested languages are not available and lists each available audio language once.
+
+#### Scenario: Generic track of a regional language
+- **WHEN** Spanish (Spain) is requested and the video offers a track labeled only as generic Spanish
+- **THEN** the video is still omitted, and the reason also mentions the "Spanish (any region)" option.
+
+#### Scenario: Tracks without language
+- **WHEN** the requested languages are not available and some audio tracks have no language label
+- **THEN** the reason lists them as unknown language.
+
+#### Scenario: No independent audio
+- **WHEN** a video has no independent audio tracks
+- **THEN** the reason is that there are no independent audio tracks.

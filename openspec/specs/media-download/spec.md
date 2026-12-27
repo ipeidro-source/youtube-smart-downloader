@@ -46,7 +46,15 @@ The system SHALL offer best available, 1080p, 720p and 480p video quality prefer
 
 #### Scenario: Ranking eligible video formats
 - **WHEN** multiple independent video formats are eligible under the selected quality preference
-- **THEN** selection favors the highest reported height, then frame rate, then total bitrate.
+- **THEN** selection favors the highest reported height, then frame rate, then formats that are not HLS, then total bitrate.
+
+#### Scenario: HLS with a higher bitrate
+- **WHEN** an HLS format and a direct format have the same height and frame rate, and HLS reports a higher bitrate
+- **THEN** the direct format is selected.
+
+#### Scenario: HLS with a higher resolution or frame rate
+- **WHEN** only an HLS format reaches the highest eligible height, or the highest frame rate at that height
+- **THEN** the HLS format is selected.
 
 #### Scenario: No eligible video
 - **WHEN** no independent video format satisfies the selected quality
