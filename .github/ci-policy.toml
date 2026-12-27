@@ -9,6 +9,7 @@ documentation = [
   "CLAUDE.md",
   "SECURITY.md",
   "docs/architecture.md",
+  "docs/claude-project.md",
   "docs/development.md",
   "docs/status.md",
 ]
