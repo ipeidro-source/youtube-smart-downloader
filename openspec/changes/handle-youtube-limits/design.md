@@ -29,6 +29,8 @@ The bot check, the limited session and HTTP 429 while inspecting a video or a pl
 
 If the retry is also blocked, the queue stops: the block affects every entry, and each new request can extend it. That entry is reported as failed and the following ones as not processed. Repeating the list later continues with them, because the finished ones are in the archive.
 
+The number of retries is a named constant and not a setting: it is a limit that protects the user, because more attempts can extend the block.
+
 If the retry succeeds, the queue continues normally, and a later block of another entry has its own retry.
 
 ### Advanced settings
