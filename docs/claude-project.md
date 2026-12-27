@@ -18,6 +18,15 @@ implement changes follow [AGENTS.md](../AGENTS.md).
 - Record technical decisions in GitHub (decision, Issue or documentation), not in the
   project memory.
 
+## Automated review
+
+When a thread of the project implements a change, "Automated review" in `AGENTS.md` applies:
+
+- The implementing thread opens the Pull Request, waits for a green CI and asks the project chat for a reviewer.
+- The project chat starts a new thread that follows `.claude/agents/pr-reviewer.md` from `main`. The reviewer sends its findings directly to the implementing thread and does not publish them in GitHub.
+- The same reviewer thread checks the corrections in the later reviews. It never implements them.
+- The owner is told when the verdict is `READY`, when the limit is reached or when a decision is needed.
+
 ## Language
 
 - Conversation in Spanish. Every repository artifact in English.
