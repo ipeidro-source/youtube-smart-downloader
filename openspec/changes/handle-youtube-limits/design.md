@@ -37,7 +37,7 @@ If the retry succeeds, the queue continues normally, and a later block of anothe
 
 - **Same Change:** the waits must be configurable, so they need the window, and the window has little reason to exist without them. The implementation can still be divided into two Pull Requests: first the window with the two existing controls, then the limits and their settings.
 - **Button:** "Advanced settings..." takes the place that the two controls leave, next to "Maximum quality" and "Format". These are options of the download, while the buttons of the header are about the application. The header was the alternative.
-- **Changed values:** the settings are no longer visible in the main window, so a forgotten change could be hard to explain. The text "Custom values" appears above the button, in the space of the labels, only when some value is not the default one.
+- **Where to change it:** the setting is no longer visible in the main window, so the reason of an omitted video names it: "To download it with its original audio, choose "Use original/default" in Advanced settings > If no requested audio". It goes after the suggestion of "any region", which keeps the requested language. A mark next to the button was rejected: the message appears when the setting matters.
 - **Save and Cancel:** the number fields can hold an invalid value while the user types, so the changes are applied together with "Save". "Restore defaults" only fills in the four fields; nothing changes until "Save".
 - **During a download:** the window can be used, but a session keeps the values that it started with.
 - **Impersonation profiles:** they are known some seconds after startup. An open window receives them without losing the changes of the user.

@@ -14,7 +14,8 @@ The three were seen in one session on Windows: a subtitle failed with 429, yt-dl
 - **No hidden attempts:** a failed download is reported without a new extraction by yt-dlp.
 - **Block by YouTube:** recognize it while inspecting or downloading, wait and try the same video again, once. If YouTube rejects it again, explain it in plain language and stop the queue. The entries that were not requested are reported as not processed.
 - **Pace of a queue:** pause between videos that need requests to YouTube. Entries already in the archive are recognized without any request, so repeating a stopped list goes straight to the pending ones.
-- **Advanced settings:** a new window, opened from the main one, with both waits and two existing controls that move there: "If no requested audio" and "Impersonation". The main window shows a short text next to the button when any of them is not the default one.
+- **Advanced settings:** a new window, opened from the main one, with both waits and two existing controls that move there: "If no requested audio" and "Impersonation".
+- **Messages:** when a video is omitted because of its audio, the reason also says which advanced setting would download it with the original audio. The error of an unavailable impersonation profile says where to change it.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -31,6 +32,7 @@ None.
 
 ### Modified Capabilities
 
+- audio-selection: the reason of a video omitted for lack of audio names the setting that avoids it.
 - subtitle-selection: a subtitle that cannot be downloaded no longer makes the video fail, and a rate limit is retried once.
 - media-download: a failed acquisition is not repeated with new metadata.
 - download-execution: adds the block by YouTube and the pace of a queue.
@@ -50,6 +52,7 @@ None.
 - Signing in, importing cookies, proxies or any way to avoid the limits of YouTube.
 - Downloading later only the missing subtitles (#47), and resuming a stopped queue automatically.
 - Settings for the number of retries, and moving other controls to the advanced settings.
+- A mark in the main window when an advanced setting is not the default one.
 - Retries of a complete partial file (#26).
 
 ## Constraints
@@ -70,6 +73,7 @@ None.
 - Repeating a list does not request the videos already archived in that folder.
 - Cancelling during a wait stops the work immediately.
 - The values saved in the advanced settings are used by the next download and kept after a restart. An invalid value cannot be saved.
+- The reason of a video omitted because of its audio says what can be changed and where.
 - The main window keeps every other control in its place.
 
 ## Tests
