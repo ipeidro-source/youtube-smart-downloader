@@ -36,7 +36,7 @@ Output without video, active live streams, channels and searches as a source, se
 - **FR-05:** Request one or more audio languages and choose their order and the playback default.
 - **FR-06:** Distinguish regional variants, such as Spanish from Spain and from Latin America. Never replace a requested variant with another one silently. Offer an "any region" option.
 - **FR-07:** Let the user decide what happens when none of the requested audio languages exists: skip the video or use the original audio. Report every missing language.
-- **FR-08:** Request zero or more subtitle languages. Prefer published subtitles and use automatic ones only with permission.
+- **FR-08:** Request zero or more subtitle languages. Prefer published subtitles and use automatic ones only with permission. If one cannot be downloaded, produce the video without it and say so.
 - **FR-09:** Select the best video within the chosen limit: best available, 1080p, 720p or 480p. Never exceed it.
 
 ### Output
@@ -49,10 +49,12 @@ Output without video, active live streams, channels and searches as a source, se
 
 ### Execution
 
-- **FR-15:** Process lists in order. The failure of one video does not stop the others.
+- **FR-15:** Process lists in order. The failure of one video does not stop the others, except when YouTube keeps rejecting every request: then stop, explain it and report the videos not processed.
 - **FR-16:** Show progress, allow cancellation, and reuse compatible partial work when the user tries again.
 - **FR-17:** Write a report of each session with the result of every video, the tracks included and the ones missing.
 - **FR-18:** Offer automatic browser impersonation or a specific browser family among the ones that the installed yt-dlp supports. Never change a specific choice silently.
+
+- **FR-23:** When YouTube limits the requests, wait and try again once. Leave a pause between the videos of a list. Let the user configure both waits.
 
 ### Tools and preferences
 
@@ -83,6 +85,9 @@ Output without video, active live streams, channels and searches as a source, se
 | AC-16 | Codecs that MP4 output does not copy | Choose MP4 | Valid MP4, converting only those streams |
 | AC-17 | Saved browser family that is no longer available | Download | Fails with an explanation, without changing the profile |
 | AC-18 | Computer without the tools | Start the application | Downloads blocked and one confirmed step to get the tools |
+| AC-19 | Video whose subtitle YouTube keeps limiting | Download | One wait and one retry, and then the video without that subtitle and a visible warning |
+| AC-20 | List in which YouTube asks for a bot check | Download | One wait and one retry; if it continues, the list stops and the rest is reported as not processed |
+| AC-21 | Advanced settings | Change a wait and restart | The new value is kept and used; a value out of range cannot be saved |
 
 Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows.
 

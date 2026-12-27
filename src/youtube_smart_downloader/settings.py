@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .core import LANGUAGES, QUALITY, normalize_language, valid_impersonation, valid_language
+from .limits import RETRY_WAIT, VIDEO_PAUSE
 from .storage import atomic_text
 
 
@@ -58,6 +59,12 @@ def normalize(data: dict[str, Any]) -> dict[str, Any]:
         result["container"] = "mkv"
     if not valid_impersonation(result.get("impersonation")):
         result["impersonation"] = "auto"
+    for key, setting in (
+        ("retry_wait_seconds", RETRY_WAIT),
+        ("video_pause_seconds", VIDEO_PAUSE),
+    ):
+        if not setting.valid(result.get(key)):
+            result[key] = setting.default
     if not isinstance(result.get("automatic_subtitles"), bool):
         result["automatic_subtitles"] = False
     if not isinstance(result.get("playlist_subfolder"), bool):

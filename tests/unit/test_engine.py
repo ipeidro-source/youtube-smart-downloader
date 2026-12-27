@@ -41,7 +41,8 @@ def mocked(value: object) -> Mock:
 
 def mp4_preferences(**kwargs: Any) -> Preferences:
     # These regression fixtures exercise the original MP4 download/recovery path.
-    return Preferences(container="mp4", **kwargs)
+    # test_limits.py covers the pauses, with a simulated clock.
+    return Preferences(container="mp4", video_pause_seconds=0, **kwargs)
 
 
 @pytest.fixture
@@ -498,7 +499,7 @@ def test_skipped_video_still_creates_its_named_folder(
     assert Path(report["directory"]) == tmp_path / "Sample"
     # The track is generic Spanish: the video has audio, but not the requested one.
     reason = report["items"][0]["reason"]
-    assert reason.startswith("Requested audio languages not available: Spanish (Spain) [es-ES].")
+    assert reason.startswith("This video has no Spanish (Spain) audio.")
     assert '"Spanish (any region)"' in reason
     assert report["omitted"] == [f"Sample: {reason}"]
 

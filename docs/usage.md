@@ -48,7 +48,7 @@ Add languages with the search box, by name or code. **Up** and **Down** change t
 | Original / default | The track that YouTube marks as original. Without a mark, its default one, reported as unverified |
 | Automatic | The one that yt-dlp prefers, reported as unverified |
 
-If several tracks fit, the one with the highest bitrate is used. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio** decides: **Skip video** or **Use original/default**.
+If several tracks fit, the one with the highest bitrate is used. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio**, in the [advanced settings](#advanced-settings), decides: **Skip video** or **Use original/default**.
 
 The languages come from the labels of YouTube. The application does not listen to the audio, so it cannot detect a wrong label.
 
@@ -56,12 +56,34 @@ The languages come from the labels of YouTube. The application does not listen t
 
 They are optional and are embedded in the file, not saved separately. Published subtitles are always preferred. **Allow automatic subtitles** also accepts the ones that YouTube generates or translates automatically, whose quality varies. Subtitles do not have to match the audio languages.
 
+If YouTube does not deliver a subtitle, the video is saved without it, the log and the report say which one is missing, and the summary shows how many videos are affected. To try it again, download the video to another folder, because this one records it as downloaded.
+
 ## Choose quality and format
 
 - **Maximum quality:** the best available up to the limit. If the video has nothing within it, it is skipped.
 - **Format:** MKV (recommended) or MP4. Both admit several audio tracks and subtitles. MP4 may need to convert some streams, which takes longer. Some players only show one audio track or no subtitles in MP4.
 
-## Impersonation
+## Advanced settings
+
+**Advanced settings...** opens a window with the options that most downloads do not need to change. **Save** applies them to the next download and remembers them.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| If no requested audio | Skip video | What to do when a video has none of your audio languages |
+| Impersonation | Automatic | See below |
+| Wait before trying again | 60 seconds | From 10 to 3600. Used when YouTube limits the requests or asks for a bot check |
+| Pause between videos | 10 seconds | From 0 to 600. Used in playlists and imported lists; 0 disables it |
+
+### Limits of YouTube
+
+YouTube limits how much can be requested in a short time, and does not publish how much. When it rejects a request, the application waits and tries again once:
+
+- **A subtitle:** if it is rejected again, the video is saved without it.
+- **A video:** if it is rejected again, the list stops, because the others would fail too. Repeat the same list later, with the same folder and options: the videos already downloaded are skipped without asking YouTube again.
+
+If it happens often, use longer waits. A block can last an hour or more.
+
+### Impersonation
 
 YouTube can reject or limit requests that do not look like the ones of a browser. With this option, yt-dlp imitates the network characteristics of one:
 
@@ -72,9 +94,9 @@ It does not hide your IP address, it is not a VPN and it does not make you anony
 
 ## Download and results
 
-**Download** saves the preferences and starts. **Cancel** stops the work and keeps what is already finished; repeating the same download with the same folder and options continues where possible. One download runs at a time, and the videos of a list one after another. If one fails, the next ones continue.
+**Download** saves the preferences and starts. **Cancel** stops the work and keeps what is already finished; repeating the same download with the same folder and options continues where possible. One download runs at a time, and the videos of a list one after another. If one fails, the next ones continue, except when [YouTube is rejecting every request](#limits-of-youtube).
 
-At the end, a summary counts the downloaded, already archived, skipped and failed videos. In the destination folder:
+At the end, a summary counts the downloaded, already archived, skipped and failed videos, and the ones with missing subtitles or not processed. In the destination folder:
 
 | File | Content |
 | --- | --- |
@@ -104,9 +126,10 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 | Problem | What to do |
 | --- | --- |
 | Downloads stop working, or the message mentions the player challenge | yt-dlp is usually outdated: use **Update tools** and, if nothing is offered, **Tools > Try latest** |
-| The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** |
+| The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** in **Advanced settings** |
 | "FFmpeg could not process the media" | The message includes the reason. With "unknown timestamp", YouTube offered that quality only in a format that cannot always be merged: choose a lower quality |
 | "already exists" | Move or rename that file; the finished work is reused on the next attempt |
 | "Already archived" | See [Download something again](#download-something-again) |
-| "Impersonation profile unavailable" | Choose **Automatic** or update yt-dlp |
+| "Impersonation profile unavailable" | Choose **Automatic** in **Advanced settings > Impersonation**, or update yt-dlp |
+| "YouTube is rejecting requests" | Wait, from some minutes to some hours, and repeat the download. See [Limits of YouTube](#limits-of-youtube) |
 | The video needs to sign in, such as a private one | Not supported |
