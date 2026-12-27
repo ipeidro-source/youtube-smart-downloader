@@ -496,6 +496,21 @@ def test_skipped_video_still_creates_its_named_folder(
     assert (tmp_path / "Sample").is_dir()
     assert report["omitted"]
     assert Path(report["directory"]) == tmp_path / "Sample"
+    # The track is generic Spanish: the video has audio, but not the requested one.
+    reason = report["items"][0]["reason"]
+    assert reason.startswith("Requested audio languages not available: Spanish (Spain) [es-ES].")
+    assert '"Spanish (any region)"' in reason
+    assert report["omitted"] == [f"Sample: {reason}"]
+
+
+def test_video_without_audio_tracks_keeps_its_reason(
+    engine: DownloadEngine, tmp_path: Path
+) -> None:
+    metadata = copy.deepcopy(METADATA)
+    del metadata["formats"][1:]
+    mocked(engine._metadata).return_value = metadata
+    report = engine.download(URL, tmp_path, False, mp4_preferences(language="es-ES"))
+    assert report["items"][0]["reason"] == "No independent audio tracks"
 
 
 CHALLENGE_WARNINGS = [
@@ -557,3 +572,98 @@ def test_recovered_challenge_warning_does_not_fail_successful_run() -> None:
     assert engine._run(["--skip-download", URL], json_output=True).endswith("{}")
     # Metadata runs stay silent in the status line, as before.
     status.assert_not_called()
+
+
+def test_merge_failure_includes_the_ffmpeg_reason_without_private_data(tmp_path: Path) -> None:
+    status = Mock()
+    engine = DownloadEngine(status, Mock())
+    final = "ERROR: Postprocessing: [info] Conversion failed!"
+    runner = _FakeRunner(
+        [
+            f"[debug] ffmpeg command line: ffmpeg -i file:{tmp_path}/video.mp4",
+            "[matroska @ 0x55d30c8f4280] [error] Can't write packet with unknown timestamp",
+            f"[out#0 @ 0x55d30c87fe80] [error] Error writing {tmp_path}/video.temp.mkv",
+            final,
+        ],
+        f"yt-dlp failed: {final}",
+    )
+    engine.runner = runner
+    with pytest.raises(RuntimeError) as caught:
+        engine._run(["-f", "v+a"], workdir=tmp_path)
+    assert str(caught.value) == (
+        "FFmpeg could not process the media: Can't write packet with unknown timestamp; "
+        "Error writing video.temp.mkv. "
+        "Details: yt-dlp failed: ERROR: Postprocessing: Conversion failed!"
+    )
+    assert "--verbose" in runner.calls[0][0]
+    (shown,) = [call.args[0] for call in status.call_args_list]
+    assert "unknown timestamp" in shown
+    assert str(tmp_path) not in shown
+
+
+def test_merge_reason_survives_a_second_attempt_of_yt_dlp(tmp_path: Path) -> None:
+    engine = DownloadEngine(Mock(), Mock())
+    engine.runner = _FakeRunner(
+        [
+            "[matroska @ 0x55d30c8f4280] [error] Can't write packet with unknown timestamp",
+            "ERROR: Postprocessing: [info] Conversion failed!",
+            "ERROR: [youtube] abcdefghijk: Requested format is not available",
+        ],
+        "yt-dlp failed: ERROR: [youtube] abcdefghijk: Requested format is not available",
+    )
+    with pytest.raises(RuntimeError) as caught:
+        engine._run(["-f", "v+a"], workdir=tmp_path)
+    message = str(caught.value)
+    assert message.startswith("FFmpeg could not process the media: Can't write packet")
+    assert "Conversion failed!" in message
+    assert message.endswith("Requested format is not available")
+
+
+def test_download_failure_is_not_attributed_to_ffmpeg(tmp_path: Path) -> None:
+    engine = DownloadEngine(Mock(), Mock())
+    error = "yt-dlp failed: ERROR: unable to download video data: HTTP Error 403: Forbidden"
+    lines = [
+        "[h264 @ 0x55d30c8f4280] [error] Damaged frame",
+        error.removeprefix("yt-dlp failed: "),
+    ]
+    engine.runner = _FakeRunner(lines, error)
+    with pytest.raises(RuntimeError, match="^yt-dlp failed: ERROR: unable to download .*$"):
+        engine._run(["-f", "v+a"], workdir=tmp_path)
+
+
+@pytest.mark.parametrize("challenge", [False, True])
+def test_verbose_output_never_becomes_the_error(tmp_path: Path, challenge: bool) -> None:
+    lines = [
+        *(CHALLENGE_WARNINGS if challenge else []),
+        '[debug] Invoking http downloader on "https://media.example/video?sig=SECRET"',
+        f"[debug] ffmpeg command line: ffmpeg -i file:{tmp_path}/video.mp4",
+    ]
+    engine = DownloadEngine(Mock(), Mock())
+    # Without an "ERROR:" line, the real runner uses the last lines of the output.
+    engine.runner = _FakeRunner(lines, "yt-dlp failed: " + " ".join(lines))
+    with pytest.raises(RuntimeError) as caught:
+        engine._run(["-f", "v+a"], workdir=tmp_path)
+    message = str(caught.value)
+    assert message.endswith("yt-dlp failed: it stopped without reporting an error")
+    assert message.startswith("yt-dlp could not solve") is challenge
+    for private in ("SECRET", "://", str(tmp_path), "[debug]"):
+        assert private not in message
+
+
+def test_merge_reason_has_priority_over_a_later_player_challenge(tmp_path: Path) -> None:
+    final = "ERROR: [youtube] abcdefghijk: This video is not available"
+    engine = DownloadEngine(Mock(), Mock())
+    engine.runner = _FakeRunner(
+        [
+            "[matroska @ 0x55d30c8f4280] [error] Can't write packet with unknown timestamp",
+            "ERROR: Postprocessing: [info] Conversion failed!",
+            *CHALLENGE_WARNINGS,
+            final,
+        ],
+        f"yt-dlp failed: {final}",
+    )
+    with pytest.raises(RuntimeError) as caught:
+        engine._run(["-f", "v+a"], workdir=tmp_path)
+    message = str(caught.value)
+    assert message.startswith("FFmpeg could not process the media: Can't write packet")
+    assert message.endswith("This video is not available")

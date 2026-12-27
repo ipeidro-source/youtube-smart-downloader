@@ -15,10 +15,12 @@ from typing import Any
 
 from .core import (
     PLAYER_CHALLENGE_HINT,
+    AudioChoice,
     Preferences,
     TrackPlan,
     describe_format,
     download_args,
+    missing_audio_reason,
     player_challenge_failed,
     resolve_tracks,
     safe_name,
@@ -26,6 +28,7 @@ from .core import (
     select_video,
     valid_youtube_url,
 )
+from .ffmpeg_output import LOG_LEVEL, ErrorCollector, clean
 from .inputs import classify_url
 from .languages import container_language
 from .processes import Cancelled as Cancelled
@@ -44,6 +47,8 @@ from .storage import (
 )
 from .subtitles import clip_subrip
 from .tools import ToolManager, ToolPaths
+
+_POSTPROCESSING_ERROR = "ERROR: Postprocessing: "
 
 
 class DownloadEngine:
@@ -95,20 +100,41 @@ class DownloadEngine:
         return arguments
 
     def _run(
-        self, arguments: list[str], *, json_output: bool = False, current: int = 0, total: int = 1
+        self,
+        arguments: list[str],
+        *,
+        json_output: bool = False,
+        current: int = 0,
+        total: int = 1,
+        workdir: Path | None = None,
     ) -> str:
+        """Run yt-dlp. With a work folder, explain also the failures of FFmpeg."""
         challenge_failed = False
+        error_reported = False
+        merge_error = ""
+        ffmpeg_errors = ErrorCollector(workdir) if workdir else None
+        if ffmpeg_errors:
+            # yt-dlp shows the FFmpeg output only in verbose mode. It includes private paths
+            # and signed URLs, so only the cleaned errors leave this method.
+            arguments = ["--verbose", "--ppa", f"Merger+ffmpeg_o:-loglevel {LOG_LEVEL}", *arguments]
 
         def on_line(line: str) -> None:
-            nonlocal challenge_failed
+            nonlocal challenge_failed, error_reported, merge_error
+            error_reported = error_reported or line.startswith("ERROR:")
             if player_challenge_failed(line):
                 challenge_failed = True
+            if ffmpeg_errors:
+                ffmpeg_errors.add(line)
+                if line.startswith(_POSTPROCESSING_ERROR):
+                    line = merge_error = ffmpeg_errors.explain(line)
             if json_output:
                 return
             match = re.search(r"^YTSD_PROGRESS:\s*([\d.]+)%$", line)
             if match:
                 self.progress(current, total, match.group(1) + "%")
-            elif line.startswith(("ERROR:", "WARNING:", "[Merger]", "[VideoConvertor]")):
+            elif (merge_error and line == merge_error) or line.startswith(
+                ("ERROR:", "WARNING:", "[Merger]", "[VideoConvertor]")
+            ):
                 self.status(line[:500])
 
         try:
@@ -130,9 +156,23 @@ class DownloadEngine:
                 on_line=on_line,
             )
         except RuntimeError as exc:
+            error = str(exc)
+            if ffmpeg_errors and merge_error:
+                # yt-dlp may try again after a failed merge, and end with an unrelated error.
+                if _POSTPROCESSING_ERROR in error:
+                    raise RuntimeError(ffmpeg_errors.explain(error)) from exc
+                raise RuntimeError(
+                    f"{merge_error} Next attempt: {clean(error, ffmpeg_errors.workdir)}"
+                ) from exc
+            if ffmpeg_errors and not error_reported and " failed: " in error:
+                # Without an error line, the runner reports the last lines of the output. In
+                # verbose mode they can include private paths and signed URLs.
+                error = "yt-dlp failed: it stopped without reporting an error"
             if challenge_failed:
                 # Lead with the actionable cause; keep yt-dlp's own error for diagnosis.
-                raise RuntimeError(f"{PLAYER_CHALLENGE_HINT} Details: {exc}") from exc
+                raise RuntimeError(f"{PLAYER_CHALLENGE_HINT} Details: {error}") from exc
+            if error != str(exc):
+                raise RuntimeError(error) from exc
             raise
 
     def _metadata(self, url: str, flat: bool = False) -> dict[str, Any]:
@@ -289,7 +329,13 @@ class DownloadEngine:
             or bool(prefs.subtitle_languages)
             or prefs.container != "mp4"
         )
-        choice = plan.audios[0] if plan.audios else select_audio([], prefs.language)
+        choice = (
+            plan.audios[0]
+            if plan.audios
+            else AudioChoice(
+                None, "?", missing_audio_reason(formats, prefs.requested_audio), verified=False
+            )
+        )
         fallback = plan.fallback
         original = select_audio(formats, "original")
         item.update(
@@ -445,7 +491,7 @@ class DownloadEngine:
                 container="mkv" if explicit_tracks else "mp4",
                 copy_streams=explicit_tracks,
             )
-            self._run(args, current=number, total=total)
+            self._run(args, current=number, total=total, workdir=workdir)
             if explicit_tracks:
                 self._assemble(snapshot, workdir, video_id, staged, plan, time_range, duration)
         self._verify_media(staged, duration, **verification)
@@ -531,7 +577,7 @@ class DownloadEngine:
             "-nostdin",
             "-y",
             "-v",
-            "error",
+            "level+error",
             "-i",
             str(workdir / f"{video_id}.mkv"),
         ]
@@ -596,7 +642,11 @@ class DownloadEngine:
         if time_range and duration:
             command += ["-t", str(duration)]
         command += [str(staged)]
-        self.runner.run(command)
+        errors = ErrorCollector(workdir)
+        try:
+            self.runner.run(command, on_line=errors.add)
+        except RuntimeError as exc:
+            raise RuntimeError(errors.explain(str(exc))) from exc
 
     def download(
         self,

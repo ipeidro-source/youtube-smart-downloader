@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -7,6 +8,7 @@ from youtube_smart_downloader.core import (
     describe_format,
     download_args,
     language_matches,
+    missing_audio_reason,
     output_template,
     player_challenge_failed,
     safe_name,
@@ -57,6 +59,81 @@ def test_video_quality_cap() -> None:
     assert select_video(FORMATS, "best") == "v1080"
     assert select_video(FORMATS, "720") == "v720"
     assert select_video(FORMATS, "480") is None
+
+
+def video(format_id: str, protocol: str, tbr: int, height: int = 1080, fps: int = 30) -> Any:
+    return {
+        "format_id": format_id,
+        "protocol": protocol,
+        "tbr": tbr,
+        "height": height,
+        "fps": fps,
+        "vcodec": "vp9",
+        "acodec": "none",
+    }
+
+
+@pytest.mark.parametrize(
+    "hls,expected",
+    [
+        (video("hls", "m3u8_native", 4468), "direct"),
+        (video("hls", "m3u8", 4468), "direct"),
+        (video("hls", "m3u8_native", 100, height=1440), "hls"),
+        (video("hls", "m3u8_native", 100, fps=60), "hls"),
+        (video("hls", "m3u8_native", 9000, height=720, fps=60), "direct"),
+    ],
+)
+def test_hls_is_only_preferred_for_height_or_frame_rate(hls: Any, expected: str) -> None:
+    direct = video("direct", "https", 2068)
+    assert select_video([direct, hls], "best") == expected
+    assert select_video([hls, direct], "best") == expected
+
+
+def test_order_without_hls_or_with_hls_only_still_uses_bitrate() -> None:
+    for protocol in ("https", "m3u8_native"):
+        formats = [video("high", protocol, 900), video("low", protocol, 800)]
+        assert select_video(formats, "best") == "high"
+    # The quality limit applies before the order.
+    formats = [video("direct", "https", 900), video("hls", "m3u8_native", 800, height=720)]
+    assert select_video(formats, "720") == "hls"
+
+
+def test_missing_audio_reason_lists_available_languages_once() -> None:
+    tracks = [
+        {**FORMATS[5], "language": language, "format_id": str(index)}
+        for index, language in enumerate(("en", "en", "es-419", "tlh", None))
+    ]
+    assert missing_audio_reason(tracks, ("es-ES", "fr")) == (
+        "Requested audio languages not available: Spanish (Spain) [es-ES], French [fr]. "
+        "Available: unknown language, English (no region) [en], "
+        "Spanish (Latin America) [es-419], tlh"
+    )
+
+
+@pytest.mark.parametrize(
+    "requested,language,option",
+    [
+        ("es-ES", "es", '"Spanish (any region)"'),
+        ("pt-BR", "pt", '"Portuguese (any region)"'),
+        ("fr-CA", "fr", '"French (any region)"'),
+        ("es-ES", "es-419", None),
+        ("fr", "es", None),
+    ],
+)
+def test_any_region_is_suggested_only_for_a_generic_track(
+    requested: str, language: str, option: str | None
+) -> None:
+    tracks = [{**FORMATS[5], "language": language}]
+    assert select_audio(tracks, requested).format_id is None
+    reason = missing_audio_reason(tracks, (requested,))
+    if option:
+        assert reason.endswith(f"To accept any region, request {option}")
+    else:
+        assert "any region, request" not in reason
+
+
+def test_no_independent_audio_reason() -> None:
+    assert missing_audio_reason(FORMATS[:2], ("es-ES",)) == "No independent audio tracks"
 
 
 def test_explicit_mux_prevents_accidental_audio_mix() -> None:
