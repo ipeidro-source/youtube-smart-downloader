@@ -17,6 +17,18 @@ The system SHALL process videos in queue order and report progress and individua
 - **WHEN** the queue finishes with failed entries
 - **THEN** the session reports completion with errors.
 
+#### Scenario: Session failure
+- **WHEN** a problem affects the whole session, such as a missing tool, an unavailable browser profile or a report that cannot be written
+- **THEN** the session stops and is reported as failed.
+
+#### Scenario: One at a time
+- **WHEN** a queue has several videos
+- **THEN** they are downloaded one after another.
+
+#### Scenario: Progress
+- **WHEN** a video of a queue is being downloaded
+- **THEN** the progress bar represents the whole queue and the log identifies the position.
+
 ### Requirement: Cancellation and recovery
 The system SHALL allow cancellation and retain compatible recoverable work where available, without discarding previously published results.
 
@@ -31,6 +43,26 @@ The system SHALL allow cancellation and retain compatible recoverable work where
 #### Scenario: Invalid staged file
 - **WHEN** a retained result fails validation
 - **THEN** it is regenerated rather than published.
+
+#### Scenario: External programs
+- **WHEN** the user cancels while an external program is running
+- **THEN** that program and the ones it started are stopped.
+
+#### Scenario: Pending entries
+- **WHEN** a queue is cancelled
+- **THEN** the entries that had not started are not reported as failed.
+
+#### Scenario: Changed selection
+- **WHEN** the user retries with other tracks, quality, container or range
+- **THEN** the previous partial work is not mixed with the new one.
+
+#### Scenario: Resumed file
+- **WHEN** a compatible partial media file exists and the server supports it
+- **THEN** only the remaining data is requested.
+
+#### Scenario: Failure after acquisition
+- **WHEN** assembly fails or is cancelled after acquiring video and audio
+- **THEN** a compatible retry reuses them.
 
 ### Requirement: Outdated extractor diagnosis
 The system SHALL explain acquisition failures caused by yt-dlp being unable to solve the current YouTube player challenge, instead of presenting only the generic extractor error.

@@ -1,0 +1,111 @@
+# Usage
+
+How to use the Windows application. Installation is in the [README](../README.md#quick-start), what it cannot do in the [current limitations](status.md#operational-limitations), and removal in [uninstallation](UNINSTALL.md).
+
+## Choose the source
+
+| Source | How | Notes |
+| --- | --- | --- |
+| Video | Paste its link | `watch`, `shorts`, `live`, `embed` and `youtu.be` links, also from `music.youtube.com` |
+| Playlist | Paste its link | Always complete videos |
+| Your own list | **Import links...** | TXT file, described below |
+
+The link must start with `https://` or `http://`. If it contains a video and a playlist, the application asks which one you want when you click **Download**. Channels, searches and other sites are not accepted. The time in a link (`t=90`) is ignored; use **Start** and **End**.
+
+### TXT lists
+
+A UTF-8 text file with one video per line and, optionally, its start and end separated by semicolons:
+
+```text
+# Lines that start with #, ; or ] are comments
+https://www.youtube.com/watch?v=abcdefghijk
+https://www.youtube.com/watch?v=abcdefghijk;01:30;03:00
+https://www.youtube.com/watch?v=abcdefghijk;;00:45
+https://www.youtube.com/watch?v=abcdefghijk;01:30;
+```
+
+The lines download the whole video, from 01:30 to 03:00, the first 45 seconds, and from 01:30 to the end. A line with a range needs both semicolons, even if a time is blank.
+
+Playlists and links with a video and a playlist are not valid in a TXT file. Invalid and repeated lines are shown before importing, and you decide whether to continue with the rest. The same video can appear several times with different ranges.
+
+## Download a fragment
+
+Write **Start**, **End** or both, for an individual video. Accepted formats are seconds (`90`), `MM:SS` (`01:30`) and `HH:MM:SS` (`01:02:30`), without decimals. For more than 59 minutes use hours or only seconds: `90:00` is not valid, `01:30:00` and `5400` are.
+
+The cut is fast and approximate: it can differ by a couple of seconds. The range must be inside the video. Changing the link clears both fields.
+
+## Choose languages
+
+Add languages with the search box, by name or code. **Up** and **Down** change the order of the tracks in the file, and **Set default** marks with `*` the audio that plays by default.
+
+| You request | It accepts |
+| --- | --- |
+| Spanish (Spain) | Only tracks labelled `es-ES` |
+| Spanish (Latin America) | Only `es-419`. Tracks labelled with a country, such as `es-MX` or `es-US`, are accepted by "any region" |
+| Spanish (any region) | Any Spanish track, generic or regional |
+| English (any region), Portuguese, Chinese... | Any variant of that language |
+| English (United States), Portuguese (Brazil)... | Only that variant |
+| Original / default | The track that YouTube marks as original. Without a mark, its default one, reported as unverified |
+| Automatic | The one that yt-dlp prefers, reported as unverified |
+
+If several tracks fit, the one with the highest bitrate is used. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio** decides: **Skip video** or **Use original/default**.
+
+The languages come from the labels of YouTube. The application does not listen to the audio, so it cannot detect a wrong label.
+
+### Subtitles
+
+They are optional and are embedded in the file, not saved separately. Published subtitles are always preferred. **Allow automatic subtitles** also accepts the ones that YouTube generates or translates automatically, whose quality varies. Subtitles do not have to match the audio languages.
+
+## Choose quality and format
+
+- **Maximum quality:** the best available up to the limit. If the video has nothing within it, it is skipped.
+- **Format:** MKV (recommended) or MP4. Both admit several audio tracks and subtitles. MP4 may need to convert some streams, which takes longer. Some players only show one audio track or no subtitles in MP4.
+
+## Impersonation
+
+YouTube can reject or limit requests that do not look like the ones of a browser. With this option, yt-dlp imitates the network characteristics of one:
+
+- **Automatic** (recommended): yt-dlp decides.
+- **A browser family**, such as Chrome or Firefox: it is used in all the requests of the download. Only the ones that the installed yt-dlp supports appear.
+
+It does not hide your IP address, it is not a VPN and it does not make you anonymous. It does not use your browser, its cookies or your YouTube account either.
+
+## Download and results
+
+**Download** saves the preferences and starts. **Cancel** stops the work and keeps what is already finished; repeating the same download with the same folder and options continues where possible. One download runs at a time, and the videos of a list one after another. If one fails, the next ones continue.
+
+At the end, a summary counts the downloaded, already archived, skipped and failed videos. In the destination folder:
+
+| File | Content |
+| --- | --- |
+| `Title [id].mkv` | The result. Lists add the position (`001 - `) and fragments the range |
+| `download-report.json` | Details of the last session: tracks included, missing languages and errors |
+| `.ytsd-reports/` | The report of every session |
+| `.ytsd-archive.txt`, `.ytsd-clips.txt` | Videos and fragments already downloaded to this folder |
+| `.ytsd-work/` | Partial work, deleted when each video finishes |
+
+With **Create a subfolder for the source**, the results go to a folder with the name of the video, playlist or TXT file.
+
+### Download something again
+
+A video recorded in the archive is not downloaded again to the same folder, even if you deleted the file or changed the languages, quality or format. For another version, use a different folder. To repeat it in the same one, remove its line from the archive. Whole videos and fragments are recorded separately.
+
+## Tools
+
+yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the application offers to download it. The **Tools** window has:
+
+- **Try latest:** the newest version of a tool, without the usual wait of three days.
+- **Go back:** the copy used before the last change.
+- **Let this app manage them...:** replaces the copies that you installed with its own, which it can update.
+- **Show advanced:** versions, origins and paths, and the nightly channel of yt-dlp.
+
+## Common problems
+
+| Problem | What to do |
+| --- | --- |
+| Downloads stop working, or the message mentions the player challenge | yt-dlp is usually outdated: use **Update tools** and, if nothing is offered, **Tools > Try latest** |
+| The video is skipped because of the audio | Check the requested variant, try "any region" or change **If no requested audio** |
+| "already exists" | Move or rename that file; the finished work is reused on the next attempt |
+| "Already archived" | See [Download something again](#download-something-again) |
+| "Impersonation profile unavailable" | Choose **Automatic** or update yt-dlp |
+| The video needs to sign in, such as a private one | Not supported |
