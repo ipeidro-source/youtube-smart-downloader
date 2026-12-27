@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import threading
 import time
@@ -97,3 +98,22 @@ def test_timeout_stops_a_silent_process() -> None:
         ProcessRunner(threading.Event()).run(
             [sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.2
         )
+
+
+@pytest.mark.parametrize("exits", [True, False])
+def test_taskkill_error_matters_only_if_the_process_does_not_finish(
+    monkeypatch: pytest.MonkeyPatch, exits: bool
+) -> None:
+    process = Mock()
+    process.poll.return_value = None
+    process.wait.side_effect = None if exits else [subprocess.TimeoutExpired("yt-dlp", 1), 0]
+    monkeypatch.setattr("youtube_smart_downloader.processes.sys.platform", "win32")
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=Mock(returncode=128, stderr=b"x")))
+    if exits:
+        ProcessRunner._stop(process)
+        process.kill.assert_not_called()
+    else:
+        with pytest.raises(RuntimeError, match="Could not confirm"):
+            ProcessRunner._stop(process)
+        process.kill.assert_called_once()

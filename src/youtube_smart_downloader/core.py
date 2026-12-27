@@ -23,6 +23,8 @@ LANGUAGES = {
     "original": "Original / default",
     "auto": "Automatic",
 }
+SUBTITLE_FORMATS = frozenset({"srt", "vtt", "ttml", "srv3", "json3"})
+FRAGMENT_RETRY_ARGS = ("--retry-sleep", f"fragment:{FRAGMENT_RETRY_SECONDS}")
 NO_AUDIO_TRACKS = "No independent audio tracks"
 
 # Names of controls that the messages also mention.
@@ -374,8 +376,7 @@ def download_args(
         "--continue",
         "--no-overwrites",
         "--abort-on-error",
-        "--retry-sleep",
-        f"fragment:{FRAGMENT_RETRY_SECONDS}",
+        *FRAGMENT_RETRY_ARGS,
         "--windows-filenames",
         "--keep-video",
         "-P",
@@ -451,9 +452,7 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
             keys.sort(key=lambda k: normalize_language(k) != normalize_language(requested))
             for key in keys:
                 formats = [
-                    f
-                    for f in candidates[key]
-                    if f.get("url") and f.get("ext") in {"srt", "vtt", "ttml", "srv3", "json3"}
+                    f for f in candidates[key] if f.get("url") and f.get("ext") in SUBTITLE_FORMATS
                 ]
                 if formats:
                     selected = {"language": key, "source": source, "formats": formats}

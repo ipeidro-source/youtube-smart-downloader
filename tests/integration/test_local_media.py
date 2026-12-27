@@ -102,6 +102,7 @@ def media(
             if (
                 path.name
                 not in {"video.mp4", "es.m4a", "en.m4a", "es.srt", "en.srt", "hls.m3u8", "hls0.ts"}
+                | {"subtitle.m3u8", "part0.vtt", "part1.vtt"}
                 or path.parent != tmp_path
             ):
                 requests.append((path.name, 0))
@@ -615,8 +616,6 @@ def test_real_subtitle_that_cannot_be_converted_fails_and_retains_work(
     assert not (folder / ".ytsd-archive.txt").exists()
     assert not list(folder.glob("*.mkv"))
     video_requests = requests_of(media, "video.mp4")
-    for path in (folder / ".ytsd-work").glob("*/subtitle-*"):
-        path.unlink()
     subtitle.update(good)
     report = local_engine(monkeypatch, media).download(URL, destination, False, prefs)
     assert report["downloaded"], report["failed"]
@@ -723,6 +722,81 @@ def test_real_cancel_while_waiting_for_a_subtitle_keeps_the_media(
     report = local_engine(monkeypatch, media).download(URL, tmp_path / "cancel", False, prefs)
     assert report["downloaded"] and not report["incomplete"], report["failed"]
     assert requests_of(media, "video.mp4") == 1
+
+
+def add_subtitle_in_fragments(media: Media, folder: Path) -> None:
+    lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:2"]
+    for index in range(2):
+        name = f"part{index}.vtt"
+        lines += ["#EXTINF:1.5,", name]
+        (folder / name).write_text(
+            "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n"
+            f"00:00:0{index}.500 --> 00:00:0{index}.900\nPART {index}\n",
+            encoding="utf-8",
+        )
+    (folder / "subtitle.m3u8").write_text(
+        "\n".join([*lines, "#EXT-X-ENDLIST", ""]), encoding="utf-8"
+    )
+    url = media[0]["formats"][0]["url"].replace("video.mp4", "subtitle.m3u8")
+    media[0]["automatic_captions"] = {"es": [{"url": url, "ext": "vtt", "protocol": "m3u8_native"}]}
+
+
+@pytest.mark.parametrize("part", ["part0.vtt", "part1.vtt"])
+@pytest.mark.parametrize("times", [0, 1, ALWAYS])
+def test_real_limit_of_a_subtitle_in_fragments(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    limited_files: dict[str, int],
+    tmp_path: Path,
+    part: str,
+    times: int,
+) -> None:
+    add_subtitle_in_fragments(media, tmp_path)
+    limited_files[part] = times
+    engine = local_engine(monkeypatch, media)
+    wait = Mock()
+    monkeypatch.setattr(engine, "_wait", wait)
+    prefs = Preferences(
+        audio_languages=("es",), subtitle_languages=("es",), automatic_subtitles=True
+    )
+    report = engine.download(URL, tmp_path / "limit", False, prefs)
+    assert report["downloaded"], report["failed"]
+    output = report["items"][0]["output"]
+    assert wait.call_count == (1 if times else 0)
+    if times == ALWAYS:
+        assert requests_of(media, part) == 2
+        assert "HTTP 429" in report["incomplete"][0]
+        assert subtitle_languages(output) == []
+    else:
+        assert not report["incomplete"]
+        text = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", output, "-map", "0:s:0", "-f", "srt", "-"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout
+        assert "PART 0" in text and "PART 1" in text
+
+
+def test_real_subtitle_that_loses_a_fragment_is_not_published_incomplete(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        "youtube_smart_downloader.engine.FRAGMENT_RETRY_ARGS", ("--retry-sleep", "fragment:0")
+    )
+    add_subtitle_in_fragments(media, tmp_path)
+    playlist = tmp_path / "subtitle.m3u8"
+    playlist.write_text(
+        playlist.read_text(encoding="utf-8").replace("part1", "lost"), encoding="utf-8"
+    )
+    prefs = Preferences(
+        audio_languages=("es",), subtitle_languages=("es",), automatic_subtitles=True
+    )
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "lost", False, prefs)
+    assert report["downloaded"], report["failed"]
+    assert len(report["incomplete"]) == 1
+    assert subtitle_languages(report["items"][0]["output"]) == []
 
 
 @pytest.mark.parametrize("times", [1, ALWAYS])

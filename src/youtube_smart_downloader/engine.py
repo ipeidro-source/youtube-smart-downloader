@@ -16,8 +16,10 @@ from typing import Any, TypeVar
 
 from .core import (
     ADVANCED_SETTINGS_LABEL,
+    FRAGMENT_RETRY_ARGS,
     IMPERSONATION_LABEL,
     PLAYER_CHALLENGE_HINT,
+    SUBTITLE_FORMATS,
     AudioChoice,
     Preferences,
     TrackPlan,
@@ -169,13 +171,13 @@ class DownloadEngine:
                 challenge_failed = True
             if ffmpeg_errors:
                 ffmpeg_errors.add(line)
-                if too_many_requests(line):
-                    # Stop yt-dlp now: it would repeat a fragment many times without waiting.
-                    raise YouTubeBlocked(TOO_MANY_REQUESTS)
                 if line.startswith(_POSTPROCESSING_ERROR):
                     line = merge_error = ffmpeg_errors.explain(line)
             if json_output:
                 return
+            if too_many_requests(line):
+                # Stop yt-dlp now: it would repeat a fragment many times without waiting.
+                raise YouTubeBlocked(TOO_MANY_REQUESTS)
             match = re.search(r"^YTSD_PROGRESS:\s*([\d.]+)%$", line)
             if match:
                 self.progress(current, total, match.group(1) + "%")
@@ -657,8 +659,9 @@ class DownloadEngine:
         language = subtitle["language"]
         name = f"subtitle-{index}"
         converted = workdir / f"{name}.{language}.srt"
-        # A cancelled conversion can leave part of it, which yt-dlp would accept.
-        converted.unlink(missing_ok=True)
+        # yt-dlp would accept part of a conversion, and loses cues when it resumes fragments.
+        for path in workdir.glob(f"{name}.{language}.*"):
+            path.unlink()
         snapshot = dict(metadata)
         snapshot["subtitles"] = {language: subtitle["formats"]}
         snapshot["automatic_captions"] = {}
@@ -673,6 +676,9 @@ class DownloadEngine:
                     "--skip-download",
                     # Without it, yt-dlp does not say why a subtitle failed.
                     "--ignore-errors",
+                    # Otherwise, a subtitle in fragments could lose some of them silently.
+                    "--abort-on-unavailable-fragments",
+                    *FRAGMENT_RETRY_ARGS,
                     "--write-subs",
                     "--sub-langs",
                     language,
@@ -686,6 +692,8 @@ class DownloadEngine:
                     f"{name}.%(ext)s",
                 ]
             )
+        except YouTubeBlocked as exc:
+            return exc.reason
         except RuntimeError as exc:
             self.runner.check_cancelled()
             error = exc
@@ -693,7 +701,9 @@ class DownloadEngine:
         received = [
             path
             for path in workdir.glob(f"{name}.*")
-            if path.name.startswith(f"{name}.{language}.") and path.suffix != ".part"
+            if path.name.startswith(f"{name}.{language}.")
+            # The others are parts of an incomplete download.
+            and path.suffix.removeprefix(".") in SUBTITLE_FORMATS
         ]
         if received and (error or not converted.is_file()):
             raise RuntimeError(f"Subtitle conversion failed: {language}") from error

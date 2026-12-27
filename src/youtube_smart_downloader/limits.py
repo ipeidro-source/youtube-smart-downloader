@@ -28,7 +28,7 @@ VIDEO_PAUSE = WaitSetting(default=10, minimum=0, maximum=600)
 LIMIT_RETRIES = 1
 """Attempts after a limit. It protects the user: more of them can extend the block."""
 
-FRAGMENT_RETRY_SECONDS = 2
+FRAGMENT_RETRY_SECONDS = 1
 """Time between the attempts of yt-dlp for a fragment. It lets the application stop them."""
 
 _TOO_MANY_REQUESTS = re.compile(r"\bHTTP Error 429\b", re.IGNORECASE)
