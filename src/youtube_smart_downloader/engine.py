@@ -154,7 +154,6 @@ class DownloadEngine:
     ) -> str:
         """Run yt-dlp. With a work folder, explain also the failures of FFmpeg."""
         challenge_failed = False
-        media_limited = False
         error_reported = False
         merge_error = ""
         ffmpeg_errors = ErrorCollector(workdir) if workdir else None
@@ -164,14 +163,15 @@ class DownloadEngine:
             arguments = ["--verbose", "--ppa", f"Merger+ffmpeg_o:-loglevel {LOG_LEVEL}", *arguments]
 
         def on_line(line: str) -> None:
-            nonlocal challenge_failed, error_reported, media_limited, merge_error
+            nonlocal challenge_failed, error_reported, merge_error
             error_reported = error_reported or line.startswith("ERROR:")
             if player_challenge_failed(line):
                 challenge_failed = True
             if ffmpeg_errors:
                 ffmpeg_errors.add(line)
-                # The error of a stream in fragments does not repeat why each one failed.
-                media_limited = media_limited or too_many_requests(line)
+                if too_many_requests(line):
+                    # Stop yt-dlp now: it would repeat a fragment many times without waiting.
+                    raise YouTubeBlocked(TOO_MANY_REQUESTS)
                 if line.startswith(_POSTPROCESSING_ERROR):
                     line = merge_error = ffmpeg_errors.explain(line)
             if json_output:
@@ -202,6 +202,8 @@ class DownloadEngine:
                 capture_all=json_output,
                 on_line=on_line,
             )
+        except YouTubeBlocked:
+            raise
         except RuntimeError as exc:
             error = str(exc)
             if ffmpeg_errors and merge_error:
@@ -211,8 +213,6 @@ class DownloadEngine:
                 raise RuntimeError(
                     f"{merge_error} Next attempt: {clean(error, ffmpeg_errors.workdir)}"
                 ) from exc
-            if media_limited:
-                raise YouTubeBlocked(TOO_MANY_REQUESTS) from exc
             if ffmpeg_errors and not error_reported and " failed: " in error:
                 # Without an error line, the runner reports the last lines of the output. In
                 # verbose mode they can include private paths and signed URLs.

@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .languages import LANGUAGE_NAMES
-from .limits import RETRY_WAIT, VIDEO_PAUSE
+from .limits import FRAGMENT_RETRY_SECONDS, RETRY_WAIT, VIDEO_PAUSE
 from .requests import TimeRange
 
 LANGUAGES = {
@@ -374,6 +374,8 @@ def download_args(
         "--continue",
         "--no-overwrites",
         "--abort-on-error",
+        "--retry-sleep",
+        f"fragment:{FRAGMENT_RETRY_SECONDS}",
         "--windows-filenames",
         "--keep-video",
         "-P",

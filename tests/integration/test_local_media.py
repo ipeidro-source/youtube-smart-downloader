@@ -651,6 +651,103 @@ def test_real_media_limit_is_retried_without_a_new_extraction(
         assert requests_of(media, "video.mp4") == 1
 
 
+@pytest.mark.parametrize("times", [1, ALWAYS])
+def test_real_limit_of_a_fragment_is_retried_only_after_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    limited_files: dict[str, int],
+    tmp_path: Path,
+    times: int,
+) -> None:
+    media[0]["formats"][0] = add_hls(media, tmp_path)
+    media[0]["formats"].pop()
+    limited_files["hls0.ts"] = times
+    # Another failure after a temporary limit must keep its own reason.
+    media[0]["formats"][1]["url"] += ".missing"
+    engine = local_engine(monkeypatch, media)
+    wait = Mock()
+    monkeypatch.setattr(engine, "_wait", wait)
+    prefs = Preferences(audio_languages=("es",))
+    report = engine.download(URL, tmp_path / "limit", False, prefs)
+    assert wait.call_count == 1
+    assert requests_of(media, "hls0.ts") == 2
+    if times == 1:
+        assert "HTTP Error 404" in report["failed"][0]
+        assert not report["error"]
+    else:
+        assert "YouTube is rejecting requests" in report["failed"][0]
+
+
+def test_real_subtitle_limit_starts_again_in_the_next_video(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    limited_files: dict[str, int],
+    tmp_path: Path,
+) -> None:
+    add_subtitles(media)
+    limited_files["es.srt"] = ALWAYS
+    limited_files["en.srt"] = ALWAYS
+    engine = local_engine(monkeypatch, media)
+    wait = Mock()
+    monkeypatch.setattr(engine, "_wait", wait)
+    prefs = Preferences(
+        audio_languages=("es",), subtitle_languages=("es", "en"), video_pause_seconds=0
+    )
+    queue = [DownloadRequest(URL, TimeRange(0, 2)), DownloadRequest(URL, TimeRange(1, 3))]
+    report = engine.download(queue, tmp_path / "limit", False, prefs)
+    assert len(report["downloaded"]) == len(report["incomplete"]) == 2, report["failed"]
+    # In each video, only the first subtitle waits and is repeated.
+    assert wait.call_count == 2
+    assert requests_of(media, "es.srt") == 4 and requests_of(media, "en.srt") == 2
+
+
+def test_real_cancel_while_waiting_for_a_subtitle_keeps_the_media(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    limited_files: dict[str, int],
+    tmp_path: Path,
+) -> None:
+    add_subtitles(media)
+    limited_files["es.srt"] = 1
+    prefs = Preferences(audio_languages=("es",), subtitle_languages=("es",))
+    engine = local_engine(monkeypatch, media)
+
+    def cancel_in_the_wait(message: str) -> None:
+        if message.startswith("YouTube is limiting the subtitles"):
+            engine.cancel()
+
+    monkeypatch.setattr(engine, "status", cancel_in_the_wait)
+    with pytest.raises(Cancelled):
+        engine.download(URL, tmp_path / "cancel", False, prefs)
+    assert requests_of(media, "es.srt") == 1
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "cancel", False, prefs)
+    assert report["downloaded"] and not report["incomplete"], report["failed"]
+    assert requests_of(media, "video.mp4") == 1
+
+
+@pytest.mark.parametrize("times", [1, ALWAYS])
+def test_real_media_limit_of_a_time_range(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    limited_files: dict[str, int],
+    tmp_path: Path,
+    times: int,
+) -> None:
+    # FFmpeg, and not yt-dlp, downloads the time ranges.
+    limited_files["video.mp4"] = times
+    engine = local_engine(monkeypatch, media)
+    wait = Mock()
+    monkeypatch.setattr(engine, "_wait", wait)
+    source = DownloadRequest(URL, TimeRange(0, 2))
+    prefs = Preferences(audio_languages=("es",))
+    report = engine.download(source, tmp_path / "limit", False, prefs)
+    assert wait.call_count == 1
+    if times == 1:
+        assert report["downloaded"], report["failed"]
+    else:
+        assert "YouTube is rejecting requests" in report["failed"][0]
+
+
 def test_real_media_failure_is_not_extracted_again(
     monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
 ) -> None:

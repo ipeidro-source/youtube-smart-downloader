@@ -214,12 +214,9 @@ def test_persistent_limit_while_downloading_stops_the_queue(job: Job, tmp_path: 
 def test_limit_of_a_stream_in_fragments_is_recognized(
     job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    error = "ERROR: fragment 1 not found, unable to continue"
-
     def run(command: list[str], *, on_line: Callable[[str], None], **_kwargs: Any) -> str:
         on_line("[download] Got error: HTTP Error 429: Too Many Requests. Retrying fragment 1")
-        on_line(error)
-        raise RuntimeError("yt-dlp failed: " + error)
+        raise AssertionError("yt-dlp must stop at the first rejected fragment")
 
     monkeypatch.setattr(job.engine.runner, "run", run)
     with pytest.raises(YouTubeBlocked):

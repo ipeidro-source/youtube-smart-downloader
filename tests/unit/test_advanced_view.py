@@ -93,6 +93,37 @@ def test_late_profiles_reach_an_open_window(is_open: bool) -> None:
     assert view.set_profiles.called is is_open
 
 
+def test_showing_the_defaults_fills_in_the_fields_without_saving() -> None:
+    view = Mock()
+    AdvancedWindow.show(view, AdvancedSettings())
+    view.missing_menu.set.assert_called_once_with("Skip video")
+    view.impersonation_menu.set.assert_called_once_with("Automatic")
+    view.retry_wait.insert.assert_called_once_with(0, str(RETRY_WAIT.default))
+    view.video_pause.insert.assert_called_once_with(0, str(VIDEO_PAUSE.default))
+    view.on_save.assert_not_called()
+
+
+def test_the_window_opens_once_with_the_current_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    create = Mock()
+    monkeypatch.setattr("youtube_smart_downloader.app.AdvancedWindow", create)
+    app: Any = SimpleNamespace(
+        closing=False,
+        missing=value("fallback"),
+        impersonation=value("chrome"),
+        retry_wait_seconds=120,
+        video_pause_seconds=0,
+        impersonation_profiles=["chrome"],
+        _advanced_window=None,
+        _save_advanced=Mock(),
+    )
+    App._show_advanced(app)
+    current = AdvancedSettings("fallback", "chrome", 120, 0)
+    create.assert_called_once_with(app, current, ["chrome"], app._save_advanced)
+    App._show_advanced(app)
+    create.assert_called_once()
+    app._advanced_window.lift.assert_called_once()
+
+
 def report(**changes: Any) -> DownloadReport:
     result: Any = {
         "schema_version": 3,
