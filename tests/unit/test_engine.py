@@ -41,7 +41,8 @@ def mocked(value: object) -> Mock:
 
 def mp4_preferences(**kwargs: Any) -> Preferences:
     # These regression fixtures exercise the original MP4 download/recovery path.
-    return Preferences(container="mp4", **kwargs)
+    # test_limits.py covers the pauses, with a simulated clock.
+    return Preferences(container="mp4", video_pause_seconds=0, **kwargs)
 
 
 @pytest.fixture
