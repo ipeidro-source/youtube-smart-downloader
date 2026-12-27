@@ -104,7 +104,8 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 | Problem | What to do |
 | --- | --- |
 | Downloads stop working, or the message mentions the player challenge | yt-dlp is usually outdated: use **Update tools** and, if nothing is offered, **Tools > Try latest** |
-| The video is skipped because of the audio | Check the requested variant, try "any region" or change **If no requested audio** |
+| The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** |
+| "FFmpeg could not process the media" | The message includes the reason. With "unknown timestamp", YouTube offered that quality only in a format that cannot always be merged: choose a lower quality |
 | "already exists" | Move or rename that file; the finished work is reused on the next attempt |
 | "Already archived" | See [Download something again](#download-something-again) |
 | "Impersonation profile unavailable" | Choose **Automatic** or update yt-dlp |

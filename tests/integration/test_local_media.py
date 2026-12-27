@@ -92,7 +92,8 @@ def media(tmp_path: Path, stalled_files: set[str]) -> Iterator[Media]:
         def do_GET(self) -> None:
             path = tmp_path / self.path.lstrip("/")
             if (
-                path.name not in {"video.mp4", "es.m4a", "en.m4a", "es.srt", "en.srt"}
+                path.name
+                not in {"video.mp4", "es.m4a", "en.m4a", "es.srt", "en.srt", "hls.m3u8", "hls0.ts"}
                 or path.parent != tmp_path
             ):
                 self.send_error(404)
@@ -592,3 +593,101 @@ def test_real_mp4_converts_incompatible_codecs(
     assert report["downloaded"], report["failed"]
     streams = probe(report["items"][0]["output"])["streams"]
     assert [s["codec_name"] for s in streams] == ["h264", *["aac" for _ in languages]]
+
+
+def add_hls(media: Media, folder: Path) -> dict[str, Any]:
+    """Offer the same video also as HLS, with packets that have no timestamps."""
+    # FFmpeg can guess the missing timestamps unless the frames are reordered (B-frames).
+    command = ["ffmpeg", "-v", "error", "-i", "video.mp4", "-c:v", "libx264", "-bf", "2"]
+    command += ["-preset", "ultrafast", "-f", "hls"]
+    subprocess.run(
+        [*command, "-hls_time", "10", "hls.m3u8"],
+        cwd=folder,
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    segment = folder / "hls0.ts"
+    data = bytearray(segment.read_bytes())
+    frames = 0
+    for packet in range(0, len(data), 188):
+        if not data[packet + 1] & 0x40:  # Only the first packet of each frame has timestamps.
+            continue
+        start = packet + 4
+        if data[packet + 3] & 0x20:
+            start += 1 + data[start]  # Skip the adaptation field.
+        if data[start : start + 3] != b"\0\0\1" or data[start + 3] & 0xF0 != 0xE0:
+            continue
+        frames += 1
+        if frames % 5 == 0:
+            data[start + 7] &= 0x3F  # No presentation or decoding timestamps...
+            size = data[start + 8]
+            data[start + 9 : start + 9 + size] = b"\xff" * size  # ...but padding instead.
+    assert frames > 5
+    segment.write_bytes(data)
+    direct = media[0]["formats"][0]
+    direct["tbr"] = 1000
+    hls = {
+        **direct,
+        "format_id": "hls",
+        "url": direct["url"].replace("video.mp4", "hls.m3u8"),
+        "protocol": "m3u8_native",
+        "tbr": 4000,
+    }
+    media[0]["formats"].append(hls)
+    return hls
+
+
+def test_real_hls_is_avoided_when_a_direct_format_exists(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    add_hls(media, tmp_path)
+    report = local_engine(monkeypatch, media).download(
+        URL, tmp_path / "direct", False, Preferences(audio_languages=("es",))
+    )
+    assert report["downloaded"], report["failed"]
+    assert report["items"][0]["video_format"] == "v"
+
+
+def mocked_status(engine: DownloadEngine) -> Mock:
+    assert isinstance(engine.status, Mock)
+    return engine.status
+
+
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+def test_real_merge_failure_reports_the_ffmpeg_reason(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, container: str
+) -> None:
+    add_hls(media, tmp_path)["height"] = 360  # Only HLS reaches the best height.
+    engine = local_engine(monkeypatch, media)
+    report = engine.download(
+        URL, tmp_path / "hls", False, Preferences(audio_languages=("es",), container=container)
+    )
+    assert report["failed"] and not report["downloaded"]
+    error = report["items"][0]["error"]
+    assert "unknown timestamp" in error
+    assert "Conversion failed!" in error
+    shown = [str(call.args[0]) for call in mocked_status(engine).call_args_list]
+    # Other lines can name the page of the video, which is not a media URL.
+    for text in (error, *(line for line in shown if not line.startswith("WARNING:"))):
+        assert "://" not in text
+    assert str(tmp_path) not in error
+
+
+def test_real_assembly_failure_has_no_private_paths(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    engine = local_engine(monkeypatch, media)
+    run = engine.runner.run
+
+    def damage_input(command: list[str], **kwargs: Any) -> str:
+        if Path(command[0]).stem == "ffmpeg":
+            Path(command[command.index("-i") + 1]).write_bytes(b"not a video")
+        return run(command, **kwargs)
+
+    monkeypatch.setattr(engine.runner, "run", damage_input)
+    report = engine.download(URL, tmp_path / "damaged", False, Preferences(audio_languages=("es",)))
+    error = report["items"][0]["error"]
+    assert error.startswith("FFmpeg could not process the media: ")
+    assert "abcdefghijk.mkv" in error
+    assert str(tmp_path) not in error
