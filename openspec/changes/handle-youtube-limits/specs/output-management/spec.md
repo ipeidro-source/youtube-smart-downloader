@@ -27,6 +27,10 @@ The system SHALL protect existing destination media from overwrite and record su
 - **WHEN** the intended output exists, the video fails for that reason and the user moves the file before retrying
 - **THEN** the finished work is validated and published without downloading it again.
 
+#### Scenario: Existing file and missing subtitle
+- **WHEN** in that same case the finished work lacks a subtitle that could not be downloaded
+- **THEN** only the missing subtitle is requested again, the video and audio are not, and if it is still missing the video is published with the same warning.
+
 #### Scenario: Another folder
 - **WHEN** an identity is archived in one folder and requested in another
 - **THEN** it is downloaded, because each folder has its own archive.
@@ -75,5 +79,5 @@ The system SHALL retain local session reports and a latest-report copy, distingu
 - **THEN** its result includes the language and the reason, separately from the subtitles that the video does not offer.
 
 #### Scenario: Stopped queue
-- **WHEN** a queue stops because of a persistent block by YouTube
+- **WHEN** a queue stops because of a persistent block by YouTube and there are entries left
 - **THEN** the report lists the entries not processed and its final state says that the session was stopped.

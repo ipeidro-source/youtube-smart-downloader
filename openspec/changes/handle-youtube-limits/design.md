@@ -21,11 +21,11 @@ YouTube does not publish its limits, so the defaults reduce the risk but do not 
 
 One value serves the retry of a subtitle and the retry of a blocked video: both answer the same question, how long to leave YouTube alone, and two almost equal fields would be harder to understand.
 
-If the retry of a subtitle also fails, the limit is considered persistent: the following subtitles of the session are requested once, without waiting. Otherwise, a long list could wait one minute per subtitle for nothing.
+If the retry of a subtitle also fails, the limit is considered persistent: the following subtitles of that video are requested once, without waiting. The next video starts again with its own retry: a limit can end during a long list, and a video published without a subtitle is not requested again. The cost is one wait per video, at most, while the limit lasts.
 
 ### One retry after a block, and then stop
 
-The bot check, the limited session and HTTP 429 while inspecting a video or a playlist are handled like the 429 of a subtitle: wait, and try the same request again, once. An immediate retry is not used, because it adds a request while YouTube is rejecting them.
+The bot check, the limited session and HTTP 429 while inspecting a video or a playlist, or while downloading the video or audio, are handled like the 429 of a subtitle: wait, and try the same request again, once. An immediate retry is not used, because it adds a request while YouTube is rejecting them.
 
 If the retry is also blocked, the queue stops: the block affects every entry, and each new request can extend it. That entry is reported as failed and the following ones as not processed. Repeating the list later continues with them, because the finished ones are in the archive.
 

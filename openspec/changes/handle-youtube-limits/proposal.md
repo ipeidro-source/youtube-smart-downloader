@@ -12,7 +12,7 @@ The three were seen in one session on Windows: a subtitle failed with 429, yt-dl
 
 - **Subtitles:** after a 429, wait and request only that subtitle again, once. If a selected subtitle cannot be downloaded, publish the video without it and say which one is missing and why.
 - **No hidden attempts:** a failed download is reported without a new extraction by yt-dlp.
-- **Block by YouTube:** recognize it, wait and try the same video again, once. If YouTube rejects it again, explain it in plain language and stop the queue. The entries that were not requested are reported as not processed.
+- **Block by YouTube:** recognize it while inspecting or downloading, wait and try the same video again, once. If YouTube rejects it again, explain it in plain language and stop the queue. The entries that were not requested are reported as not processed.
 - **Pace of a queue:** pause between videos that need requests to YouTube. Entries already in the archive are recognized without any request, so repeating a stopped list goes straight to the pending ones.
 - **Advanced settings:** a new window, opened from the main one, with both waits and two existing controls that move there: "If no requested audio" and "Impersonation".
 
@@ -42,7 +42,7 @@ None.
 - `engine.py`, `core.py`, `storage.py`, `settings.py`, `app.py`, a new module for the window, and their tests. No new dependencies.
 - The settings file gains two values. The existing ones keep their names and values, so nothing has to be migrated.
 - The session report gains fields for the subtitles that failed and the entries not processed, and one more final state. The existing fields do not change.
-- `docs/product-requirements.md`: FR-08 (a subtitle can be missing), FR-15 (a persistent block by YouTube stops the list), a new requirement for the advanced settings and an acceptance scenario for each. `docs/usage.md`, which explains the two controls that move, and `docs/status.md`.
+- `docs/product-requirements.md`: FR-08 (a subtitle can be missing), FR-15 (a persistent block by YouTube stops the list), a new requirement for the advanced settings and an acceptance scenario for each. `docs/usage.md`, which explains the two controls that move, and `docs/status.md`. `docs/architecture.md`: the new module, and the inspection and assembly steps.
 - With the default values, queues take about 10 seconds more per video.
 
 ## Out of Scope
@@ -50,6 +50,7 @@ None.
 - Signing in, importing cookies, proxies or any way to avoid the limits of YouTube.
 - Downloading later only the missing subtitles (#47), and resuming a stopped queue automatically.
 - Settings for the number of retries, and moving other controls to the advanced settings.
+- A mark in the main window when an advanced setting is not the default one.
 - Retries of a complete partial file (#26).
 
 ## Constraints
@@ -57,7 +58,7 @@ None.
 - Every wait is configurable. The default values and the ranges are defined with a name in a single place, not as literals in the code that waits.
 - Every wait can be cancelled immediately and is shown in the status.
 - A subtitle is never dropped silently.
-- A subtitle that was downloaded but cannot be embedded still makes the video fail, because it indicates a problem of the file and not of YouTube.
+- A subtitle that was downloaded but cannot be converted or embedded still makes the video fail, because it indicates a problem of the file and not of YouTube.
 - Recognition depends on the messages of yt-dlp. An unknown message keeps the current behavior: the entry fails and the queue continues.
 
 ## Acceptance Criteria

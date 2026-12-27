@@ -9,7 +9,11 @@ The system SHALL request a subtitle again once, after the configured wait, when 
 
 #### Scenario: Persistent limit
 - **WHEN** the second request is also answered with HTTP 429
-- **THEN** the video is published without that subtitle, and the following subtitles of the session are requested once, without waiting.
+- **THEN** the video is published without that subtitle, and its following subtitles are requested once, without waiting.
+
+#### Scenario: Next video after a persistent limit
+- **WHEN** a subtitle of a later video of the queue is answered with HTTP 429
+- **THEN** it has its own wait and second request.
 
 #### Scenario: Cancelled wait
 - **WHEN** the user cancels during the wait
@@ -37,7 +41,7 @@ The system SHALL embed selected available subtitles as selectable tracks, preser
 - **THEN** the video is published with the other selected tracks, and the log, the summary and the report say which subtitle is missing and why.
 
 #### Scenario: Subtitle failure
-- **WHEN** a downloaded subtitle cannot be embedded
+- **WHEN** a downloaded subtitle cannot be converted or embedded
 - **THEN** the video fails rather than silently dropping the track.
 
 #### Scenario: Origin

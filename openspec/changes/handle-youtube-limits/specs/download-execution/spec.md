@@ -19,6 +19,18 @@ The system SHALL try a request that YouTube blocks once more after the configure
 - **WHEN** inspecting a video or a playlist fails because of a limited session or HTTP 429
 - **THEN** it is handled like the bot check.
 
+#### Scenario: Limit while downloading
+- **WHEN** downloading the video or audio is answered with HTTP 429
+- **THEN** it is handled like the bot check, and the second attempt uses the metadata already inspected and keeps the partial download.
+
+#### Scenario: Blocked individual video
+- **WHEN** an individual video is still blocked after its retry
+- **THEN** it is reported as failed and the session completes with errors.
+
+#### Scenario: Blocked playlist
+- **WHEN** reading a playlist is still blocked after its retry
+- **THEN** the session is reported as failed with the same explanation, without entries.
+
 #### Scenario: Remaining entries
 - **WHEN** an entry of a queue is still blocked after its retry
 - **THEN** that entry is reported as failed, and the following ones are not requested and are reported as not processed.
