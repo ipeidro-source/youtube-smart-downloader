@@ -7,7 +7,7 @@ Provide a Windows desktop interface for configuring, starting and monitoring dow
 ## Requirements
 
 ### Requirement: Desktop workflow
-The system SHALL allow source entry/import, track selection and ordering, preferred audio selection, destination, quality, container, missing-audio policy, impersonation and applicable range configuration through the desktop interface.
+The system SHALL allow source entry/import, track selection and ordering, preferred audio selection, destination, quality, container, missing-audio policy, impersonation and applicable range configuration through the desktop interface. The missing-audio policy and impersonation are in the advanced settings.
 
 #### Scenario: Last audio
 - **WHEN** the user attempts to remove the last requested audio
@@ -50,7 +50,7 @@ The system SHALL retain supported download preferences locally, normalize invali
 
 #### Scenario: Fresh settings
 - **WHEN** no settings exist
-- **THEN** Spanish (Spain) default audio and English second, Spanish/English subtitles, MKV, best quality, skip, automatic impersonation, automatic subtitles off, source subfolder enabled and the user's Downloads directory as destination are used.
+- **THEN** Spanish (Spain) default audio and English second, Spanish/English subtitles, MKV, best quality, skip, automatic impersonation, automatic subtitles off, source subfolder enabled, a wait of 60 seconds before trying again, a pause of 10 seconds between videos and the user's Downloads directory as destination are used.
 
 #### Scenario: Invalid settings
 - **WHEN** stored preferences are invalid or unreadable
@@ -65,8 +65,16 @@ The system SHALL retain supported download preferences locally, normalize invali
 - **THEN** the interface logs and displays a warning without aborting the callback solely because of that save error.
 
 #### Scenario: When they are saved
-- **WHEN** the user starts a download or closes the application
+- **WHEN** the user starts a download, saves the advanced settings or closes the application
 - **THEN** the current preferences are saved.
+
+#### Scenario: Settings of an earlier version
+- **WHEN** the stored preferences do not include the waits
+- **THEN** their defaults are used and the other preferences are kept.
+
+#### Scenario: Wait out of range
+- **WHEN** a stored wait is not a whole number within its range
+- **THEN** its default is used and the other preferences are kept.
 
 ### Requirement: User feedback
 The system SHALL present validation errors, status, progress and session results and allow cancellation through the interface.
@@ -86,6 +94,10 @@ The system SHALL present validation errors, status, progress and session results
 #### Scenario: Close declined
 - **WHEN** work is active and the user does not confirm closing
 - **THEN** the work continues.
+
+#### Scenario: Incomplete results
+- **WHEN** some videos were published without a selected subtitle, or some entries were not processed
+- **THEN** the summary shows how many, and the reason for the entries not processed.
 
 ### Requirement: Tool update notice
 The system SHALL show a modal notice when update discovery finds eligible updates of app-managed tools, listing installed and available versions and allowing the user to act now or later.
@@ -181,3 +193,34 @@ The system SHALL offer the switch from existing copies to app-managed tools once
 #### Scenario: Offer accepted
 - **WHEN** the user accepts the offer
 - **THEN** the tools, versions, source and approximate download size are shown before anything is downloaded.
+
+### Requirement: Advanced settings
+The system SHALL provide a window, opened from the main one, to configure the missing-audio policy, impersonation, the wait before trying again (10 to 3600 seconds) and the pause between videos (0 to 600 seconds).
+
+#### Scenario: Open
+- **WHEN** the user selects "Advanced settings..."
+- **THEN** the window shows the current values and the range of each wait; if it is already open, it is brought to the front.
+
+#### Scenario: Save
+- **WHEN** the user saves valid values
+- **THEN** they are stored, the window closes and the next download uses them.
+
+#### Scenario: Invalid wait
+- **WHEN** the user tries to save a wait that is empty, is not a whole number or is out of range
+- **THEN** the window stays open, says which field is wrong and its range, and no value is stored.
+
+#### Scenario: Cancel
+- **WHEN** the user cancels or closes the window
+- **THEN** the previous values are kept.
+
+#### Scenario: Restore defaults
+- **WHEN** the user restores the defaults
+- **THEN** the fields of this window show their default values, which are stored only if the user saves them.
+
+#### Scenario: Active download
+- **WHEN** the user saves changes while a download is running
+- **THEN** that download keeps the values that it started with.
+
+#### Scenario: Late profiles
+- **WHEN** the available impersonation profiles are discovered while the window is open
+- **THEN** they are added to the list without losing the changes of the user.

@@ -60,3 +60,15 @@ It is published and recorded like any other. Not recording it would not help: th
 ### Archived entries
 
 The identity of an individual link or a playlist entry is known before any request, and the folder of a queue does not depend on each video. An individual download with a subfolder named after its title still needs the metadata first.
+
+## Implementation notes
+
+- yt-dlp repeats a rejected fragment ten times without waiting. The application stops it at the first 429, for the media and for the subtitles, and makes the only retry itself.
+- yt-dlp also skips a lost fragment and ends successfully. For subtitles, `--abort-on-unavailable-fragments` avoids publishing an incomplete one. The same gap in HLS video already existed and is recorded in [#73](https://github.com/ipeidro-source/youtube-smart-downloader/issues/73).
+
+## Acceptance on Windows
+
+- Two subtitles were answered with a real 429. The application waited 60 seconds, tried the first one again and published the video without them, with the expected warning, summary and report.
+- A long list, cancelled at the fifth video and repeated, continued from there.
+- A real bot check was not provoked. Its recognition and results are covered by tests with simulated messages.
+- Waiting 60 seconds was not enough for those subtitles. Whether the cause is requesting them in a row, automatic translation or an earlier limit of the connection is not known.
