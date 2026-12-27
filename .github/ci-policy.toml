@@ -11,7 +11,9 @@ documentation = [
   "docs/architecture.md",
   "docs/claude-project.md",
   "docs/development.md",
+  "docs/product-requirements.md",
   "docs/status.md",
+  "docs/usage.md",
 ]
 
 # Every job that "CI result" needs, except "changes", and when it is required:

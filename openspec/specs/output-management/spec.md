@@ -21,6 +21,18 @@ The system SHALL support a user-selected destination and optional source-named s
 - **WHEN** a video is published
 - **THEN** its filename includes a sanitized source title, video identifier and selected extension, with an ordered numeric prefix for playlist or TXT entries and a normalized range for fragments.
 
+#### Scenario: Name of the subfolder
+- **WHEN** subfolders are enabled
+- **THEN** it is named after the video title, the playlist title or the TXT file.
+
+#### Scenario: Unsafe name
+- **WHEN** a title contains characters that Windows does not allow, ends in a dot or space, or is a reserved device name
+- **THEN** the name is adapted to a valid one.
+
+#### Scenario: Position in the queue
+- **WHEN** a playlist or TXT entry is published
+- **THEN** its name starts with its position with at least three digits, such as `001 - `.
+
 ### Requirement: Publication and archive
 The system SHALL protect existing destination media from overwrite and record successful archive entries only after validation and publication.
 
@@ -44,6 +56,22 @@ The system SHALL protect existing destination media from overwrite and record su
 - **WHEN** an identity is present in the applicable destination archive but its previously downloaded file is missing or changed
 - **THEN** the archive still prevents a new download; it does not certify the existence or integrity of that file.
 
+#### Scenario: Existing file and retry
+- **WHEN** the intended output exists, the video fails for that reason and the user moves the file before retrying
+- **THEN** the finished work is validated and published without downloading it again.
+
+#### Scenario: Another folder
+- **WHEN** an identity is archived in one folder and requested in another
+- **THEN** it is downloaded, because each folder has its own archive.
+
+#### Scenario: Failed or omitted video
+- **WHEN** a video fails, is omitted or is cancelled
+- **THEN** it is not added to the archive.
+
+#### Scenario: Finished work
+- **WHEN** a video is published
+- **THEN** its partial work is deleted; if that is not possible, the video still counts as downloaded and a warning is shown.
+
 ### Requirement: Session reports
 The system SHALL retain local session reports and a latest-report copy, distinguishing downloaded, archived, omitted, failed and cancelled outcomes and recording selected/missing tracks and diagnostic metadata where available.
 
@@ -54,3 +82,15 @@ The system SHALL retain local session reports and a latest-report copy, distingu
 #### Scenario: Report persistence failure
 - **WHEN** a report cannot be written
 - **THEN** the error is surfaced rather than claiming successful persistence.
+
+#### Scenario: Latest report with subfolder
+- **WHEN** a subfolder is used
+- **THEN** the latest report is available in the destination and in the subfolder.
+
+#### Scenario: After each video
+- **WHEN** a video of the queue finishes, fails or is omitted
+- **THEN** the report on disk already includes it.
+
+#### Scenario: Fragment
+- **WHEN** a fragment is requested
+- **THEN** the report includes its start and end.

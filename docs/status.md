@@ -4,7 +4,7 @@
 Application version 0.3.1. Published builds and their notes are in [GitHub Releases](https://github.com/ipeidro-source/youtube-smart-downloader/releases).
 
 ## Current product
-Windows portable downloader for individual YouTube videos, playlists and reviewed TXT queues. Supports multiple audio and subtitle languages, preferred playback audio, MKV/MP4, video quality selection, optional fragments for individual/TXT requests, conditional resumption, local archives/reports, persistent preferences and confirmed external tool maintenance. Consolidated Specifications define the behavioral baseline.
+Windows portable downloader for individual YouTube videos, playlists and reviewed TXT queues. Supports multiple audio and subtitle languages, preferred playback audio, MKV/MP4, video quality selection, optional fragments for individual/TXT requests, conditional resumption, local archives/reports, persistent preferences and confirmed external tool maintenance. The [product requirements](product-requirements.md) define the scope and the consolidated Specifications the behavioral baseline.
 
 ## Operational limitations
 - Windows desktop is supported; Linux CI covers shared logic, not a supported Linux distribution. Executable is unsigned. External yt-dlp, FFmpeg/ffprobe and Deno are not bundled.
@@ -12,7 +12,8 @@ Windows portable downloader for individual YouTube videos, playlists and reviewe
 - The SHA-256 of a tool is published by the same release, so it does not protect from a compromised upstream account. The waiting period of three days reduces that risk.
 - winget maintenance is kept in the code but disabled in every build. Without it there is no equivalent of its pins to hold back a version.
 - Language evidence is extractor metadata, not speech recognition. Incorrect upstream labels cannot be reliably detected. Caption availability and automatic-caption quality depend on YouTube. Playback behavior and codec compatibility vary by player. Structural checks are not complete decoding tests.
-- Active live streams, combined-only media and audio-only output are outside current capabilities. Fast fragments are approximate; playlists are whole-video only.
+- There is no sign-in or cookie import, so videos that need an account, such as private ones, are not available. Impersonation does not hide the IP address.
+- Active live streams, combined-only media and audio-only output are outside current capabilities. Fast fragments are approximate; playlists are whole-video only. With titles of about 90 characters or more, the file name can lose the range, and a second fragment of the same video fails ([#60](https://github.com/ipeidro-source/youtube-smart-downloader/issues/60)).
 - Resume requires compatible work and destination. Changed source titles or TXT names can change subfolders; use the previous folder with automatic subfolders disabled when appropriate. Older partial layouts are not automatically migrated. Expired media URLs require retry with fresh metadata.
 - Archive entries do not distinguish quality, container or track variants, and do not certify existing files. Separate destinations are needed for variants. Concurrent instances writing to one destination are not a supported coordinated workflow. Disk space/permissions may prevent report persistence.
 - No separate opt-out for startup update discovery. See [privacy](PRIVACY.md). Use only supported YouTube sources and content you have permission to download.

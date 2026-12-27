@@ -21,12 +21,36 @@ The system SHALL allow source entry/import, track selection and ordering, prefer
 - **WHEN** a download is already running
 - **THEN** a second download is not started through the same interface.
 
+#### Scenario: Language search
+- **WHEN** the user types part of a name or a code in the language list
+- **THEN** only the matching languages are shown.
+
+#### Scenario: Repeated language
+- **WHEN** the user adds a language already in the list
+- **THEN** it is selected in the list and not added twice.
+
+#### Scenario: Removed default
+- **WHEN** the user removes the default audio language
+- **THEN** the first remaining language becomes the default.
+
+#### Scenario: Range controls
+- **WHEN** the source is not an individual video or an ambiguous link
+- **THEN** the start and end controls are disabled.
+
+#### Scenario: Ambiguous link with range
+- **WHEN** the user chooses the playlist of an ambiguous link with a range
+- **THEN** the download does not start until the range is cleared.
+
+#### Scenario: Source replaced after import
+- **WHEN** the user edits the source after importing a TXT file
+- **THEN** the imported queue is discarded.
+
 ### Requirement: Local preferences
 The system SHALL retain supported download preferences locally, normalize invalid values and preserve supported earlier settings; source URLs and temporal ranges are not persistent preferences.
 
 #### Scenario: Fresh settings
 - **WHEN** no settings exist
-- **THEN** Spanish (Spain) default audio and English second, Spanish/English subtitles, MKV, best quality, skip, automatic impersonation, automatic subtitles off source subfolder enabled and the user's Downloads directory as destination are used.
+- **THEN** Spanish (Spain) default audio and English second, Spanish/English subtitles, MKV, best quality, skip, automatic impersonation, automatic subtitles off, source subfolder enabled and the user's Downloads directory as destination are used.
 
 #### Scenario: Invalid settings
 - **WHEN** stored preferences are invalid or unreadable
@@ -40,6 +64,10 @@ The system SHALL retain supported download preferences locally, normalize invali
 - **WHEN** local preferences cannot be saved
 - **THEN** the interface logs and displays a warning without aborting the callback solely because of that save error.
 
+#### Scenario: When they are saved
+- **WHEN** the user starts a download or closes the application
+- **THEN** the current preferences are saved.
+
 ### Requirement: User feedback
 The system SHALL present validation errors, status, progress and session results and allow cancellation through the interface.
 
@@ -50,6 +78,14 @@ The system SHALL present validation errors, status, progress and session results
 #### Scenario: Close during work
 - **WHEN** the user closes the application while work is active
 - **THEN** cancellation and worker shutdown are coordinated.
+
+#### Scenario: Session summary
+- **WHEN** a session finishes
+- **THEN** a dialog shows how many videos were downloaded, already archived, skipped and failed, and where the report is.
+
+#### Scenario: Close declined
+- **WHEN** work is active and the user does not confirm closing
+- **THEN** the work continues.
 
 ### Requirement: Tool update notice
 The system SHALL show a modal notice when update discovery finds eligible updates of app-managed tools, listing installed and available versions and allowing the user to act now or later.

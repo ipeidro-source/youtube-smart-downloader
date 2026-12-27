@@ -25,6 +25,30 @@ The system SHALL select matching requested subtitle languages, prefer published 
 - **WHEN** source metadata includes live-chat captions
 - **THEN** live chat is not selected as a subtitle track.
 
+#### Scenario: No subtitles requested
+- **WHEN** no subtitle language is selected
+- **THEN** the video is downloaded without subtitles, even if they exist.
+
+#### Scenario: Exact variant first
+- **WHEN** a language is requested without region and captions exist with the exact label and with regional labels
+- **THEN** the exact label is selected.
+
+#### Scenario: Published regional caption
+- **WHEN** a language is requested without region, only a regional caption is published and an automatic one has the exact label
+- **THEN** the published one is selected.
+
+#### Scenario: Regional request
+- **WHEN** a regional variant is requested and only the generic caption exists
+- **THEN** the language is reported missing.
+
+#### Scenario: Same caption twice
+- **WHEN** two requests resolve to captions with the same language label
+- **THEN** the caption is included once.
+
+#### Scenario: Independence from audio
+- **WHEN** the subtitle languages differ from the audio languages
+- **THEN** both selections are applied independently.
+
 ### Requirement: Embedded subtitles
 The system SHALL embed selected available subtitles as selectable tracks, preserving selection order, without publishing subtitle sidecars or marking tracks forced.
 
@@ -39,3 +63,7 @@ The system SHALL embed selected available subtitles as selectable tracks, preser
 #### Scenario: Subtitle failure
 - **WHEN** an available selected subtitle cannot be downloaded or embedded
 - **THEN** the video fails rather than silently dropping the track.
+
+#### Scenario: Origin
+- **WHEN** subtitles are selected
+- **THEN** the log and the report state whether each one is published or automatic.
