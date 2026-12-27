@@ -29,6 +29,16 @@ class WorkflowTests(unittest.TestCase):
             plan = POLICY["classify"]([f"docs/{name}.md"], documentation)
             self.assertEqual(plan["full"], "true")
 
+    def test_a_push_to_main_only_repeats_the_coverage_environment(self) -> None:
+        text = (ROOT / ".github/ci-policy.toml").read_text(encoding="utf-8")
+        jobs = POLICY["parse_policy"](text).jobs
+        self.assertEqual([jobs["test"], jobs["coverage"]], ["full", "full"])
+        self.assertEqual(jobs["windows-executable"], "heavy")
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        reduced = "fromJSON(needs.changes.outputs.heavy == 'false' && "
+        self.assertIn(f"""python-version: ${{{{ {reduced}'["3.12"]' || """, ci)
+        self.assertIn(f"include: ${{{{ {reduced}'[]' || ", ci)
+
     def test_workflow_contracts(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         release = (ROOT / ".github/workflows/release.yml").read_text()
