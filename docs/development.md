@@ -86,7 +86,7 @@ The CI workflow runs on pull requests to main, pushes to main, manual runs and r
 
 | Changes / invocation | Policy tests | OpenSpec | Four test environments and coverage | Windows executable, startup and packaging |
 |---|---|---|---|---|
-| Only README.md, AGENTS.md, docs/architecture.md, docs/development.md, docs/status.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
+| Only README.md, AGENTS.md, docs/architecture.md, docs/claude-project.md, docs/development.md, docs/status.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
 | Only recognized OpenSpec documents (approved config/schema/templates, capability spec.md, Change proposal/design/tasks/.openspec.yaml and delta specs, including archives) | Yes | Yes | No | No |
 | General documents plus openspec/ | Yes | Yes | No | No |
 | LICENSE, docs/PRIVACY.md, docs/THIRD_PARTY.md, docs/UNINSTALL.md | Yes | Yes | Yes | Yes |
