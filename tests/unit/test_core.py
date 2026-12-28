@@ -156,6 +156,8 @@ def test_explicit_mux_prevents_accidental_audio_mix() -> None:
     # The engine archives only after verification and publication.
     assert "--download-archive" not in args
     assert "--ignore-errors" not in args
+    # Without it, yt-dlp publishes a gap instead of failing.
+    assert "--abort-on-unavailable-fragments" in args
     assert "--recode-video" in args
 
 

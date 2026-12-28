@@ -383,6 +383,8 @@ def download_args(
         "--continue",
         "--no-overwrites",
         "--abort-on-error",
+        # Otherwise, yt-dlp skips a part that it cannot get and leaves a gap.
+        "--abort-on-unavailable-fragments",
         *FRAGMENT_RETRY_ARGS,
         "--windows-filenames",
         "--keep-video",

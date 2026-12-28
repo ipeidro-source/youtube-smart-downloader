@@ -33,6 +33,7 @@ The pure modules only import each other. The interface decides nothing about for
 | subtitles.py | Cue clipping and timestamp adjustment |
 | processes.py | External process execution and cancellation |
 | ffmpeg_output.py | Reason of an FFmpeg failure, without private data |
+| media_parts.py | Recognition of a part of the media that yt-dlp or FFmpeg could not acquire |
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
 | tool_source.py | Chosen source of each tool, state files, integrity and retention of managed copies |
