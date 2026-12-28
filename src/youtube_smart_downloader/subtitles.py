@@ -11,18 +11,40 @@ _TIMING = re.compile(
 )
 
 
-def _cues(text: str) -> Iterator[tuple[list[str], int]]:
-    """Give the lines of each cue, and which one has its times."""
-    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
-        lines = block.splitlines()
-        timing_index = next((i for i, line in enumerate(lines) if "-->" in line), None)
-        if timing_index is not None:
-            yield lines, timing_index
+def _cues(text: str) -> Iterator[tuple[re.Match[str], list[str]]]:
+    """Give the times and the lines of text of each cue.
+
+    A blank line can be part of the text, so only the next times end a cue. The text is given
+    without blank lines, because many players would end the cue there. Raise ValueError if the
+    times are not valid.
+    """
+    lines = text.splitlines()
+    timings: list[tuple[int, re.Match[str]]] = []
+    for index, line in enumerate(lines):
+        if match := _TIMING.fullmatch(line):
+            timings.append((index, match))
+        elif "-->" in line:
+            before = _header(lines, index) - 1
+            if before < 0 or not lines[before].strip():
+                raise ValueError("Invalid converted subtitle timing")
+    ends = [_header(lines, index) for index, _match in timings[1:]] + [len(lines)]
+    for (index, match), end in zip(timings, ends, strict=False):
+        yield match, [line for line in lines[index + 1 : end] if line.strip()]
+
+
+def _header(lines: list[str], timing: int) -> int:
+    """Return the first line of a cue: its number, if it has one, or its times."""
+    has_number = (
+        timing > 0
+        and lines[timing - 1].strip().isdecimal()
+        and (timing == 1 or not lines[timing - 2].strip())
+    )
+    return timing - 1 if has_number else timing
 
 
 def has_text(text: str) -> bool:
     """Tell whether any SubRip cue shows something."""
-    return any("".join(lines[index + 1 :]).strip() for lines, index in _cues(text))
+    return any(lines for _match, lines in _cues(text))
 
 
 def clip_subrip(text: str, start: float, end: float | None) -> str:
@@ -41,10 +63,7 @@ def clip_subrip(text: str, start: float, end: float | None) -> str:
     offset = round(start * 1000)
     limit = round(end * 1000) if end is not None else None
     cues: list[str] = []
-    for lines, timing_index in _cues(text):
-        match = _TIMING.fullmatch(lines[timing_index])
-        if not match:
-            raise ValueError("Invalid converted subtitle timing")
+    for match, lines in _cues(text):
         cue_start = max(offset, milliseconds(match.groups()[:4]))
         cue_end = milliseconds(match.groups()[4:8])
         if limit is not None:
@@ -54,5 +73,5 @@ def clip_subrip(text: str, start: float, end: float | None) -> str:
         timing = (
             f"{timestamp(cue_start - offset)} --> {timestamp(cue_end - offset)}{match.group(9)}"
         )
-        cues.append("\n".join([str(len(cues) + 1), timing, *lines[timing_index + 1 :]]))
+        cues.append("\n".join([str(len(cues) + 1), timing, *lines]))
     return "\n\n".join(cues) + ("\n" if cues else "")

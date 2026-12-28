@@ -1515,3 +1515,23 @@ def test_real_only_subtitles_keeps_the_ones_that_can_be_converted(
     assert "could not be converted" in report["incomplete"][0]
     (saved,) = Path(report["directory"]).glob("*.srt")
     assert saved.name.endswith(".en.srt")
+
+
+@pytest.mark.parametrize("time_range", [None, TimeRange(0, 2)])
+def test_real_only_subtitles_keeps_the_text_after_a_blank_line(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, time_range: TimeRange | None
+) -> None:
+    add_subtitles(media)
+    media[0]["subtitles"]["es"][0].update(
+        url=media[0]["subtitles"]["es"][0]["url"].replace("es.srt", "part0.vtt"), ext="vtt"
+    )
+    (tmp_path / "part0.vtt").write_text(
+        "WEBVTT\n\n00:00:00.160 --> 00:00:01.869\n \nhello world\n", encoding="utf-8"
+    )
+    prefs = Preferences(content=SUBTITLES, subtitle_languages=("es",))
+    report = local_engine(monkeypatch, media).download(
+        DownloadRequest(URL, time_range), tmp_path / "blank", False, prefs
+    )
+    assert report["downloaded"], report["failed"]
+    text = Path(report["items"][0]["subtitle_files"][0]["output"]).read_text(encoding="utf-8")
+    assert text == "1\n00:00:00,160 --> 00:00:01,869\nhello world\n"

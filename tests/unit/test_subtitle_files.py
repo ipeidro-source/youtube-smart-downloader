@@ -50,7 +50,8 @@ class Job:
         self.metadata: dict[str, Any] = {
             "title": "Sample",
             "duration": 10,
-            "formats": [],
+            # Without audio, so the requested languages do not exist.
+            "formats": [{"format_id": "137", "vcodec": "avc1", "acodec": "none", "height": 1080}],
             "subtitles": {x: [{"url": "https://example.org", "ext": "vtt"}] for x in ("es", "en")},
             "automatic_captions": {"fr": [{"url": "https://example.org", "ext": "vtt"}]},
         }
@@ -101,7 +102,7 @@ def assert_no_temporary_data(folder: Path) -> None:
 
 
 def test_each_language_is_saved_without_the_video(job: Job, tmp_path: Path) -> None:
-    # The video has neither the requested audio nor any format.
+    # The video has no audio in the requested languages.
     report = job.engine.download(LINKS[0], tmp_path, False, PREFS)
     assert report["state"] == "completed" and report["content"] == "subtitles"
     assert report["downloaded"] == ["Sample: es, en (SRT)"] and not report["incomplete"]

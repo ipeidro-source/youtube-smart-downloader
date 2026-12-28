@@ -947,7 +947,7 @@ class DownloadEngine:
         if not has_text(clipped):
             return "it has no text in the range" if time_range else "it has no text"
         staged = ready.with_suffix(".final")
-        staged.write_text(clipped if time_range else text, encoding="utf-8")
+        staged.write_text(clipped, encoding="utf-8")
         publish_file(staged, destination)
         return ""
 
