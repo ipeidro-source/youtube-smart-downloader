@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -46,6 +47,7 @@ from .limits import (
     subtitle_failure,
     too_many_requests,
 )
+from .media_parts import PartLost, PartMonitor
 from .processes import Cancelled as Cancelled
 from .processes import ProcessRunner
 from .requests import DownloadRequest, TimeRange
@@ -68,6 +70,9 @@ _POSTPROCESSING_ERROR = "ERROR: Postprocessing: "
 _RANGE_REJECTED = re.compile(r"\bHTTP Error 416\b[^.]*")
 _PART_REJECTED = re.compile(_RANGE_REJECTED.pattern + r"\. Retrying fragment (\d+)")
 
+# File of the work folder that marks a range whose download did not finish successfully.
+_UNFINISHED_RANGE = "range.unfinished"
+
 # Fields of the inspected metadata that a download must not receive: the results of another
 # one, and the page of the video, which yt-dlp would extract again after a failure.
 _EXCLUDED_METADATA = {
@@ -84,7 +89,9 @@ class _PartRejected(RuntimeError):
     """The server answered HTTP 416 to the request for one part of a media in parts."""
 
     def __init__(self, error: str, part: int) -> None:
-        super().__init__(f"yt-dlp failed: {error} (part {part} of the media)")
+        super().__init__(
+            f"yt-dlp failed: {error} (part {part} of the media could not be downloaded)"
+        )
         self.part = part
 
 
@@ -195,6 +202,42 @@ class DownloadEngine:
 
         return self._retry_blocked(attempt)
 
+    def _run_range(self, request: Callable[[], str], workdir: Path, video_id: str) -> str:
+        """Download a range, which FFmpeg does not resume, without using any failed attempt.
+
+        FFmpeg can finish a file with a gap before it is stopped, and yt-dlp would accept it
+        later as downloaded. If it cannot be deleted now, the mark makes the next attempt do it.
+        """
+        unfinished = workdir / _UNFINISHED_RANGE
+
+        def discard() -> None:
+            for path in workdir.glob(f"{video_id}.*"):
+                path.unlink()
+
+        def attempt() -> str:
+            if unfinished.exists():
+                try:
+                    discard()
+                except OSError as exc:
+                    # Its message would include a private path.
+                    raise RuntimeError(
+                        "Could not delete the incomplete media of the previous attempt. "
+                        "Close the programs that use it and try again."
+                    ) from exc
+            unfinished.touch()
+            try:
+                output = request()
+            except Exception:
+                with contextlib.suppress(OSError):
+                    discard()
+                raise
+            # If the mark remains, the range is only downloaded again.
+            with contextlib.suppress(OSError):
+                unfinished.unlink()
+            return output
+
+        return self._retry_blocked(attempt)
+
     @staticmethod
     def _source_directory(
         directory: Path, name: str, prefs: Preferences, report: DownloadReport
@@ -230,6 +273,7 @@ class DownloadEngine:
         error_reported = False
         merge_error = ""
         ffmpeg_errors = ErrorCollector(workdir) if workdir else None
+        parts = PartMonitor() if workdir else None
         if ffmpeg_errors:
             # yt-dlp shows the FFmpeg output only in verbose mode. It includes private paths
             # and signed URLs, so only the cleaned errors leave this method.
@@ -254,6 +298,9 @@ class DownloadEngine:
                 # Stop it also here: every repetition would get the same answer.
                 error = rejected.group().partition(". ")[0]
                 raise _PartRejected(error, int(rejected.group(1)))
+            if parts:
+                # After the limits: a part rejected with HTTP 429 is waited for, not lost.
+                parts.add(line)
             match = re.search(r"^YTSD_PROGRESS:\s*([\d.]+)%$", line)
             if match:
                 self.progress(current, total, match.group(1) + "%")
@@ -280,9 +327,11 @@ class DownloadEngine:
                 capture_all=json_output,
                 on_line=on_line,
             )
-        except (YouTubeBlocked, _PartRejected):
+        except (YouTubeBlocked, _PartRejected, PartLost):
             raise
         except RuntimeError as exc:
+            if parts and parts.lost:
+                raise parts.lost from exc
             error = str(exc)
             if ffmpeg_errors and merge_error:
                 # yt-dlp may try again after a failed merge, and end with an unrelated error.
@@ -597,7 +646,8 @@ class DownloadEngine:
             verification["clip"] = True
         failed_subtitles: list[dict[str, str]] = []
         ready = False
-        if staged.exists():
+        # yt-dlp can produce this file directly, and an unfinished range could have a gap.
+        if staged.exists() and not (workdir / _UNFINISHED_RANGE).exists():
             try:
                 self._verify_media(staged, duration, **verification)
                 ready = True
@@ -646,8 +696,7 @@ class DownloadEngine:
                 return self._run(args, current=number, total=total, workdir=workdir)
 
             if time_range:
-                # FFmpeg downloads the ranges, and does not resume them.
-                self._retry_blocked(download_media)
+                self._run_range(download_media, workdir, video_id)
             else:
                 self._run_resuming(download_media, workdir, video_id)
             if explicit_tracks:

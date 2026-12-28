@@ -18,6 +18,7 @@ import pytest
 
 from youtube_smart_downloader.core import Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
+from youtube_smart_downloader.media_parts import PartLost
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
 
 pytestmark = pytest.mark.skipif(
@@ -49,11 +50,25 @@ def rejected_files() -> set[str]:
 
 
 @pytest.fixture
+def missing_files() -> dict[str, int]:
+    """How many more requests of each file are answered with HTTP 404."""
+    return {}
+
+
+@pytest.fixture
+def cut_files() -> set[str]:
+    """Names of files that the server cuts at a third of their size."""
+    return set()
+
+
+@pytest.fixture
 def media(
     tmp_path: Path,
     stalled_files: set[str],
     limited_files: dict[str, int],
     rejected_files: set[str],
+    missing_files: dict[str, int],
+    cut_files: set[str],
 ) -> Iterator[Media]:
     def ffmpeg(arguments: list[str]) -> None:
         subprocess.run(
@@ -102,6 +117,13 @@ def media(
             encoding="utf-8",
         )
 
+    # Every file that `use_parts` can create.
+    served_parts = {
+        f"{track}-{name}"
+        for track in ("v", "es")
+        for name in ("hls.m3u8", "dash.mpd", "init.m4s")
+        + tuple(f"part{number}.{suffix}" for number in range(1, 5) for suffix in ("ts", "m4s"))
+    }
     closing = threading.Event()
     requests: list[tuple[str, int]] = []
 
@@ -113,6 +135,7 @@ def media(
                 not in {"video.mp4", "es.m4a", "en.m4a", "es.srt", "en.srt", "hls.m3u8", "hls0.ts"}
                 | {"subtitle.m3u8", "part0.vtt", "part1.vtt"}
                 | {"parts.m3u8", "parts0.ts", "parts1.ts", "parts2.ts"}
+                | served_parts
                 or path.parent != tmp_path
             ):
                 requests.append((path.name, 0))
@@ -121,6 +144,10 @@ def media(
             match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
             start = int(match.group(1)) if match else 0
             requests.append((path.name, start))
+            if missing_files.get(path.name):
+                missing_files[path.name] -= 1
+                self.send_error(404)
+                return
             if limited_files.get(path.name):
                 limited_files[path.name] -= 1
                 self.send_error(429)
@@ -145,7 +172,8 @@ def media(
                     if path.name in stalled_files and not start:
                         self.send_incomplete(stream, size)
                         return
-                    self.wfile.write(stream.read(end + 1 - start))
+                    length = end + 1 - start
+                    self.wfile.write(stream.read(length // 3 if path.name in cut_files else length))
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
@@ -1183,3 +1211,222 @@ def test_real_assembly_failure_has_no_private_paths(
     assert error.startswith("FFmpeg could not process the media: ")
     assert "abcdefghijk.mkv" in error
     assert str(tmp_path) not in error
+
+
+PARTS = 3
+RETRIES = 10  # The default of yt-dlp for each part, besides the first attempt.
+PART_LOST = "A part of the media could not be downloaded"
+CLIP = TimeRange(0, 2)
+
+
+def use_parts(media: Media, folder: Path, kind: str, track: str = "v") -> str:
+    """Offer a track only as HLS or DASH in parts of one second. Return the second part."""
+    (media_format,) = (f for f in media[0]["formats"] if f["format_id"] == track)
+    base, _, source = media_format["url"].rpartition("/")
+    suffix = "ts" if kind == "hls" else "m4s"
+    names = [f"{track}-part{number}.{suffix}" for number in range(1, PARTS + 1)]
+    command = ["ffmpeg", "-v", "error", "-i", source, "-c", "copy", "-f", kind]
+    if kind == "hls":
+        playlist = f"{track}-hls.m3u8"
+        command += ["-hls_time", "1", "-hls_list_size", "0", "-start_number", "1"]
+        command += ["-hls_segment_filename", f"{track}-part%d.ts", playlist]
+        media_format["protocol"] = "m3u8_native"
+    else:
+        playlist = f"{track}-dash.mpd"
+        command += ["-seg_duration", "1", "-init_seg_name", f"{track}-init.m4s"]
+        command += ["-media_seg_name", f"{track}-part$Number$.m4s", playlist]
+        media_format["protocol"] = "http_dash_segments"
+    subprocess.run(command, cwd=folder, check=True, capture_output=True, timeout=30)
+    # The last audio packets can make one more part.
+    names += sorted({path.name for path in folder.glob(f"{track}-part*.{suffix}")} - {*names})
+    assert all((folder / name).is_file() for name in names)
+    media_format["url"] = f"{base}/{playlist}"
+    if kind == "dash":
+        files = [f"{track}-init.m4s", *names]
+        media_format["fragments"] = [{"url": f"{base}/{name}"} for name in files]
+    return names[1]
+
+
+@pytest.fixture
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "youtube_smart_downloader.core.FRAGMENT_RETRY_ARGS", ("--retry-sleep", "fragment:0")
+    )
+
+
+def assert_part_lost(engine: DownloadEngine, folder: Path) -> None:
+    """The only video failed because of a part, and nothing was published or archived."""
+    report = engine.report
+    assert report and report["failed"] and not report["downloaded"], report
+    error = report["items"][0]["error"]
+    assert error.startswith(PART_LOST)
+    shown = [str(call.args[0]) for call in mocked_status(engine).call_args_list]
+    for text in (error, *shown):
+        assert "://" not in text
+        assert str(folder) not in text
+    directory = Path(report["directory"])
+    assert not [*directory.glob("*.mkv"), *directory.glob("*.mp4")]
+    assert not [*directory.glob(".ytsd-archive.txt"), *directory.glob(".ytsd-clips.txt")]
+
+
+def count_packets(path: str, kind: str) -> int:
+    command = ["ffprobe", "-v", "error", "-count_packets", "-select_streams", kind]
+    command += ["-show_entries", "stream=nb_read_packets", "-of", "json", path]
+    output = subprocess.run(command, check=True, capture_output=True, timeout=15).stdout
+    return int(json.loads(output)["streams"][0]["nb_read_packets"])
+
+
+def packets(path: str) -> tuple[int, int]:
+    return count_packets(path, "v"), count_packets(path, "a")
+
+
+@pytest.mark.usefixtures("no_retry_wait")
+@pytest.mark.parametrize("kind", ["hls", "dash"])
+@pytest.mark.parametrize("track", ["v", "es"])
+@pytest.mark.parametrize("failure", ["missing", "cut"])
+def test_real_lost_part_of_a_whole_video_fails_and_is_resumed(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    missing_files: dict[str, int],
+    cut_files: set[str],
+    tmp_path: Path,
+    kind: str,
+    track: str,
+    failure: str,
+) -> None:
+    lost = use_parts(media, tmp_path, kind, track)
+    prefs = Preferences(audio_languages=("es",))
+    whole = local_engine(monkeypatch, media).download(URL, tmp_path / "whole", False, prefs)
+    assert whole["downloaded"], whole["failed"]
+    if failure == "missing":
+        missing_files[lost] = ALWAYS
+    else:
+        cut_files.add(lost)
+    engine = local_engine(monkeypatch, media)
+    engine.download(URL, tmp_path / "output", False, prefs)
+    assert_part_lost(engine, tmp_path)
+    if failure == "missing":
+        assert "HTTP error 404" in engine.report["items"][0]["error"]  # type: ignore[index]
+
+    missing_files.clear()
+    cut_files.clear()
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "output", False, prefs)
+    assert report["downloaded"], report["failed"]
+    assert packets(report["items"][0]["output"]) == packets(whole["items"][0]["output"])
+    assert requests_of(media, lost) == 1
+    first = lost.replace("part2", "part1")
+    assert not requests_of(media, first), "The parts already acquired must be kept"
+    if track == "es":
+        assert not requests_of(media, "video.mp4"), "The finished video must be kept"
+
+
+@pytest.mark.parametrize("kind", ["hls", "dash"])
+@pytest.mark.parametrize("track", ["v", "es"])
+@pytest.mark.parametrize("failure", ["missing", "cut"])
+def test_real_lost_part_of_a_range_fails_and_is_acquired_again(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    missing_files: dict[str, int],
+    cut_files: set[str],
+    tmp_path: Path,
+    kind: str,
+    track: str,
+    failure: str,
+) -> None:
+    lost = use_parts(media, tmp_path, kind, track)
+    prefs = Preferences(audio_languages=("es",))
+    source = DownloadRequest(URL, CLIP)
+    whole = local_engine(monkeypatch, media).download(source, tmp_path / "whole", False, prefs)
+    assert whole["downloaded"], whole["failed"]
+    if failure == "missing":
+        missing_files[lost] = ALWAYS
+    else:
+        cut_files.add(lost)
+    engine = local_engine(monkeypatch, media)
+    engine.download(source, tmp_path / "output", False, prefs)
+    assert_part_lost(engine, tmp_path)
+
+    missing_files.clear()
+    cut_files.clear()
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(source, tmp_path / "output", False, prefs)
+    assert report["downloaded"], report["failed"]
+    assert packets(report["items"][0]["output"]) == packets(whole["items"][0]["output"])
+    assert requests_of(media, lost.replace("part2", "part1")), "The range must start again"
+
+
+@pytest.mark.parametrize(
+    "prefs", [Preferences(audio_languages=("es",)), Preferences(container="mp4")]
+)
+def test_real_range_with_a_lost_part_is_not_reused_if_it_cannot_be_deleted(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, prefs: Preferences
+) -> None:
+    source = DownloadRequest(URL, CLIP)
+    engine = local_engine(monkeypatch, media)
+    run = engine._run
+
+    def finish_then_fail(arguments: list[str], **kwargs: Any) -> str:
+        run(arguments, **kwargs)
+        raise PartLost("test")
+
+    unlink = Path.unlink
+
+    def media_in_use(path: Path, missing_ok: bool = False) -> None:
+        if path.name.startswith("abcdefghijk."):
+            raise PermissionError
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(engine, "_run", finish_then_fail)
+    with monkeypatch.context() as locked:
+        locked.setattr(Path, "unlink", media_in_use)
+        failed = engine.download(source, tmp_path / "output", False, prefs)
+    assert failed["failed"] and not failed["downloaded"]
+    assert list((tmp_path / "output").rglob("abcdefghijk.m*"))
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(source, tmp_path / "output", False, prefs)
+    assert report["downloaded"], report["failed"]
+    assert requests_of(media, "video.mp4")
+
+
+@pytest.mark.usefixtures("no_retry_wait")
+def test_real_lost_part_does_not_stop_the_queue(
+    monkeypatch: pytest.MonkeyPatch, media: Media, missing_files: dict[str, int], tmp_path: Path
+) -> None:
+    missing_files[use_parts(media, tmp_path, "hls")] = RETRIES + 1
+    report = local_engine(monkeypatch, media).download(
+        [DownloadRequest(URL), DownloadRequest(URL, CLIP)],
+        tmp_path / "queue",
+        False,
+        Preferences(audio_languages=("es",), video_pause_seconds=0),
+    )
+    assert [item["status"] for item in report["items"]] == ["failed", "downloaded"], report
+
+
+@pytest.mark.parametrize("kind", ["hls", "dash"])
+@pytest.mark.parametrize("time_range", [None, CLIP])
+@pytest.mark.parametrize("times", [1, ALWAYS])
+def test_real_limit_of_a_part_is_waited_for_and_leaves_no_gap(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    limited_files: dict[str, int],
+    tmp_path: Path,
+    kind: str,
+    time_range: TimeRange | None,
+    times: int,
+) -> None:
+    lost = use_parts(media, tmp_path, kind)
+    source = DownloadRequest(URL, time_range)
+    prefs = Preferences(audio_languages=("es",))
+    whole = local_engine(monkeypatch, media).download(source, tmp_path / "whole", False, prefs)
+    limited_files[lost] = times
+    engine = local_engine(monkeypatch, media)
+    wait = Mock()
+    monkeypatch.setattr(engine, "_wait", wait)
+    report = engine.download(source, tmp_path / "output", False, prefs)
+    assert wait.call_count == 1
+    if times == 1:
+        assert report["downloaded"], report["failed"]
+        assert packets(report["items"][0]["output"]) == packets(whole["items"][0]["output"])
+    else:
+        assert "YouTube is rejecting requests" in report["failed"][0]

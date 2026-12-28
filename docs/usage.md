@@ -34,6 +34,8 @@ Write **Start**, **End** or both, for an individual video. Accepted formats are 
 
 The cut is fast and approximate: it can differ by a couple of seconds. The range must be inside the video. Changing the link clears both fields.
 
+A failed fragment is downloaded again from the beginning, while a whole video continues where it stopped. In rare cases, a fragment can have a gap without any warning: see the [current limitations](status.md#operational-limitations).
+
 ## Choose languages
 
 Add languages with the search box, by name or code. **Up** and **Down** change the order of the tracks in the file, and **Set default** marks with `*` the audio that plays by default.
@@ -128,6 +130,7 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 | Downloads stop working, or the message mentions the player challenge | yt-dlp is usually outdated: use **Update tools** and, if nothing is offered, **Tools > Try latest** |
 | The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** in **Advanced settings** |
 | "FFmpeg could not process the media" | The message includes the reason. With "unknown timestamp", YouTube offered that quality only in a format that cannot always be merged: choose a lower quality |
+| "A part of the media could not be downloaded" | The result would have a gap, so it is not saved. Repeat the download with the same folder and options. If it keeps failing, choose a lower quality |
 | "already exists" | Move or rename that file; the finished work is reused on the next attempt |
 | "Already archived" | See [Download something again](#download-something-again) |
 | "Impersonation profile unavailable" | Choose **Automatic** in **Advanced settings > Impersonation**, or update yt-dlp |
