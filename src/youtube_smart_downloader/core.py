@@ -28,6 +28,7 @@ FRAGMENT_RETRY_ARGS = ("--retry-sleep", f"fragment:{FRAGMENT_RETRY_SECONDS}")
 # Characters of a title in a file or folder name, with the range of a fragment included.
 MAX_NAME_LENGTH = 100
 NO_AUDIO_TRACKS = "No independent audio tracks"
+IN_A_SUPPORTED_FORMAT = "in a supported format (AAC or Opus)"
 
 # Names of controls that the messages also mention.
 ADVANCED_SETTINGS_LABEL = "Advanced settings"
@@ -38,8 +39,9 @@ AUTOMATIC_SUBTITLES_LABEL = "Allow automatic subtitles"
 
 # What to download, and the names of the choices in the main window.
 VIDEO = "video"
+AUDIO = "audio"
 SUBTITLES = "subtitles"
-CONTENT_LABELS = {VIDEO: "Video", SUBTITLES: "Subtitles only"}
+CONTENT_LABELS = {VIDEO: "Video", AUDIO: "Audio only", SUBTITLES: "Subtitles only"}
 QUALITY = {"best": None, "1080": 1080, "720": 720, "480": 480}
 
 
@@ -258,6 +260,18 @@ def _audio_tracks(formats: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+# "mp4a" is also the name of other codecs in MP4, such as E-AC-3 (mp4a.a6).
+_AAC = re.compile(r"aac|mp4a(?:\.(?:40|66|67|68)(?:\..*)?)?", re.IGNORECASE)
+
+
+def audio_file_format(track: dict[str, Any]) -> str | None:
+    """Return the extension of the file that admits the audio without converting it, if any."""
+    codec = str(track.get("acodec") or "")
+    if _AAC.fullmatch(codec):
+        return "m4a"
+    return "opus" if codec.lower() == "opus" else None
+
+
 def _language_label(language: str) -> str:
     names = {normalize_language(code): name for code, name in LANGUAGE_NAMES.items()}
     return names.get(normalize_language(language)) or language
@@ -268,11 +282,18 @@ def _track_label(language: str) -> str:
     return _language_label(language).replace("any region", "no region")
 
 
-def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ...]) -> str:
+def missing_audio_reason(
+    formats: list[dict[str, Any]], requested: tuple[str, ...], *, only_audio: bool = False
+) -> str:
     """Explain why no requested audio language could be selected, and what to change."""
     tracks = _audio_tracks(formats)
     if not tracks:
         return NO_AUDIO_TRACKS
+    where = ""
+    if only_audio:
+        if any(select_audio(formats, language).format_id for language in requested):
+            where = f" {IN_A_SUPPORTED_FORMAT}"
+        tracks = [f for f in tracks if audio_file_format(f)]
     available: dict[str, str] = {}
     for track in tracks:
         language = str(track.get("language") or "")
@@ -280,9 +301,16 @@ def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ..
             normalize_language(language), _track_label(language) or "unknown language"
         )
     lines = [
-        f"This video has no {' or '.join(map(_language_label, requested))} audio. "
-        f"It has: {', '.join(available[code] for code in sorted(available))}."
+        f"This video has no {' or '.join(map(_language_label, requested))} audio{where}. "
+        + (
+            f"It has: {', '.join(available[code] for code in sorted(available))}."
+            if available
+            else "None of its audio can be saved without converting it."
+        )
     ]
+    if only_audio and not select_audio(formats, "original", only_audio=True).format_id:
+        # The policy for missing audio would not help.
+        return lines[0]
     generic = dict.fromkeys(
         base
         for base, separator, _region in (normalize_language(x).partition("-") for x in requested)
@@ -306,21 +334,38 @@ def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ..
     return "\n".join(lines)
 
 
-def select_audio(formats: list[dict[str, Any]], language: str) -> AudioChoice:
+def select_audio(
+    formats: list[dict[str, Any]], language: str, *, only_audio: bool = False
+) -> AudioChoice:
     """Select ONE audio-only format. No silent fallback for a specified language.
 
     Generic 'es' cannot establish Spain vs LatAm; reject it for the Spain-specific
     selection unless no region is requested. Missing language metadata is not proof.
+
+    When only the audio is requested, it must fit in a file without converting it, and AAC is
+    preferred to any bitrate, because more devices play it.
     """
     tracks = _audio_tracks(formats)
     if not tracks:
         return AudioChoice(None, "?", NO_AUDIO_TRACKS, False)
 
+    def eligible(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [f for f in candidates if not only_audio or audio_file_format(f)]
+
+    def quality(track: dict[str, Any]) -> tuple[bool, float, float]:
+        preferred = only_audio and audio_file_format(track) == "m4a"
+        return preferred, track.get("abr") or 0, track.get("tbr") or 0
+
+    unsupported = AudioChoice(None, "?", f"Not available {IN_A_SUPPORTED_FORMAT}", False)
+
     if language not in {"auto", "original"}:
         choices = [f for f in tracks if language_matches(str(f.get("language") or ""), language)]
         if not choices:
             return AudioChoice(None, "?", "Requested audio language not identified", False)
-        choices.sort(key=lambda f: (f.get("abr") or 0, f.get("tbr") or 0))
+        choices = eligible(choices)
+        if not choices:
+            return unsupported
+        choices.sort(key=quality)
         selected = choices[-1]
         return AudioChoice(
             str(selected["format_id"]),
@@ -343,11 +388,14 @@ def select_audio(formats: list[dict[str, Any]], language: str) -> AudioChoice:
             ]
             if defaults:
                 tracks = defaults
+    # After the restriction above: another language never replaces an original in another codec.
+    tracks = eligible(tracks)
+    if not tracks:
+        return unsupported
     tracks.sort(
         key=lambda f: (
             f["language_preference"] if f.get("language_preference") is not None else -1,
-            f.get("abr") or 0,
-            f.get("tbr") or 0,
+            *quality(f),
         )
     )
     selected = tracks[-1]
@@ -365,6 +413,43 @@ def output_template(index: int | None = None) -> str:
     """Return the yt-dlp name template, with the position in the playlist if given."""
     prefix = f"{index:03d} - " if index is not None else ""
     return prefix + "%(title).180B [%(id)s].%(ext)s"
+
+
+def _acquisition_args(directory: Path, fmt: str, time_range: TimeRange | None) -> list[str]:
+    return [
+        "--no-playlist",
+        *(["--download-sections", "*" + time_range.key] if time_range else []),
+        "--newline",
+        "--continue",
+        "--no-overwrites",
+        "--abort-on-error",
+        # Otherwise, yt-dlp skips a part that it cannot get and leaves a gap.
+        "--abort-on-unavailable-fragments",
+        *FRAGMENT_RETRY_ARGS,
+        "--windows-filenames",
+        "-P",
+        str(directory),
+        "-o",
+        "%(id)s.%(ext)s",
+        "-f",
+        fmt,
+        "--progress-template",
+        "download:YTSD_PROGRESS:%(progress._percent_str)s",
+    ]
+
+
+def audio_args(
+    directory: Path, audio_id: str, info_file: Path, time_range: TimeRange | None
+) -> list[str]:
+    """Return the arguments to download exactly one audio format, as it is delivered."""
+    return [
+        *_acquisition_args(directory, audio_id, time_range),
+        # The file is copied to its final container later.
+        "--fixup",
+        "never",
+        "--load-info-json",
+        str(info_file),
+    ]
 
 
 def download_args(
@@ -393,29 +478,12 @@ def download_args(
     if quality not in QUALITY:
         raise ValueError("Unknown quality")
     return [
-        "--no-playlist",
-        *(["--download-sections", "*" + time_range.key] if time_range else []),
-        "--newline",
-        "--continue",
-        "--no-overwrites",
-        "--abort-on-error",
-        # Otherwise, yt-dlp skips a part that it cannot get and leaves a gap.
-        "--abort-on-unavailable-fragments",
-        *FRAGMENT_RETRY_ARGS,
-        "--windows-filenames",
+        *_acquisition_args(directory, fmt, time_range),
         "--keep-video",
-        "-P",
-        str(directory),
-        "-o",
-        "%(id)s.%(ext)s",
-        "-f",
-        fmt,
         *(["--audio-multistreams"] if len(selected_audio) > 1 else []),
         "--merge-output-format",
         container,
         *([] if copy_streams else ["--recode-video", container]),
-        "--progress-template",
-        "download:YTSD_PROGRESS:%(progress._percent_str)s",
         *(["--load-info-json", str(info_file)] if info_file is not None else [url]),
     ]
 
@@ -528,6 +596,47 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
         prefs.container,
         fallback,
     )
+
+
+@dataclass(frozen=True)
+class AudioFile:
+    """Track to save as a file, and the requested languages that it satisfies."""
+
+    requests: tuple[str, ...]
+    choice: AudioChoice
+    track: dict[str, Any]
+
+    @property
+    def language(self) -> str:
+        """Return the language label of the track, or an empty text if it has none."""
+        return str(self.track.get("language") or "")
+
+    @property
+    def extension(self) -> str:
+        """Return the extension of the file, which depends on the codec."""
+        return audio_file_format(self.track) or ""
+
+
+def resolve_audio_files(
+    formats: list[dict[str, Any]], requested: tuple[str, ...]
+) -> tuple[tuple[AudioFile, ...], dict[str, str]]:
+    """Return one file for each language label, and why the other requests have none."""
+    files: dict[str, AudioFile] = {}
+    missing: dict[str, str] = {}
+    for request in requested:
+        choice = select_audio(formats, request, only_audio=True)
+        if not choice.format_id:
+            missing[request] = choice.reason
+            continue
+        track = next(f for f in formats if f.get("format_id") == choice.format_id)
+        label = normalize_language(track.get("language"))
+        known = files.get(label)
+        files[label] = (
+            replace(known, requests=(*known.requests, request))
+            if known
+            else AudioFile((request,), choice, track)
+        )
+    return tuple(files.values()), missing
 
 
 def valid_impersonation(value: object) -> bool:

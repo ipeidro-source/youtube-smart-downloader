@@ -1,0 +1,545 @@
+"""Downloads of only the audio, with simulated requests and without real waits."""
+
+import json
+import shutil
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from youtube_smart_downloader.core import (
+    AUDIO,
+    FALLBACK_LABEL,
+    NO_AUDIO_TRACKS,
+    Preferences,
+    audio_file_format,
+    missing_audio_reason,
+    select_audio,
+)
+from youtube_smart_downloader.engine import Cancelled, DownloadEngine
+from youtube_smart_downloader.languages import container_language
+from youtube_smart_downloader.media_parts import PartLost
+from youtube_smart_downloader.requests import DownloadRequest, TimeRange
+from youtube_smart_downloader.storage import (
+    archive_audio,
+    archive_clip,
+    archive_video,
+    archived_audio,
+    publish_file,
+)
+
+IDS = ("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
+LINKS = [f"https://www.youtube.com/watch?v={video_id}" for video_id in IDS]
+STEM = f"Sample [{IDS[0]}]"
+TOO_MANY = "ERROR: HTTP Error 429: Too Many Requests"
+FORBIDDEN = "ERROR: HTTP Error 403: Forbidden"
+PREFS = Preferences(
+    content=AUDIO, audio_languages=("es", "en"), playlist_subfolder=False, video_pause_seconds=0
+)
+
+
+def track(name: str, language: str | None, codec: str = "mp4a.40.2", **values: Any) -> Any:
+    extension = "webm" if codec == "opus" else "m4a"
+    return {
+        "format_id": name,
+        "language": language,
+        "acodec": codec,
+        "vcodec": "none",
+        "ext": extension,
+        "abr": 128,
+        **values,
+    }
+
+
+class Job:
+    """An engine whose requests are simulated and whose waits are only recorded."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.status = Mock()
+        self.progress = Mock()
+        self.engine = DownloadEngine(self.status, self.progress)
+        self.waits: list[int] = []
+        self.inspected: list[str] = []
+        self.requested: list[str] = []
+        self.errors: dict[str, list[str]] = {}
+        self.before_request: Callable[[str], None] = lambda name: None
+        self.probed: dict[str, Any] = {}
+        self.metadata: dict[str, Any] = {
+            "title": "Sample",
+            "duration": 10,
+            "formats": [track("es", "es"), track("en", "en")],
+        }
+        monkeypatch.setattr(self.engine, "missing_tools", lambda: [])
+        monkeypatch.setattr(self.engine.cancel_event, "wait", self.wait)
+        monkeypatch.setattr(self.engine.runner, "run", self.run)
+
+    def wait(self, seconds: float) -> bool:
+        self.waits.append(int(seconds))
+        return False
+
+    def run(
+        self, command: list[str], *, on_line: Callable[[str], None] | None = None, **_kwargs: Any
+    ) -> str:
+        self.engine.runner.check_cancelled()
+        program = Path(command[0]).stem
+        if program == "ffmpeg":
+            # The simulated file is what ffprobe would say about it.
+            extension = command[-1].rpartition(".")[2]
+            language = command[command.index("-metadata:s:a:0") + 1].partition("=")[2]
+            length = float(command[command.index("-t") + 1]) if "-t" in command else 10
+            stream = {
+                "codec_type": "audio",
+                "codec_name": "aac" if extension == "m4a" else "opus",
+                "tags": {"language": language},
+            }
+            container = "mov,mp4,m4a" if extension == "m4a" else "ogg"
+            data = {
+                "streams": [stream],
+                "format": {"format_name": container, "duration": length},
+            }
+            Path(command[-1]).write_text(json.dumps(data), encoding="utf-8")
+            return ""
+        if program == "ffprobe":
+            data = json.loads(Path(command[-1]).read_text(encoding="utf-8"))
+            return json.dumps({**data, **self.probed})
+        if "--dump-single-json" in command:
+            # The check of the formats would request a part of the video.
+            assert "--no-check-formats" in command
+            self.inspected.append(command[-1])
+            return json.dumps({"id": command[-1][-11:], **self.metadata})
+        name = command[command.index("-f") + 1]
+        self.before_request(name)
+        self.requested.append(name)
+        assert on_line
+        on_line("YTSD_PROGRESS: 50.0%")
+        if self.errors.get(name):
+            error = self.errors[name].pop(0)
+            on_line(error)
+            raise RuntimeError(f"yt-dlp failed: {error}")
+        info = json.loads(Path(command[-1]).read_text(encoding="utf-8"))
+        assert [x["format_id"] for x in info["formats"]] == [name]
+        folder = Path(command[command.index("-P") + 1])
+        (folder / f"{info['id']}.{info['formats'][0]['ext']}").write_text("media")
+        return ""
+
+    def messages(self) -> str:
+        return "\n".join(str(call.args[0]) for call in self.status.call_args_list)
+
+    def download(self, folder: Path, prefs: Preferences = PREFS, source: Any = LINKS[0]) -> Any:
+        self.inspected.clear()
+        self.requested.clear()
+        return self.engine.download(source, folder, False, prefs)
+
+
+@pytest.fixture
+def job(monkeypatch: pytest.MonkeyPatch) -> Job:
+    return Job(monkeypatch)
+
+
+def results(report: Any, item: int = 0) -> dict[str, str]:
+    return {
+        request: x["status"]
+        for x in report["items"][item]["audio_files"]
+        for request in x["requested"]
+    }
+
+
+def files(folder: Path) -> set[str]:
+    return {path.name for path in folder.iterdir() if path.suffix in {".m4a", ".opus"}}
+
+
+def archive(folder: Path) -> list[str]:
+    path = folder / ".ytsd-audio.txt"
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
+# Selection
+
+
+@pytest.mark.parametrize(
+    "codec,expected",
+    [
+        ("mp4a.40.2", "m4a"),
+        ("mp4a.40.5", "m4a"),
+        ("mp4a", "m4a"),
+        ("aac", "m4a"),
+        ("opus", "opus"),
+        ("ec-3", None),
+        ("mp4a.a6", None),
+        ("mp4a.6B", None),
+        ("vorbis", None),
+        ("unknown", None),
+        (None, None),
+    ],
+)
+def test_only_aac_and_opus_have_a_file(codec: str | None, expected: str | None) -> None:
+    assert audio_file_format({"acodec": codec}) == expected
+
+
+def chosen(formats: list[Any], language: str, *, only_audio: bool = True) -> str | None:
+    return select_audio(formats, language, only_audio=only_audio).format_id
+
+
+@pytest.mark.parametrize("language", ["es", "auto", "original"])
+def test_aac_is_preferred_to_a_higher_bitrate_only_without_the_video(language: str) -> None:
+    formats = [
+        track("low", "es", abr=48),
+        track("aac", "es", abr=128),
+        track("opus-low", "es", "opus", abr=60),
+        track("opus", "es", "opus", abr=160),
+        track("surround", "es", "ec-3", abr=384),
+    ]
+    assert chosen(formats, language) == "aac"
+    assert chosen(formats, language, only_audio=False) == "surround"
+    assert chosen(formats[2:], language) == "opus"
+    assert chosen(formats[4:], language) is None
+
+
+def test_codec_goes_after_the_language_the_marker_and_the_preference() -> None:
+    formats = [
+        track("es", "es", "opus", format_note="original", language_preference=10),
+        track("en", "en", language_preference=-1),
+    ]
+    for language in ("es", "original", "auto"):
+        assert chosen(formats, language) == "es"
+
+
+@pytest.mark.parametrize("values", [{"format_note": "original"}, {"language_preference": 10}])
+def test_another_language_never_replaces_an_original_in_another_codec(values: Any) -> None:
+    formats = [track("es", "es", "ec-3", **values), track("en", "en", language_preference=-1)]
+    assert chosen(formats, "original") is None
+
+
+def test_reason_of_a_missing_language() -> None:
+    formats = [track("es", "es", "ec-3"), track("en", "en")]
+    reason = missing_audio_reason(formats, ("es",), only_audio=True)
+    assert "no Spanish (any region) audio in a supported format (AAC or Opus)" in reason
+    assert "It has: English (no region)." in reason and FALLBACK_LABEL in reason
+    reason = missing_audio_reason(formats[:1], ("es",), only_audio=True)
+    assert "supported format" in reason and FALLBACK_LABEL not in reason
+    # An ordinary absence has the same explanation as in a video.
+    assert missing_audio_reason(formats[1:], ("fr",), only_audio=True) == missing_audio_reason(
+        formats[1:], ("fr",)
+    )
+
+
+# Files
+
+
+def test_each_language_is_a_file_without_the_video(job: Job, tmp_path: Path) -> None:
+    # The video would be omitted: it has no independent video stream.
+    report = job.download(tmp_path)
+    assert files(tmp_path) == {f"{STEM}.es.m4a", f"{STEM}.en.m4a"}
+    assert job.requested == ["es", "en"]
+    assert report["state"] == "completed" and report["content"] == "audio"
+    assert report["downloaded"] == ["Sample: es (AAC), en (AAC)"] and not report["incomplete"]
+    (saved, _other) = report["items"][0]["audio_files"]
+    assert saved == {
+        "requested": ["es"],
+        "language": "es",
+        "verified": True,
+        "evidence": "Language matched by metadata",
+        "status": "saved",
+        "codec": "mp4a.40.2",
+        "codec_name": "AAC",
+        "bitrate_kbps": 128,
+        "output": str(tmp_path / f"{STEM}.es.m4a"),
+    }
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en", f"youtube {IDS[0]} es"]
+    assert not (tmp_path / ".ytsd-archive.txt").exists()
+    assert not list(tmp_path.glob(".ytsd-work/*"))
+    assert json.loads(Path(report["report_path"]).read_text(encoding="utf-8")) == report
+
+
+def test_name_has_the_label_the_position_and_the_range(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [track("es", "es-419", "opus")]
+    prefs = replace(PREFS, audio_languages=("es",))
+    job.download(tmp_path, prefs, [DownloadRequest(LINKS[0], TimeRange(1, 4))])
+    assert files(tmp_path) == {f"001 - Sample [1-4s] [{IDS[0]}].es-419.opus"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} 1-4 es"]
+
+
+def test_unknown_language_is_not_in_the_name(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [track("x", None)]
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("auto",)))
+    assert files(tmp_path) == {f"{STEM}.m4a"}
+    result = report["items"][0]["audio_files"][0]
+    assert result["language"] == "unknown" and not result["verified"]
+    assert "Audio: unknown" in job.messages()
+
+
+def test_requests_with_the_same_label_give_one_file(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [
+        track("aac", "es-419"),
+        track("opus", "es-419", "opus", format_note="original"),
+    ]
+    prefs = replace(PREFS, audio_languages=("original", "es", "es-419"))
+    report = job.download(tmp_path, prefs)
+    assert job.requested == ["opus"] and files(tmp_path) == {f"{STEM}.es-419.opus"}
+    assert set(results(report).values()) == {"saved"} and len(archive(tmp_path)) == 3
+    assert job.download(tmp_path, prefs)["archived"] == ["Sample"] and not job.requested
+
+
+def test_missing_language_is_reported_and_the_others_are_saved(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"].append(track("de", "de", "ec-3"))
+    prefs = replace(PREFS, audio_languages=("fr", "de", "es"), missing="fallback")
+    report = job.download(tmp_path, prefs)
+    assert results(report) == {"es": "saved", "fr": "unavailable", "de": "unavailable"}
+    assert report["items"][0]["missing_audio"] == ["fr", "de"]
+    assert "de (Not available in a supported format (AAC or Opus))" in job.messages()
+    assert report["downloaded"] and not report["incomplete"]
+    assert archive(tmp_path) == [f"youtube {IDS[0]} es"]
+
+
+def test_video_without_the_languages_is_skipped_with_the_reason(job: Job, tmp_path: Path) -> None:
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("fr",)))
+    assert "has no French audio. It has: English" in report["omitted"][0]
+    assert not job.requested and not archive(tmp_path)
+    job.metadata["formats"] = [{"format_id": "18", "vcodec": "avc1", "acodec": "mp4a"}]
+    report = job.download(tmp_path, replace(PREFS, missing="fallback"))
+    assert report["omitted"] == [f"Sample: {NO_AUDIO_TRACKS}"]
+
+
+def test_fallback_is_archived_as_original(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"][1]["format_note"] = "original"
+    prefs = replace(PREFS, audio_languages=("fr",), missing="fallback")
+    report = job.download(tmp_path, prefs, LINKS[:1])
+    item = report["items"][0]
+    assert item["fallback"] and item["missing_audio"] == ["fr"]
+    assert not item["audio_files"][0]["verified"]
+    assert files(tmp_path) == {f"001 - {STEM}.en.m4a"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} original"]
+
+    report = job.download(tmp_path, prefs, LINKS[:1])
+    assert job.inspected and not job.requested and report["archived"] == ["Sample"]
+
+    # The missing language appears.
+    job.metadata["formats"].append(track("fr", "fr"))
+    assert job.download(tmp_path, prefs, LINKS[:1])["downloaded"] and job.requested == ["fr"]
+
+
+def test_active_live_stream_fails(job: Job, tmp_path: Path) -> None:
+    job.metadata["is_live"] = True
+    report = job.download(tmp_path)
+    assert "live stream" in report["failed"][0] and not job.requested
+
+
+# Archive and existing files
+
+
+def test_archives_of_the_video_and_of_the_audio_are_independent(job: Job, tmp_path: Path) -> None:
+    archive_video(tmp_path, IDS[0])
+    archive_clip(tmp_path, IDS[0], TimeRange(0, 4))
+    recorded = {path: path.read_bytes() for path in tmp_path.glob(".ytsd-*.txt")}
+    source = [DownloadRequest(LINKS[0]), DownloadRequest(LINKS[0], TimeRange(0, 4))]
+    report = job.download(tmp_path, PREFS, source)
+    assert len(report["downloaded"]) == 2 and len(archive(tmp_path)) == 4
+    assert all(path.read_bytes() == data for path, data in recorded.items())
+
+
+def test_archived_entry_of_a_list_is_not_requested(job: Job, tmp_path: Path) -> None:
+    archive_audio(tmp_path, IDS[0], None, ("es", "en"))
+    archive_audio(tmp_path, IDS[1], None, ("es",))
+    archive_audio(tmp_path, IDS[2], TimeRange(1, 2), ("es", "en"))
+    report = job.download(tmp_path, replace(PREFS, video_pause_seconds=5), LINKS)
+    # The first one has neither a request nor a pause.
+    assert job.inspected == LINKS[1:] and job.waits == [5]
+    assert job.requested == ["en", "es", "en"]
+    assert results(report) == {"es": "archived", "en": "archived"}
+    assert results(report, 1) == {"es": "archived", "en": "saved"}
+    assert len(report["archived"]) == 1 and len(report["downloaded"]) == 2
+
+
+def test_individual_video_already_archived(job: Job, tmp_path: Path) -> None:
+    job.download(tmp_path)
+    for name in files(tmp_path):
+        (tmp_path / name).unlink()
+    report = job.download(tmp_path)
+    assert report["archived"] == ["Sample"] and not job.requested and not files(tmp_path)
+    assert archived_audio(tmp_path, IDS[0], TimeRange(1), ("es", "en")) == ()
+
+
+def test_archived_language_that_the_video_lost_is_not_missing(job: Job, tmp_path: Path) -> None:
+    archive_audio(tmp_path, IDS[0], None, ("fr",))
+    prefs = replace(PREFS, audio_languages=("fr", "de"), missing="fallback")
+    report = job.download(tmp_path, prefs)
+    assert results(report) == {"fr": "archived", "de": "unavailable"}
+    assert report["archived"] and not job.requested and not report["items"][0]["fallback"]
+
+
+def test_existing_file_is_kept_and_not_archived(job: Job, tmp_path: Path) -> None:
+    existing = tmp_path / f"{STEM}.es.m4a"
+    existing.write_text("user file")
+    report = job.download(tmp_path)
+    assert existing.read_text() == "user file" and job.requested == ["en"]
+    assert results(report) == {"es": "existing", "en": "saved"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
+    assert f"Already in the folder, not changed: {existing.name}" in job.messages()
+
+    report = job.download(tmp_path)
+    assert report["existing"] == ["Sample"] and not report["archived"] and not job.requested
+    existing.unlink()
+    assert job.download(tmp_path)["downloaded"] and job.requested == ["es"]
+
+
+def test_file_that_appears_during_the_download_is_kept(
+    job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    existing = tmp_path / f"{STEM}.es.m4a"
+
+    def publish(source: Path, destination: Path) -> None:
+        if destination == existing:
+            destination.write_text("user file")
+        publish_file(source, destination)
+
+    monkeypatch.setattr("youtube_smart_downloader.engine.publish_file", publish)
+    report = job.download(tmp_path)
+    assert existing.read_text() == "user file"
+    assert results(report) == {"es": "existing", "en": "saved"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
+    assert not list(tmp_path.glob(".ytsd-work/*"))
+
+
+# Failures
+
+
+def test_one_failed_language_does_not_lose_the_others(job: Job, tmp_path: Path) -> None:
+    job.errors["es"] = [FORBIDDEN]
+    report = job.download(tmp_path)
+    assert results(report) == {"es": "failed", "en": "saved"}
+    assert "es (yt-dlp failed" in report["incomplete"][0] and report["downloaded"]
+    assert "es not saved" in job.messages()
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
+    assert job.download(tmp_path)["downloaded"] and job.requested == ["es"]
+
+
+def test_video_fails_if_nothing_is_saved(job: Job, tmp_path: Path) -> None:
+    job.errors = {"es": [FORBIDDEN], "en": [FORBIDDEN]}
+    report = job.download(tmp_path)
+    assert report["state"] == "completed_with_errors" and not report["downloaded"]
+    assert "es (yt-dlp" in report["failed"][0] and "en (yt-dlp" in report["failed"][0]
+
+
+def test_lost_part_does_not_recommend_another_quality(
+    job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(job.engine, "_run_resuming", Mock(side_effect=PartLost("HTTP error 404")))
+    report = job.download(tmp_path)
+    reason = "a part of the audio could not be downloaded: HTTP error 404"
+    assert report["items"][0]["audio_files"][0]["reason"] == reason
+    assert "quality" not in report["failed"][0] and not files(tmp_path)
+
+
+def test_disk_failure_has_no_private_path(
+    job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failure = PermissionError(13, "Permission denied", str(tmp_path / "private"))
+    monkeypatch.setattr(
+        "youtube_smart_downloader.engine.publish_file", Mock(side_effect=[failure, None])
+    )
+    report = job.download(tmp_path)
+    assert report["incomplete"] == ["Sample: es (file error: Permission denied)"]
+
+
+def test_archive_and_cleaning_failures_keep_the_saved_files(
+    job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failure = Mock(side_effect=PermissionError(13, "Permission denied"))
+    monkeypatch.setattr("youtube_smart_downloader.engine.archive_audio", failure)
+    monkeypatch.setattr(shutil, "rmtree", failure)
+    report = job.download(tmp_path)
+    assert report["downloaded"] and not report["failed"] and len(files(tmp_path)) == 2
+    assert "could not record the audio as downloaded: Permission denied" in job.messages()
+    assert "could not delete temporary files" in job.messages()
+
+
+AAC = {"codec_type": "audio", "codec_name": "aac", "tags": {"language": "spa"}}
+M4A = {"format_name": "mov,mp4,m4a", "duration": 10}
+
+
+@pytest.mark.parametrize(
+    "probed,error",
+    [
+        ({"streams": [AAC, AAC]}, "only one audio track"),
+        ({"streams": []}, "only one audio track"),
+        ({"streams": [{**AAC, "codec_type": "video"}]}, "only one audio track"),
+        ({"streams": [{**AAC, "codec_name": "mp3"}]}, "wrong audio codec"),
+        ({"streams": [{**AAC, "tags": {}}]}, "language tag"),
+        ({"format": {**M4A, "format_name": "ogg"}}, "wrong container"),
+        ({"format": {**M4A, "duration": 0}}, "no duration"),
+        ({"format": {**M4A, "duration": 7.9}}, "shorter than expected"),
+        ({"format": {**M4A, "duration": 8.1}}, ""),
+        ({"format": {**M4A, "duration": 20}}, ""),
+    ],
+)
+def test_file_is_validated_before_publishing(
+    job: Job, tmp_path: Path, probed: Any, error: str
+) -> None:
+    job.probed = probed
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("es",)))
+    if error:
+        assert error in report["failed"][0] and not files(tmp_path) and not archive(tmp_path)
+    else:
+        assert report["downloaded"]
+
+
+def test_fragment_that_is_too_long_is_not_published(job: Job, tmp_path: Path) -> None:
+    job.probed = {"format": {**M4A, "duration": 5.1}}
+    source = DownloadRequest(LINKS[0], TimeRange(1, 4))
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("es",)), source)
+    assert "longer than expected" in report["failed"][0]
+
+
+def test_temporary_limit_is_waited_for_once(job: Job, tmp_path: Path) -> None:
+    job.errors["es"] = [TOO_MANY]
+    report = job.download(tmp_path, replace(PREFS, retry_wait_seconds=120))
+    assert job.waits == [120] and job.requested == ["es", "es", "en"]
+    assert results(report) == {"es": "saved", "en": "saved"}
+
+
+def test_persistent_limit_stops_the_list_and_keeps_the_saved_files(
+    job: Job, tmp_path: Path
+) -> None:
+    job.errors["en"] = [TOO_MANY] * 2
+    prefs = replace(PREFS, audio_languages=("es", "en", "original"))
+    job.metadata["formats"].append(track("fr", "fr", format_note="original"))
+    report = job.download(tmp_path, prefs, LINKS[:2])
+    assert report["state"] == "stopped" and report["not_processed"] == [LINKS[1]]
+    assert report["failed"] and not report["downloaded"] and not report["incomplete"]
+    assert results(report) == {"es": "saved", "en": "failed", "original": "not_processed"}
+    assert files(tmp_path) == {f"001 - {STEM}.es.m4a"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} es"]
+
+
+def test_cancellation_keeps_and_archives_the_saved_files(job: Job, tmp_path: Path) -> None:
+    def cancel(name: str) -> None:
+        if name == "en":
+            job.engine.cancel()
+            raise Cancelled()
+
+    job.before_request = cancel
+    with pytest.raises(Cancelled):
+        job.download(tmp_path)
+    report = job.engine.report
+    assert report and report["items"][0]["status"] == "cancelled"
+    assert results(report) == {"es": "saved", "en": "not_processed"}
+    assert files(tmp_path) == {f"{STEM}.es.m4a"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} es"]
+
+
+def test_progress_never_goes_back(job: Job, tmp_path: Path) -> None:
+    job.errors["en"] = [FORBIDDEN]
+    job.download(tmp_path, PREFS, LINKS[:2])
+    shown = [
+        (step - 1 + float(percentage.rstrip("%")) / 100) / total
+        for step, total, percentage in (call.args for call in job.progress.call_args_list)
+    ]
+    assert shown == sorted(shown) and shown[-1] == 1
+    assert {0.125, 0.25, 0.375, 0.5, 0.625} <= set(shown)
+
+
+def test_language_code_of_the_container() -> None:
+    assert container_language("es-419") == "spa" and container_language("") == "und"

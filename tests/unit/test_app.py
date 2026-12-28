@@ -393,7 +393,11 @@ def test_track_order_and_dropdown_language_deduplication() -> None:
 
 def test_only_subtitles_disables_the_controls_of_the_video_and_keeps_their_values() -> None:
     controls = [Mock(spec=ctk.CTkButton), Mock(spec=ctk.CTkOptionMenu), Mock(spec=ctk.CTkLabel)]
-    app: Any = SimpleNamespace(content=Mock(), video_controls=controls)
+    app: Any = SimpleNamespace(
+        content=Mock(),
+        content_controls=((controls, {"video"}),),
+        _enable_controls=App._enable_controls,
+    )
     App._content_changed(app, "Subtitles only")
     app.content.set.assert_called_once_with("subtitles")
     for control in controls:
@@ -405,6 +409,31 @@ def test_only_subtitles_disables_the_controls_of_the_video_and_keeps_their_value
     for control in controls:
         control.configure.assert_any_call(state="normal")
     assert controls[0].configure.call_args != disabled_color
+
+
+@pytest.mark.parametrize(
+    "label,enabled",
+    [
+        ("Video", {"video", "audio", "subtitles"}),
+        ("Audio only", {"audio"}),
+        ("Subtitles only", {"subtitles"}),
+    ],
+)
+def test_each_choice_enables_the_controls_that_apply(label: str, enabled: set[str]) -> None:
+    video, audio, subtitles = (Mock(spec=ctk.CTkCheckBox) for _ in range(3))
+    app: Any = SimpleNamespace(
+        content=Mock(),
+        content_controls=(
+            ([video], {"video"}),
+            ([audio], {"video", "audio"}),
+            ([subtitles], {"video", "subtitles"}),
+        ),
+        _enable_controls=App._enable_controls,
+    )
+    App._content_changed(app, label)
+    for name, control in (("video", video), ("audio", audio), ("subtitles", subtitles)):
+        state = "normal" if name in enabled else "disabled"
+        control.configure.assert_any_call(state=state)
 
 
 @pytest.mark.parametrize("languages", [["es"], []])

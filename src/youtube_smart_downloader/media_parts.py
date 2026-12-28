@@ -24,6 +24,7 @@ class PartLost(RuntimeError):
     """A part of the media is missing. The reason never copies text with URLs or paths."""
 
     def __init__(self, cause: str) -> None:
+        self.cause = cause
         super().__init__(
             f"A part of the media could not be downloaded ({cause}). "
             "Try again later or choose a lower quality."
