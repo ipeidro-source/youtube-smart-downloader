@@ -74,6 +74,13 @@ from .tools_view import (
 )
 from .winget import WINGET_MAINTENANCE, WingetMaintenance
 
+# Interval to check the background work: its events, a previous tool check and its end on closing.
+POLL_MILLISECONDS = 100
+# Delay of the first tool check after opening the window.
+TOOL_CHECK_DELAY_MILLISECONDS = 200
+# Delay of the startup check of the executable (--smoke-test).
+SMOKE_TEST_DELAY_MILLISECONDS = 300
+
 T = TypeVar("T")
 
 
@@ -178,11 +185,11 @@ class App(ctk.CTk):
         self.managed_tools_offered = bool(data["managed_tools_offered"])
         self._build()
         self.url.trace_add("write", self._input_changed)
-        self.after(100, self._poll)
+        self.after(POLL_MILLISECONDS, self._poll)
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.start_button.configure(state="disabled")
         if not hidden:
-            self.after(200, self._begin_tool_check)
+            self.after(TOOL_CHECK_DELAY_MILLISECONDS, self._begin_tool_check)
 
     def _build(self) -> None:
         main = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
@@ -471,7 +478,7 @@ class App(ctk.CTk):
         if self.closing:
             return
         if self.check_worker and self.check_worker.is_alive():
-            self.after(100, self._begin_tool_check)
+            self.after(POLL_MILLISECONDS, self._begin_tool_check)
             return
         self.check_event = threading.Event()
         manager = ToolManager(self.check_event)
@@ -1152,7 +1159,7 @@ class App(ctk.CTk):
         except queue.Empty:
             pass
         self._show_pending_notice()
-        self.after(100, self._poll)
+        self.after(POLL_MILLISECONDS, self._poll)
 
     def _close(self) -> None:
         if self.closing:
@@ -1176,7 +1183,7 @@ class App(ctk.CTk):
         if (self.worker and self.worker.is_alive()) or (
             self.check_worker and self.check_worker.is_alive()
         ):
-            self.after(100, self._finish_close)
+            self.after(POLL_MILLISECONDS, self._finish_close)
             return
         self.destroy()
 
@@ -1260,7 +1267,7 @@ def main() -> None:
             )
             app.destroy()
 
-        app.after(300, finish_smoke)
+        app.after(SMOKE_TEST_DELAY_MILLISECONDS, finish_smoke)
     app.mainloop()
 
 
