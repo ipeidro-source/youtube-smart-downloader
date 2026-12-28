@@ -1,13 +1,13 @@
 ## Why
 
-When a video or audio is downloaded in parts, as HLS is, and one of them cannot be obtained, the video is published with a gap and without any warning ([#73](https://github.com/ipeidro-source/youtube-smart-downloader/issues/73)). The duration of the file does not change, so the current check does not detect it, and the archive records it as correct.
+When a video or audio is downloaded in parts, as in HLS or DASH, and one of them cannot be obtained, the video is published with a gap and without any warning ([#73](https://github.com/ipeidro-source/youtube-smart-downloader/issues/73)). The duration of the file does not change, so the current check does not detect it, and the archive records it as correct.
 
 It is unlikely, because a direct format is preferred to HLS, but the user gets a damaged file and does not know it.
 
 ## What Changes
 
 - A video that loses a part of its video or audio fails with a reason that says so. It is neither published nor archived.
-- This applies to whole videos and to temporal ranges.
+- This applies to whole videos and to temporal ranges. In a range, a part that arrives incomplete also counts as lost.
 - When a whole video is retried, the parts already downloaded are reused. A range is downloaded again from the beginning.
 
 ## Capabilities
@@ -32,26 +32,29 @@ None.
 - More attempts than the ones that yt-dlp and FFmpeg already make for each part.
 - Finding gaps in files that are already published.
 - Parts that the server delivers with damaged content.
+- Partial or finished work that version 0.4.0 or an earlier one left with a gap. It can still be resumed and published, because nothing in it shows the gap.
 - Subtitles, which already behave this way and are published as missing.
 
 ## Constraints
 
 - The reason reaches the interface and the local reports, so it must not include private paths or media URLs.
 - An HTTP 429 in a part keeps its current treatment: wait and one retry.
-- In a range, the detection depends on a message of FFmpeg. See `design.md`.
+- In a range, the detection depends on the messages of FFmpeg. See `design.md`.
+- A range can fail because of a part next to it that FFmpeg also reads, even if the result would have no gap.
+- It must not be released without `recover-complete-partial-files`: without that Change, a complete partial file of one part would make every retry fail.
 
 ## Acceptance Criteria
 
 - A whole video that loses a part, of the video or of the audio, fails with a reason that says that a part is missing.
-- A range that loses a part fails in the same way.
+- A range that loses a part, or receives it incomplete, fails in the same way, in HLS and in DASH.
 - In both cases nothing is published or archived, and the other entries of a queue are processed.
-- When the part is available again, a retry publishes the complete video. For a whole video, the parts already downloaded are not requested again.
+- When the part is available again, a retry publishes the complete video or range. For a whole video, the parts already downloaded are not requested again.
 - A download that loses no part does not change.
 
 ## Tests
 
-- Unit: arguments of yt-dlp, recognition of the FFmpeg message, and the reason without paths or URLs.
-- Integration, with the real yt-dlp and FFmpeg and a local server: a part answered with 404 in a whole video and in a range, a part lost in the audio, and the retry when the part is available again. CI runs them on Windows and Linux. No YouTube requests.
+- Unit: arguments of yt-dlp, recognition of the FFmpeg messages, and the reason without paths or URLs.
+- Integration, with the real yt-dlp and FFmpeg and a local server: a part answered with 404 in a whole video and in a range, a part cut by the server in a range, both with HLS and DASH, a part lost in the audio, and the retry of a whole video and of a range when the part is available again. CI runs them on Windows and Linux. No YouTube requests.
 - Ruff, mypy, pytest and OpenSpec validation.
 - Manual, on Windows: none needed. The failure cannot be provoked with YouTube, and the interface does not change.
 

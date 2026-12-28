@@ -8,6 +8,9 @@ With yt-dlp 2026.12.12 and FFmpeg 6.1 on Linux, the application and a local serv
 | Range 25-40 | Published with 336 of 360 frames and a duration of 15 seconds | **The same: the option has no effect** |
 
 - For a range, yt-dlp gives the HLS address to FFmpeg, which skips the part by itself, writes "Segment 30 of playlist 0 failed too many times, skipping" and ends successfully. FFmpeg 9.0 skips it and writes the same message.
+- In a range, a part that the server cuts at a third of its size is also published with a gap (344 of 360 frames). FFmpeg only writes "Stream ends prematurely at 81466, should be 244400".
+- With DASH the results are the same (336 and 343 of 360 frames). For a part answered with 404, the message is "Failed to open fragment of playlist". In a whole video, the option of yt-dlp works.
+- The same ranges without failures write none of these messages, in HLS, DASH and direct formats.
 - FFmpeg requests each part of a range only once. For whole videos, yt-dlp repeats it ten times, one second apart.
 - When yt-dlp aborts, its error line is empty ("ERROR: ") and the cause comes in the next line ("Got error: HTTP Error 404"). Without more work, the user would see only "yt-dlp failed: ERROR:".
 
@@ -20,9 +23,15 @@ A gap in the video or audio is damage that the user cannot repair, and a publish
 ### Two detections
 
 - **Whole videos:** the option of yt-dlp, which subtitles already use.
-- **Ranges:** the message of FFmpeg, which the application already reads because it runs yt-dlp in verbose mode. Any skipped part makes the range fail.
+- **Ranges:** the three messages of FFmpeg: a skipped HLS part, a DASH part that cannot be opened and a stream that ends prematurely. The application already reads them because it runs yt-dlp in verbose mode.
 
-If a future FFmpeg changes that message, ranges would go back to the current behavior. The integration test runs with the real FFmpeg, so it would detect the change when CI updates it.
+FFmpeg also reads the beginning of the media and sometimes the part after the range. The messages do not say reliably whether the part belongs to the range, so any of them makes it fail. An unnecessary failure can be retried; a gap cannot be seen.
+
+If a future FFmpeg changes those messages, ranges would go back to the current behavior. The integration tests run with the real FFmpeg, so they would detect the change when CI updates it.
+
+### Nothing is kept from a failed range
+
+The application stops at the first message and deletes the media files of that attempt. FFmpeg can finish before it is stopped, and yt-dlp would take that file as already downloaded in the next attempt and publish the gap.
 
 Alternatives rejected for ranges:
 

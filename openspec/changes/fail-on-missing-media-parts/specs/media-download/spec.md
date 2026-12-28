@@ -8,7 +8,7 @@ The system SHALL NOT publish a video when a part of its selected video or audio 
 - **THEN** the video fails with a reason that says that a part of the media could not be downloaded, and it is neither published nor archived.
 
 #### Scenario: Missing part of a range
-- **WHEN** a temporal range is requested and a part of the video or audio inside it is skipped
+- **WHEN** a temporal range is requested and a part of the video or audio needed to produce it is skipped or received incomplete
 - **THEN** the range fails in the same way, even if the duration of the result is the expected one.
 
 #### Scenario: Private data in the reason
@@ -21,4 +21,4 @@ The system SHALL NOT publish a video when a part of its selected video or audio 
 
 #### Scenario: Retry of a range
 - **WHEN** the user retries a range that failed because of a missing part, and the part is available
-- **THEN** the range is acquired again and published complete.
+- **THEN** the range is acquired again, without reusing the media of the failed attempt, and published complete.

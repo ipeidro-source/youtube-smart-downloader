@@ -43,6 +43,10 @@ The system SHALL allow cancellation and retain compatible recoverable work where
 - **WHEN** the server also rejects the request for the end of the partial file
 - **THEN** that partial file is discarded and downloaded from the beginning, and the finished tracks are kept.
 
+#### Scenario: Partial file of one part
+- **WHEN** the media is downloaded in parts and the partial file of one of them is in either of those two cases
+- **THEN** only that part is recovered in the same way, and the parts already joined are not requested again.
+
 #### Scenario: Persistent rejection
 - **WHEN** the server still answers that the requested range is not available after the partial file is discarded
 - **THEN** the video fails with the original error.
