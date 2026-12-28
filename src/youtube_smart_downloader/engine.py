@@ -84,6 +84,10 @@ _PART_REJECTED = re.compile(_RANGE_REJECTED.pattern + r"\. Retrying fragment (\d
 # File of the work folder that marks a range whose download did not finish successfully.
 _UNFINISHED_RANGE = "range.unfinished"
 
+# Accepted difference with the expected duration: the greater of both.
+_DURATION_TOLERANCE_SECONDS = 2
+_DURATION_TOLERANCE_RATIO = 0.05
+
 # Fields of the inspected metadata that a download must not receive: the results of another
 # one, and the page of the video, which yt-dlp would extract again after a failure.
 _EXCLUDED_METADATA = {
@@ -125,7 +129,7 @@ def _check_duration(duration: float, expected: float | None, *, clip: bool) -> N
     """Raise RuntimeError if a file is too short or, in a fragment, also too long."""
     if not expected:
         return
-    tolerance = max(2, expected * 0.05)
+    tolerance = max(_DURATION_TOLERANCE_SECONDS, expected * _DURATION_TOLERANCE_RATIO)
     if duration < expected - tolerance:
         raise RuntimeError("The final file appears incomplete (shorter than expected)")
     if clip and duration > expected + tolerance:
@@ -935,9 +939,9 @@ class DownloadEngine:
             zip(files, results, strict=True), (number - 1) * len(files) + 1
         ):
             language = result["language"]
-            if set(file.requests) & set(archived):
-                # Another request can have given this same file.
-                self._record_audio(directory, video_id, time_range, file.requests)
+            # The archive has the requests, not the tracks: another one could have given this file
+            # for the first time, because the video can offer new tracks.
+            if set(file.requests) <= set(archived):
                 result["status"] = "archived"
                 self.status(f"Already archived: {title}: {language}")
             else:

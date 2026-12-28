@@ -308,29 +308,25 @@ def missing_audio_reason(
             else "None of its audio can be saved without converting it."
         )
     ]
-    if only_audio and not select_audio(formats, "original", only_audio=True).format_id:
-        # The policy for missing audio would not help.
-        return lines[0]
     generic = dict.fromkeys(
         base
         for base, separator, _region in (normalize_language(x).partition("-") for x in requested)
         if separator and base in available
     )
-    change_policy = (
-        f'In {ADVANCED_SETTINGS_LABEL}, set "{MISSING_AUDIO_LABEL}" to "{FALLBACK_LABEL}".'
-    )
+    changes = []
     if generic:
         options = " or ".join(
             f'"{name if "any region" in name else name + " (any region)"}"'
             for name in (LANGUAGE_NAMES.get(base, base) for base in generic)
         )
-        lines += [
-            "To download it, do one of these:",
-            f"• Choose {options} as the audio language.",
-            f"• {change_policy}",
-        ]
-    else:
-        lines += ["To download it:", f"• {change_policy}"]
+        changes.append(f"• Choose {options} as the audio language.")
+    if select_audio(formats, "original", only_audio=only_audio).format_id:
+        changes.append(
+            f'• In {ADVANCED_SETTINGS_LABEL}, set "{MISSING_AUDIO_LABEL}" to "{FALLBACK_LABEL}".'
+        )
+    if changes:
+        lines.append("To download it, do one of these:" if len(changes) > 1 else "To download it:")
+    lines += changes
     return "\n".join(lines)
 
 

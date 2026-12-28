@@ -220,6 +220,11 @@ def test_reason_of_a_missing_language() -> None:
     assert "It has: English (no region)." in reason and FALLBACK_LABEL in reason
     reason = missing_audio_reason(formats[:1], ("es",), only_audio=True)
     assert "supported format" in reason and FALLBACK_LABEL not in reason
+    # The original audio cannot be saved, but the generic language can.
+    formats = [track("fr", "fr", "ec-3", format_note="original"), track("es", "es")]
+    reason = missing_audio_reason(formats, ("es-ES",), only_audio=True)
+    assert '"Spanish (any region)" as the audio language' in reason
+    assert FALLBACK_LABEL not in reason
     # An ordinary absence has the same explanation as in a video.
     assert missing_audio_reason(formats[1:], ("fr",), only_audio=True) == missing_audio_reason(
         formats[1:], ("fr",)
@@ -370,6 +375,17 @@ def test_archived_language_that_the_video_lost_is_not_missing(job: Job, tmp_path
     assert report["archived"] and not job.requested and not report["items"][0]["fallback"]
 
 
+def test_archived_request_does_not_archive_a_new_track(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [track("latin", "es-419")]
+    job.download(tmp_path, replace(PREFS, audio_languages=("es",)))
+    # Now the archived request gives the new track.
+    job.metadata["formats"].append(track("spain", "es-ES", abr=129))
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("es", "es-ES")))
+    assert report["downloaded"] and job.requested == ["spain"]
+    assert files(tmp_path) == {f"{STEM}.es-419.m4a", f"{STEM}.es-ES.m4a"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} es", f"youtube {IDS[0]} es-ES"]
+
+
 def test_existing_file_is_kept_and_not_archived(job: Job, tmp_path: Path) -> None:
     existing = tmp_path / f"{STEM}.es.m4a"
     existing.write_text("user file")
@@ -442,6 +458,24 @@ def test_disk_failure_has_no_private_path(
     )
     report = job.download(tmp_path)
     assert report["incomplete"] == ["Sample: es (file error: Permission denied)"]
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_finished_work_is_published_later_only_if_it_is_valid(
+    job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, damaged: bool
+) -> None:
+    prefs = replace(PREFS, audio_languages=("es",))
+    with monkeypatch.context() as locked:
+        failure = Mock(side_effect=PermissionError(13, "Permission denied"))
+        locked.setattr("youtube_smart_downloader.engine.publish_file", failure)
+        assert job.download(tmp_path, prefs)["failed"]
+    (staged,) = tmp_path.glob(".ytsd-work/*/*.final.m4a")
+    valid = staged.read_text(encoding="utf-8")
+    if damaged:
+        staged.write_text("damaged", encoding="utf-8")
+    assert job.download(tmp_path, prefs)["downloaded"]
+    assert job.requested == (["es"] if damaged else [])
+    assert (tmp_path / f"{STEM}.es.m4a").read_text(encoding="utf-8") == valid
 
 
 def test_archive_and_cleaning_failures_keep_the_saved_files(
