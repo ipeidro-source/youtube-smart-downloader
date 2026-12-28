@@ -25,6 +25,8 @@ LANGUAGES = {
 }
 SUBTITLE_FORMATS = frozenset({"srt", "vtt", "ttml", "srv3", "json3"})
 FRAGMENT_RETRY_ARGS = ("--retry-sleep", f"fragment:{FRAGMENT_RETRY_SECONDS}")
+# Characters of a title in a file or folder name, with the range of a fragment included.
+MAX_NAME_LENGTH = 100
 NO_AUDIO_TRACKS = "No independent audio tracks"
 
 # Names of controls that the messages also mention.
@@ -162,10 +164,15 @@ def valid_youtube_url(url: str) -> bool:
         return False
 
 
-def safe_name(value: str) -> str:
-    """Convert text into a valid Windows file or folder name."""
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value).strip(" .")
-    name = name[:100].rstrip(" .") or "Playlist"
+def safe_name(value: str, suffix: str = "") -> str:
+    """Convert text into a valid Windows file or folder name.
+
+    The suffix must be valid in a name. It is always complete: only the text is shortened.
+    """
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value + suffix).strip(" .")
+    if len(name) > MAX_NAME_LENGTH:
+        name = name[: MAX_NAME_LENGTH - len(suffix)].rstrip(" .") + suffix
+    name = name or "Playlist"
     if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name, re.I):
         name = "_" + name
     return name

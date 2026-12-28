@@ -389,9 +389,11 @@ class DownloadEngine:
             directory = self._source_directory(directory, title, prefs, report)
         item: dict[str, Any] = {"url": video_url, "id": video_id, "title": title}
         report["items"].append(item)
+        range_suffix = f" [{time_range.key}s]" if time_range else ""
+        file_title = safe_name(title, range_suffix)
+        title += range_suffix
         if time_range:
             item["time_range"] = {"start": time_range.start, "end": time_range.end}
-            title += f" [{time_range.key}s]"
         raw_duration = metadata.get("duration")
         duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else None
         if time_range:
@@ -585,7 +587,7 @@ class DownloadEngine:
         self._verify_media(staged, duration, **verification)
         self.runner.check_cancelled()
         prefix = f"{index:03d} - " if index is not None else ""
-        destination = directory / f"{prefix}{safe_name(title)} [{video_id}].{plan.container}"
+        destination = directory / f"{prefix}{file_title} [{video_id}].{plan.container}"
         if destination.exists():
             raise FileExistsError(
                 f"{destination.name} already exists; review or move it before retrying"

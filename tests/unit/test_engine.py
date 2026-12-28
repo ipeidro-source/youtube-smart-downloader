@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader.core import Preferences
+from youtube_smart_downloader.core import MAX_NAME_LENGTH, Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
 from youtube_smart_downloader.processes import ProcessRunner
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
@@ -89,6 +89,32 @@ def test_clips_have_separate_archive_names_workdirs_and_expected_duration(
     assert (tmp_path / ".ytsd-archive.txt").read_text() == "youtube abcdefghijk\n"
     again = engine.download(requests, tmp_path, False, prefs)
     assert len(again["archived"]) == 2 and len(calls) == 2
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+def test_clips_of_a_video_with_a_long_title_keep_their_range(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, as_list: bool
+) -> None:
+    title = "x" * MAX_NAME_LENGTH
+    mocked(engine._metadata).return_value.update(title=title, duration=40)
+    monkeypatch.setattr(engine, "_run", fake_download)
+    monkeypatch.setattr(engine, "_verify_media", Mock())
+    prefs = mp4_preferences(playlist_subfolder=False)
+    requests = [DownloadRequest(URL, TimeRange(0, 10)), DownloadRequest(URL, TimeRange(20, 30))]
+    if as_list:
+        reports = [engine.download(requests, tmp_path, False, prefs)]
+    else:
+        reports = [engine.download(request, tmp_path, False, prefs) for request in requests]
+    assert not any(report["failed"] for report in reports)
+    items = [item for report in reports for item in report["items"]]
+    assert [item["title"] for item in items] == [title, title]
+    prefixes = ["001 - ", "002 - "] if as_list else ["", ""]
+    expected = [
+        f"{prefix}{'x' * (MAX_NAME_LENGTH - len(suffix))}{suffix} [abcdefghijk].mp4"
+        for prefix, suffix in zip(prefixes, (" [0-10s]", " [20-30s]"), strict=True)
+    ]
+    assert [Path(item["output"]).name for item in items] == expected
+    assert sorted(path.name for path in tmp_path.glob("*.mp4")) == sorted(expected)
 
 
 def test_clip_does_not_archive_full_video(
