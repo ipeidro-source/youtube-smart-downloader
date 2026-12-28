@@ -16,7 +16,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader.core import Preferences
+from youtube_smart_downloader.core import SUBTITLES, Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
 from youtube_smart_downloader.media_parts import PartLost
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
@@ -1430,3 +1430,88 @@ def test_real_limit_of_a_part_is_waited_for_and_leaves_no_gap(
         assert packets(report["items"][0]["output"]) == packets(whole["items"][0]["output"])
     else:
         assert "YouTube is rejecting requests" in report["failed"][0]
+
+
+ONLY_SUBTITLES = Preferences(content=SUBTITLES, subtitle_languages=("es", "en"))
+
+
+def test_real_only_subtitles_of_an_archived_video(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    add_subtitles(media)
+    destination = tmp_path / "only"
+    video = local_engine(monkeypatch, media).download(
+        URL, destination, False, Preferences(audio_languages=("es",))
+    )
+    archive = Path(video["directory"]) / ".ytsd-archive.txt"
+    recorded = archive.read_bytes()
+    media[2].clear()
+    for track in media[0]["formats"]:
+        # yt-dlp would request a part of these formats to test them.
+        track["__needs_testing"] = True
+    report = local_engine(monkeypatch, media).download(URL, destination, False, ONLY_SUBTITLES)
+    assert report["downloaded"], report["failed"]
+    assert {name for name, _start in media[2]} == {"es.srt", "en.srt"}
+    assert archive.read_bytes() == recorded
+    folder = Path(report["directory"])
+    for language in ("es", "en"):
+        path = folder / f"Local sample [abcdefghijk].{language}.srt"
+        assert [x["codec_type"] for x in probe(path)["streams"]] == ["subtitle"]
+        assert f"{language} INSIDE" in path.read_text(encoding="utf-8")
+    assert not list((folder / ".ytsd-work").iterdir())
+
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(URL, destination, False, ONLY_SUBTITLES)
+    assert report["existing"] and not media[2]
+
+
+@pytest.mark.parametrize("times", [1, ALWAYS])
+def test_real_only_subtitles_with_a_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    limited_files: dict[str, int],
+    tmp_path: Path,
+    times: int,
+) -> None:
+    add_subtitles(media)
+    limited_files["es.srt"] = times
+    engine = local_engine(monkeypatch, media)
+    wait = Mock()
+    monkeypatch.setattr(engine, "_wait", wait)
+    report = engine.download(URL, tmp_path / "limit", False, ONLY_SUBTITLES)
+    assert report["downloaded"], report["failed"]
+    assert wait.call_count == 1
+    assert requests_of(media, "es.srt") == 2 and requests_of(media, "en.srt") == 1
+    assert {name for name, _start in media[2]} == {"es.srt", "en.srt"}
+    assert len(report["incomplete"]) == (0 if times == 1 else 1)
+    assert len(list(Path(report["directory"]).glob("*.srt"))) == (2 if times == 1 else 1)
+
+
+def test_real_only_subtitles_of_a_range(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    add_subtitle_in_fragments(media, tmp_path)
+    prefs = Preferences(content=SUBTITLES, subtitle_languages=("es",), automatic_subtitles=True)
+    report = local_engine(monkeypatch, media).download(
+        DownloadRequest(URL, TimeRange(1, 3)), tmp_path / "range", False, prefs
+    )
+    assert report["downloaded"], report["failed"]
+    text = Path(report["items"][0]["subtitle_files"][0]["output"]).read_text(encoding="utf-8")
+    assert text == "1\n00:00:00,500 --> 00:00:00,900\nPART 1\n"
+    assert {name for name, _start in media[2]} == {"subtitle.m3u8", "part0.vtt", "part1.vtt"}
+
+
+def test_real_only_subtitles_keeps_the_ones_that_can_be_converted(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    add_subtitles(media)
+    subtitle = media[0]["subtitles"]["es"][0]
+    # The server sends audio where the metadata promises WebVTT.
+    subtitle.update(url=subtitle["url"].replace("es.srt", "es.m4a"), ext="vtt")
+    report = local_engine(monkeypatch, media).download(
+        URL, tmp_path / "damaged", False, ONLY_SUBTITLES
+    )
+    assert report["downloaded"], report["failed"]
+    assert "could not be converted" in report["incomplete"][0]
+    (saved,) = Path(report["directory"]).glob("*.srt")
+    assert saved.name.endswith(".en.srt")

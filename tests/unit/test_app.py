@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any, Literal
 from unittest.mock import Mock
 
+import customtkinter as ctk
 import pytest
 
 from youtube_smart_downloader.app import App, language_options
@@ -176,6 +177,7 @@ def test_ambiguous_link_requires_scope_choice(
         retry_wait_seconds=90,
         video_pause_seconds=0,
         quality=value("best"),
+        content=value("video"),
         subfolder=value(True),
         _save=Mock(),
         _set_busy=Mock(),
@@ -252,6 +254,7 @@ def test_txt_name_is_forwarded_to_the_download_job(
         retry_wait_seconds=90,
         video_pause_seconds=0,
         quality=value("best"),
+        content=value("video"),
         subfolder=value(True),
         _save=Mock(),
         _set_busy=Mock(),
@@ -386,3 +389,76 @@ def test_track_order_and_dropdown_language_deduplication() -> None:
     assert "original" in language_options(True).values()
     assert "original" not in language_options(False).values()
     assert "auto" not in language_options(False).values()
+
+
+def test_only_subtitles_disables_the_controls_of_the_video_and_keeps_their_values() -> None:
+    controls = [Mock(spec=ctk.CTkButton), Mock(spec=ctk.CTkOptionMenu), Mock(spec=ctk.CTkLabel)]
+    app: Any = SimpleNamespace(content=Mock(), video_controls=controls)
+    App._content_changed(app, "Subtitles only")
+    app.content.set.assert_called_once_with("subtitles")
+    for control in controls:
+        control.configure.assert_any_call(state="disabled")
+    controls[1].set.assert_not_called()
+    disabled_color = controls[0].configure.call_args
+    App._content_changed(app, "Video")
+    app.content.set.assert_called_with("video")
+    for control in controls:
+        control.configure.assert_any_call(state="normal")
+    assert controls[0].configure.call_args != disabled_color
+
+
+@pytest.mark.parametrize("languages", [["es"], []])
+def test_what_to_download_reaches_the_job_and_needs_a_subtitle_language(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, languages: list[str]
+) -> None:
+    engine = Mock()
+    error = Mock()
+    monkeypatch.setattr("youtube_smart_downloader.app.messagebox.showerror", error)
+    monkeypatch.setattr("youtube_smart_downloader.app.DownloadEngine", Mock(return_value=engine))
+    monkeypatch.setattr(
+        "youtube_smart_downloader.app.threading.Thread",
+        lambda target: SimpleNamespace(start=target),
+    )
+
+    def value(text: object) -> Any:
+        return SimpleNamespace(get=lambda: text)
+
+    app: Any = SimpleNamespace(
+        tools_ready=True,
+        tool_statuses=[],
+        worker=None,
+        imported_links=["https://www.youtube.com/watch?v=abcdefghijk"],
+        imported_name="My links",
+        destination=value(str(tmp_path)),
+        audio_languages=["es"],
+        subtitle_languages=languages,
+        default_audio=value("es"),
+        automatic_subtitles=value(False),
+        output_container=value("mp4"),
+        impersonation=value("auto"),
+        missing=value("skip"),
+        retry_wait_seconds=90,
+        video_pause_seconds=0,
+        quality=value("best"),
+        content=value("subtitles"),
+        subfolder=value(True),
+        _save=Mock(),
+        _set_busy=Mock(),
+        bar=Mock(),
+        events=queue.Queue(),
+    )
+    App._start(app)
+    if languages:
+        assert engine.download.call_args.args[3].content == "subtitles"
+        error.assert_not_called()
+    else:
+        engine.download.assert_not_called()
+        assert "at least one subtitle language" in error.call_args.args[1]
+
+
+def test_what_to_download_is_not_a_saved_preference(monkeypatch: pytest.MonkeyPatch) -> None:
+    save = Mock()
+    monkeypatch.setattr("youtube_smart_downloader.app.save", save)
+    App._save(Mock(audio_languages=["es"], subtitle_languages=[]))
+    assert "content" not in save.call_args.args[0]
+    assert {"audio_languages", "quality", "container"} <= set(save.call_args.args[0])

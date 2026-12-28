@@ -1,13 +1,28 @@
-"""Clip converted SubRip cues without losing cues that cross a cut boundary."""
+"""Check and clip SubRip text without losing cues that cross a cut boundary."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 _TIMING = re.compile(
     r"^(\d{2,}):(\d{2}):(\d{2})[,.](\d{3})\s+-->\s+"
     r"(\d{2,}):(\d{2}):(\d{2})[,.](\d{3})(.*)$"
 )
+
+
+def _cues(text: str) -> Iterator[tuple[list[str], int]]:
+    """Give the lines of each cue, and which one has its times."""
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
+        lines = block.splitlines()
+        timing_index = next((i for i, line in enumerate(lines) if "-->" in line), None)
+        if timing_index is not None:
+            yield lines, timing_index
+
+
+def has_text(text: str) -> bool:
+    """Tell whether any SubRip cue shows something."""
+    return any("".join(lines[index + 1 :]).strip() for lines, index in _cues(text))
 
 
 def clip_subrip(text: str, start: float, end: float | None) -> str:
@@ -26,11 +41,7 @@ def clip_subrip(text: str, start: float, end: float | None) -> str:
     offset = round(start * 1000)
     limit = round(end * 1000) if end is not None else None
     cues: list[str] = []
-    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
-        lines = block.splitlines()
-        timing_index = next((i for i, line in enumerate(lines) if "-->" in line), None)
-        if timing_index is None:
-            continue
+    for lines, timing_index in _cues(text):
         match = _TIMING.fullmatch(lines[timing_index])
         if not match:
             raise ValueError("Invalid converted subtitle timing")

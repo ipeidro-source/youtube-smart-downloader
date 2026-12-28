@@ -127,8 +127,10 @@ def test_the_window_opens_once_with_the_current_values(monkeypatch: pytest.Monke
 def report(**changes: Any) -> DownloadReport:
     result: Any = {
         "schema_version": 3,
+        "content": "video",
         "downloaded": ["a"],
         "archived": [],
+        "existing": [],
         "omitted": [],
         "failed": [],
         "incomplete": [],
@@ -160,4 +162,12 @@ def test_summary_explains_incomplete_results() -> None:
         "Blocked.",
         "Repeat the same list later to continue with the remaining videos.",
         "Report: videos/report.json",
+    ]
+
+
+def test_summary_of_only_subtitles_counts_the_files_already_in_the_folder() -> None:
+    text = session_summary(report(content="subtitles", existing=["b"], incomplete=["a: es"]))
+    assert text.splitlines()[:2] == [
+        "Completed: 1 downloaded; 1 already in the folder; 0 skipped; 0 errors.",
+        "Downloaded without some subtitles: 1.",
     ]

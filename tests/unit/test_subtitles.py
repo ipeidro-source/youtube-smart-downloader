@@ -1,6 +1,6 @@
 import pytest
 
-from youtube_smart_downloader.subtitles import clip_subrip
+from youtube_smart_downloader.subtitles import clip_subrip, has_text
 
 
 def test_clips_both_boundaries_and_preserves_text() -> None:
@@ -25,3 +25,16 @@ def test_no_overlapping_cues_and_open_end() -> None:
 def test_invalid_timing_fails_instead_of_silently_publishing() -> None:
     with pytest.raises(ValueError, match="timing"):
         clip_subrip("1\ninvalid --> invalid\nHello\n", 1, 2)
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("", False),
+        ("1\n00:00:00,000 --> 00:00:01,000\n", False),
+        ("1\n00:00:00,000 --> 00:00:01,000\n \n\n2\n00:00:01,000 --> 00:00:02,000\nHello\n", True),
+        ("<html>Not a subtitle</html>", False),
+    ],
+)
+def test_only_cues_with_text_count(source: str, expected: bool) -> None:
+    assert has_text(source) is expected

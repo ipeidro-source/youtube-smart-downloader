@@ -28,6 +28,17 @@ The lines download the whole video, from 01:30 to 03:00, the first 45 seconds, a
 
 Playlists and links with a video and a playlist are not valid in a TXT file. Invalid and repeated lines are shown before importing, and you decide whether to continue with the rest. The same video can appear several times with different ranges.
 
+## Choose what to download
+
+**What to download** applies to every kind of source and to the next download. The application always starts with **Video**.
+
+| Choice | Result |
+| --- | --- |
+| Video | One file per video, with its audio and subtitles |
+| Subtitles only | One SRT file for each subtitle language, without requesting video or audio |
+
+With **Subtitles only**, the audio languages, the quality and the format are disabled, because they have no effect. They keep their values. See [Only the subtitles](#only-the-subtitles).
+
 ## Download a fragment
 
 Write **Start**, **End** or both, for an individual video. Accepted formats are seconds (`90`), `MM:SS` (`01:30`) and `HH:MM:SS` (`01:02:30`), without decimals. For more than 59 minutes use hours or only seconds: `90:00` is not valid, `01:30:00` and `5400` are.
@@ -56,9 +67,19 @@ The languages come from the labels of YouTube. The application does not listen t
 
 ### Subtitles
 
-They are optional and are embedded in the file, not saved separately. Published subtitles are always preferred. **Allow automatic subtitles** also accepts the ones that YouTube generates or translates automatically, whose quality varies. Subtitles do not have to match the audio languages.
+They are optional and, when you download the video, are embedded in its file. To get them as separate files, see [Only the subtitles](#only-the-subtitles). Published subtitles are always preferred. **Allow automatic subtitles** also accepts the ones that YouTube generates or translates automatically, whose quality varies. Subtitles do not have to match the audio languages.
 
-If YouTube does not deliver a subtitle, the video is saved without it, the log and the report say which one is missing, and the summary shows how many videos are affected. To try it again, download the video to another folder, because this one records it as downloaded.
+If YouTube does not deliver a subtitle, the video is saved without it, the log and the report say which one is missing, and the summary shows how many videos are affected. To try it again, repeat the same source later with the same folder and **Subtitles only**. With another source, such as one video of a list, the subfolder and the number in the name can be different.
+
+### Only the subtitles
+
+Select **Subtitles only** in **What to download** and at least one subtitle language. Each available language is saved as `Title [id].es-419.srt`: the same name as the video, plus the label of the subtitle. In a fragment, the text is clipped and starts at zero.
+
+- **A file that already exists** is not changed or requested again. To replace it, for example because it is automatic, move it first.
+- **If a language fails**, the others are saved. The log and the report say which one failed and why. Repeat the download to request only what is missing.
+- **The record of downloaded videos** is not used or changed: you can get the subtitles of a video that you already have, and download the video later. Repeating a list inspects every video again.
+
+To add the files to a video, use a tool such as [MediaTrack Forge](https://github.com/ipeidro-source/media-track-forge).
 
 ## Choose quality and format
 
@@ -80,8 +101,8 @@ If YouTube does not deliver a subtitle, the video is saved without it, the log a
 
 YouTube limits how much can be requested in a short time, and does not publish how much. When it rejects a request, the application waits and tries again once:
 
-- **A subtitle:** if it is rejected again, the video is saved without it.
-- **A video:** if it is rejected again, the list stops, because the others would fail too. Repeat the same list later, with the same folder and options: the videos already downloaded are skipped without asking YouTube again.
+- **A subtitle:** if it is rejected again, the video is saved without it. With **Subtitles only**, the list stops if YouTube does not deliver any subtitle of a video.
+- **A video:** if it is rejected again, the list stops, because the others would fail too. Repeat the same list later, with the same folder and options: the videos already downloaded are skipped without asking YouTube again. With **Subtitles only**, each video is inspected again, but the files already saved are not requested.
 
 If it happens often, use longer waits. A block can last an hour or more.
 
@@ -98,11 +119,12 @@ It does not hide your IP address, it is not a VPN and it does not make you anony
 
 **Download** saves the preferences and starts. **Cancel** stops the work and keeps what is already finished; repeating the same download with the same folder and options continues where possible. One download runs at a time, and the videos of a list one after another. If one fails, the next ones continue, except when [YouTube is rejecting every request](#limits-of-youtube).
 
-At the end, a summary counts the downloaded, already archived, skipped and failed videos, and the ones with missing subtitles or not processed. In the destination folder:
+At the end, a summary counts the downloaded, already archived, skipped and failed videos, and the ones with missing subtitles or not processed. With **Subtitles only**, it counts the videos whose files were already in the folder instead of the archived ones. In the destination folder:
 
 | File | Content |
 | --- | --- |
 | `Title [id].mkv` | The result. Lists add the position (`001 - `) and fragments the range |
+| `Title [id].es.srt` | A subtitle, only with **Subtitles only** |
 | `download-report.json` | Details of the last session: tracks included, missing languages and errors |
 | `.ytsd-reports/` | The report of every session |
 | `.ytsd-archive.txt`, `.ytsd-clips.txt` | Videos and fragments already downloaded to this folder |
@@ -131,6 +153,7 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 | The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** in **Advanced settings** |
 | "FFmpeg could not process the media" | The message includes the reason. With "unknown timestamp", YouTube offered that quality only in a format that cannot always be merged: choose a lower quality |
 | "A part of the media could not be downloaded" | The result would have a gap, so it is not saved. Repeat the download with the same folder and options. If it keeps failing, choose a lower quality |
+| "This video has no ... subtitles" | The message lists the published languages. Check the requested variant, or allow automatic subtitles if the message mentions them |
 | "already exists" | Move or rename that file; the finished work is reused on the next attempt |
 | "Already archived" | See [Download something again](#download-something-again) |
 | "Impersonation profile unavailable" | Choose **Automatic** in **Advanced settings > Impersonation**, or update yt-dlp |

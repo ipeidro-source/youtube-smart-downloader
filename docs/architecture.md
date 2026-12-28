@@ -30,7 +30,7 @@ The pure modules only import each other. The interface decides nothing about for
 | core.py | Preferences, format and track planning |
 | engine.py | One job: metadata, acquisition, assembly, validation and report |
 | limits.py | Ranges and defaults of the waits; recognition of the limits of YouTube |
-| subtitles.py | Cue clipping and timestamp adjustment |
+| subtitles.py | Cue clipping, timestamp adjustment and detection of subtitles without text |
 | processes.py | External process execution and cancellation |
 | ffmpeg_output.py | Reason of an FFmpeg failure, without private data |
 | media_parts.py | Recognition of a part of the media that yt-dlp or FFmpeg could not acquire |
@@ -63,7 +63,9 @@ All modules reside under `src/youtube_smart_downloader/`. Pure planning is indep
 10. **Publish.** The file is renamed to its final name without replacing another one, the archive is updated and the work folder deleted.
 11. **Report.** The session report is written after each video and at the end, also when the job fails or is cancelled.
 
-The failure of one video is recorded and the queue continues. When YouTube limits or blocks a request, it is repeated once after the configured wait. If a video is still blocked, the queue stops and the remaining entries are reported as not processed; a limit of the subtitles does not stop it. A failure that affects all of them, such as a missing tool, an unavailable browser profile or a report that cannot be written, ends the session.
+With only the subtitles, steps 6 to 10 are different: `resolve_subtitles` plans only the subtitles, and each one is downloaded, checked and published as an SRT file before requesting the next one. The archive is neither read nor written, no format is tested or requested, and the work folder is always deleted, because nothing is resumed.
+
+The failure of one video is recorded and the queue continues. When YouTube limits or blocks a request, it is repeated once after the configured wait. If a video is still blocked, the queue stops and the remaining entries are reported as not processed; a limit of the subtitles does not stop it, unless only the subtitles are requested and YouTube does not deliver any of a video. A failure that affects all of them, such as a missing tool, an unavailable browser profile or a report that cannot be written, ends the session.
 
 ## Main types
 
@@ -91,7 +93,7 @@ Concurrent writers to one destination are not coordinated by an interprocess arc
 
 ## Media policy
 
-The output has one independent video stream and at least one independent audio stream. Formats that YouTube offers only combined are not used. The video is chosen by height, frame rate and bitrate; at the same height and frame rate, HLS goes after the other formats, because FFmpeg can fail to merge its MPEG-TS packets.
+When the video is downloaded, the output has one independent video stream and at least one independent audio stream. Formats that YouTube offers only combined are not used. The video is chosen by height, frame rate and bitrate; at the same height and frame rate, HLS goes after the other formats, because FFmpeg can fail to merge its MPEG-TS packets.
 
 | Stream | MKV | MP4 |
 |---|---|---|
@@ -114,7 +116,7 @@ The language of each track is written twice: the ISO 639-2 code for the players,
 
 ## Persistence
 
-`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-releases.json` stores the releases found on GitHub (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/` has one folder per download (`yt-dlp`, `deno`, `ffmpeg`), each with its own `state.json` (chosen and previous source, SHA-256 of every file of each managed copy) and one folder per channel and version. The yt-dlp state of version 0.3, with a single SHA-256 per copy, is still read. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
+`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-releases.json` stores the releases found on GitHub (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/` has one folder per download (`yt-dlp`, `deno`, `ffmpeg`), each with its own `state.json` (chosen and previous source, SHA-256 of every file of each managed copy) and one folder per channel and version. The yt-dlp state of version 0.3, with a single SHA-256 per copy, is still read. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-archive.txt` (whole-video identities), `.ytsd-clips.txt` (ranges), `.ytsd-reports/` (sessions), and `download-report.json` (latest report). Report schema 3; `content` says what was requested and `subtitle_files` the result of each subtitle file. Archives do not distinguish output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
 
 ## Tools and distribution
 

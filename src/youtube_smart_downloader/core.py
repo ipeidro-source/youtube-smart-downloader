@@ -6,7 +6,7 @@ No network calls or GUI imports live here, making the risky decisions testable.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -34,6 +34,12 @@ ADVANCED_SETTINGS_LABEL = "Advanced settings"
 MISSING_AUDIO_LABEL = "If no requested audio"
 FALLBACK_LABEL = "Use original/default"
 IMPERSONATION_LABEL = "Impersonation"
+AUTOMATIC_SUBTITLES_LABEL = "Allow automatic subtitles"
+
+# What to download, and the names of the choices in the main window.
+VIDEO = "video"
+SUBTITLES = "subtitles"
+CONTENT_LABELS = {VIDEO: "Video", SUBTITLES: "Subtitles only"}
 QUALITY = {"best": None, "1080": 1080, "720": 720, "480": 480}
 
 
@@ -109,6 +115,7 @@ class Preferences:
     impersonation: str = "auto"
     retry_wait_seconds: int = RETRY_WAIT.default
     video_pause_seconds: int = VIDEO_PAUSE.default
+    content: str = VIDEO  # A key of CONTENT_LABELS. The settings file does not store it.
 
     @property
     def requested_audio(self) -> tuple[str, ...]:
@@ -129,6 +136,10 @@ class Preferences:
             raise ValueError("Choose at least one valid audio language")
         if any(not valid_language(x) for x in self.subtitle_languages):
             raise ValueError("Invalid subtitle language")
+        if self.content not in CONTENT_LABELS:
+            raise ValueError("Unknown content to download")
+        if self.content == SUBTITLES and not self.subtitle_languages:
+            raise ValueError("Choose at least one subtitle language")
         if self.default_audio and self.default_audio not in self.requested_audio:
             raise ValueError("Default audio must be among requested languages")
         if self.container not in {"mp4", "mkv"}:
@@ -252,6 +263,11 @@ def _language_label(language: str) -> str:
     return names.get(normalize_language(language)) or language
 
 
+def _track_label(language: str) -> str:
+    # The names say "any region", which is not true of a track with a generic label.
+    return _language_label(language).replace("any region", "no region")
+
+
 def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ...]) -> str:
     """Explain why no requested audio language could be selected, and what to change."""
     tracks = _audio_tracks(formats)
@@ -260,9 +276,9 @@ def missing_audio_reason(formats: list[dict[str, Any]], requested: tuple[str, ..
     available: dict[str, str] = {}
     for track in tracks:
         language = str(track.get("language") or "")
-        # The names say "any region", which is not true of a track with a generic label.
-        label = _language_label(language).replace("any region", "no region")
-        available.setdefault(normalize_language(language), label or "unknown language")
+        available.setdefault(
+            normalize_language(language), _track_label(language) or "unknown language"
+        )
     lines = [
         f"This video has no {' or '.join(map(_language_label, requested))} audio. "
         f"It has: {', '.join(available[code] for code in sorted(available))}."
@@ -428,6 +444,61 @@ class TrackPlan:
     fallback: bool
 
 
+def _usable_subtitles(metadata: dict[str, Any], source: str) -> dict[str, list[dict[str, Any]]]:
+    """Return the formats of each language that can be converted, without the live chat."""
+    usable = {
+        language: [f for f in formats if f.get("url") and f.get("ext") in SUBTITLE_FORMATS]
+        for language, formats in (metadata.get(source) or {}).items()
+        if valid_language(language)
+    }
+    return {language: formats for language, formats in usable.items() if formats}
+
+
+def resolve_subtitles(
+    metadata: dict[str, Any], prefs: Preferences
+) -> tuple[tuple[dict[str, Any], ...], tuple[str, ...]]:
+    """Return the selected subtitles of a video, and the requested languages that it lacks."""
+    subtitles: list[dict[str, Any]] = []
+    absent: list[str] = []
+    for requested in prefs.subtitle_languages:
+        selected = None
+        for source in (
+            ("subtitles", "automatic_captions") if prefs.automatic_subtitles else ("subtitles",)
+        ):
+            candidates = _usable_subtitles(metadata, source)
+            keys = sorted(k for k in candidates if language_matches(k, requested))
+            keys.sort(key=lambda k: normalize_language(k) != normalize_language(requested))
+            if keys:
+                selected = {"language": keys[0], "source": source, "formats": candidates[keys[0]]}
+                break
+        if selected:
+            if not any(s["language"] == selected["language"] for s in subtitles):
+                subtitles.append(selected)
+        else:
+            absent.append(requested)
+    return tuple(subtitles), tuple(absent)
+
+
+def missing_subtitles_reason(metadata: dict[str, Any], prefs: Preferences) -> str:
+    """Explain why no requested subtitle could be selected, and what the video has."""
+    published = sorted(_usable_subtitles(metadata, "subtitles"), key=normalize_language)
+    requested = " or ".join(map(_language_label, prefs.subtitle_languages))
+    reason = f"This video has no {requested} subtitles. " + (
+        f"Its published subtitles are: {', '.join(map(_track_label, published))}."
+        if published
+        else "It has no published subtitles."
+    )
+    if (
+        not prefs.automatic_subtitles
+        and resolve_subtitles(metadata, replace(prefs, automatic_subtitles=True))[0]
+    ):
+        reason += (
+            "\nIt has automatic subtitles in a selected language. To save them, select "
+            f'"{AUTOMATIC_SUBTITLES_LABEL}".'
+        )
+    return reason
+
+
 def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
     """Match the requested languages with the tracks that the video offers."""
     audios: list[AudioChoice] = []
@@ -447,37 +518,12 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
         choice = select_audio(metadata.get("formats") or [], "original")
         if choice.format_id:
             audios.append(choice)
-    subtitles: list[dict[str, Any]] = []
-    absent: list[str] = []
-    for requested in prefs.subtitle_languages:
-        selected = None
-        for source in (
-            ("subtitles", "automatic_captions") if prefs.automatic_subtitles else ("subtitles",)
-        ):
-            candidates = metadata.get(source) or {}
-            keys = sorted(
-                k for k in candidates if valid_language(k) and language_matches(k, requested)
-            )
-            keys.sort(key=lambda k: normalize_language(k) != normalize_language(requested))
-            for key in keys:
-                formats = [
-                    f for f in candidates[key] if f.get("url") and f.get("ext") in SUBTITLE_FORMATS
-                ]
-                if formats:
-                    selected = {"language": key, "source": source, "formats": formats}
-                    break
-            if selected:
-                break
-        if selected:
-            if not any(s["language"] == selected["language"] for s in subtitles):
-                subtitles.append(selected)
-        else:
-            absent.append(requested)
+    subtitles, missing_subtitles = resolve_subtitles(metadata, prefs)
     return TrackPlan(
         tuple(audios),
-        tuple(subtitles),
+        subtitles,
         tuple(missing),
-        tuple(absent),
+        missing_subtitles,
         indices.get(prefs.default_audio or prefs.requested_audio[0], 0),
         prefs.container,
         fallback,

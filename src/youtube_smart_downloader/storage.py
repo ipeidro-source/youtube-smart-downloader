@@ -16,8 +16,10 @@ class DownloadReport(TypedDict):
 
     schema_version: int
     impersonation: NotRequired[str]
+    content: str
     downloaded: list[str]
     archived: list[str]
+    existing: list[str]
     omitted: list[str]
     failed: list[str]
     incomplete: list[str]
