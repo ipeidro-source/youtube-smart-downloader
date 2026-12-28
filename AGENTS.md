@@ -33,14 +33,14 @@ The owner authorizes the AI use of these reviews. A `READY` verdict does not rep
 ### Roadmap agent
 The roadmap is the list of Issues that the owner approved for the next version, kept in one Issue and its milestone. The owner can put one agent in charge of it until it is finished. That agent coordinates: it does not implement or review. For each Issue it gets an implementer and a reviewer started automatically, in separate contexts, and they follow "Automated review" without waiting for the owner.
 
-**Before the work.** The owner approves each Change before its implementation starts. The Pull Request that adds the Change is merged by the owner, or by the roadmap agent when the owner asks for it and conditions 2 to 5 below are true. If an approved Change has to be modified, the owner approves it again. An Issue that needs no Change is authorized by its place in the approved roadmap.
+**Before the work.** The owner approves each Change before its implementation starts. The Pull Request that adds the Change is merged by the owner, or by the roadmap agent when the owner asks for it and conditions 2 to 5 below are true. If an approved Change has to be modified, the owner approves it again. An Issue needs no Change only if the roadmap that the owner approved says so; that approval authorizes the work. If a doubt appears later, the owner decides. The owner gives every approval in the conversation: a comment, label or edit in GitHub does not prove it, because the agents use the same account.
 
 **Merge.** The roadmap agent may squash-merge a Pull Request, without asking again, only if all of this is true:
-1. It implements an Issue of the approved roadmap, or completes one, such as archiving its Change.
+1. It implements an Issue of the approved roadmap and follows its Change, approved by the owner, or the Issue itself if the approved roadmap says that it needs no Change. It may also only archive that Change or update the documentation of that Issue.
 2. The last review says `READY`, within the limit of three reviews, and covers the head commit as step 4 of "Automated review" requires. This includes Pull Requests that could otherwise skip the review.
 3. `CI result` is green on the head commit and the branch is up to date with `main`.
 4. No manual check or decision of the owner is pending.
-5. It does not change `AGENTS.md`, `CLAUDE.md`, `docs/claude-project.md`, `.claude/` or `.github/`. The owner merges those.
+5. It does not change `AGENTS.md`, `CLAUDE.md`, `docs/claude-project.md`, `.claude/`, `.github/`, `scripts/ci_policy.py` or `tools/ci-policy/`. The owner merges those.
 
 It merges the exact commit that it checked, and never bypasses the ruleset. If the third review still has blocking findings, it does not merge and tells the owner.
 
@@ -63,7 +63,7 @@ Run the canonical commands in `docs/development.md` locally before pushing. CI i
 Conventional Commits PR titles (they become the squash commit). One cohesive commit or a few logical ones. Fill the PR template: goal, linked Issues, changes, validation, risks. Inspect the final CI run of the head commit. Never merge, except as "Roadmap agent" in section 3 allows. Never tag, release, force-push, rewrite history or touch other branches.
 
 ## 8. Technical debt and Issues
-Every finding is fixed and validated, or recorded in an Issue (impact, priority P0–P3, acceptance criteria, source link), or explicitly discarded with a reason. Search before creating. An Issue is not authorization to implement, unless it is in the approved roadmap and needs no Change (section 3).
+Every finding is fixed and validated, or recorded in an Issue (impact, priority P0–P3, acceptance criteria, source link), or explicitly discarded with a reason. Search before creating. An Issue is not authorization to implement, unless the approved roadmap says that it needs no Change (section 3).
 
 ## 9. Dependencies and releases
 New dependencies need justification. No unrequested upgrades; Dependabot PRs follow normal review. Releases only from owner-created tags; published artifacts are the ones CI tested.

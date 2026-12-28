@@ -31,9 +31,13 @@ When a thread of the project implements a change, "Automated review" in `AGENTS.
 - The same reviewer thread checks the corrections in the later reviews. It never implements them.
 - The owner is told when the verdict is `READY`, when the limit is reached or when a decision is needed.
 
-For the Issues of an approved roadmap, the roadmap agent asks the project chat for the
-implementing and reviewing threads. The implementing thread gives it the `READY` verdict, and it
-merges and reports to the owner as "Roadmap agent" in `AGENTS.md` says.
+For the Issues of an approved roadmap, these rules replace the ones above about who asks for the
+reviewer and when the owner is told:
+
+- The roadmap agent asks the project chat for the implementing and reviewing threads.
+- The implementing thread tells the roadmap agent, not the owner, when the CI is green, when the
+  verdict is `READY`, when the limit is reached or when a decision is needed.
+- Only the roadmap agent reports to the owner, as "Reports" in `AGENTS.md` says.
 
 ## Language
 
