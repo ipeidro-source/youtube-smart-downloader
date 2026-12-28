@@ -76,6 +76,8 @@ VERSION_TIMEOUT_SECONDS = 5.0
 # The official executable unpacks itself on every run, which takes seconds. Reporting a slow
 # copy as broken would block downloads.
 YT_DLP_TIMEOUT_SECONDS = 30.0
+# Limit to list the impersonation targets of yt-dlp.
+IMPERSONATION_TIMEOUT_SECONDS = 10
 
 
 def windows_supported() -> bool:
@@ -256,7 +258,7 @@ class ToolManager:
             output = self.runner.run(
                 [yt_dlp, "--ignore-config", "--list-impersonate-targets"],
                 capture_all=True,
-                timeout=10,
+                timeout=IMPERSONATION_TIMEOUT_SECONDS,
             )
         except (OSError, RuntimeError, ValueError, TimeoutError):
             return []

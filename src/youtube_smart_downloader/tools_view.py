@@ -40,6 +40,8 @@ MANAGED_NOTICE = (
 )
 # yt-dlp gives the same warning: there is a stable release at least this often.
 MAX_AGE_DAYS = 90
+# Interval to check if a modal window is already on screen.
+MODAL_POLL_MILLISECONDS = 50
 CHANNEL_LABELS: dict[Channel, str] = {"stable": "Stable", "nightly": "Nightly"}
 NIGHTLY_WARNING = (
     "Nightly versions get fixes earlier, but they are less tested and may break something that "
@@ -390,7 +392,7 @@ class _ModalWindow(ctk.CTkToplevel):
         self.transient(master)
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.bind("<Escape>", lambda _event: self.destroy())
-        self._modal_timer = self.after(50, self._make_modal)
+        self._modal_timer = self.after(MODAL_POLL_MILLISECONDS, self._make_modal)
 
     def _make_modal(self) -> None:
         # Tk rejects a grab until the window is on screen.
@@ -398,7 +400,7 @@ class _ModalWindow(ctk.CTkToplevel):
             self.grab_set()
             self.focus_set()
         else:
-            self._modal_timer = self.after(50, self._make_modal)
+            self._modal_timer = self.after(MODAL_POLL_MILLISECONDS, self._make_modal)
 
     def destroy(self) -> None:
         """Stop waiting for the window to appear before removing it."""

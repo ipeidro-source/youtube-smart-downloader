@@ -16,6 +16,15 @@ from pathlib import Path
 _EXIT_SECONDS = 1
 """Time for a process that was already finishing when taskkill could not stop it."""
 
+_STOP_TIMEOUT_SECONDS = 5
+"""Limit for taskkill, and for a stopped process to end."""
+
+_POLL_SECONDS = 0.1
+"""Interval to check if it has to stop while it passes or reads output, or waits for the end."""
+
+_READER_TIMEOUT_SECONDS = 2
+"""Limit for the thread that reads the output to end."""
+
 
 class Cancelled(Exception):
     """The operation was cancelled and its child processes have been stopped."""
@@ -49,27 +58,27 @@ class ProcessRunner:
                 result = subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(process.pid)],
                     capture_output=True,
-                    timeout=5,
+                    timeout=_STOP_TIMEOUT_SECONDS,
                     creationflags=subprocess.CREATE_NO_WINDOW,
                     check=False,
                 )
                 if result.returncode and not _exits(process):
                     process.kill()
-                    process.wait(timeout=5)
+                    process.wait(timeout=_STOP_TIMEOUT_SECONDS)
                     detail = result.stderr.decode(errors="replace")[-300:]
                     raise RuntimeError(
                         f"Could not confirm termination of the process tree: {detail}"
                     )
             except subprocess.TimeoutExpired as exc:
                 process.kill()
-                process.wait(timeout=5)
+                process.wait(timeout=_STOP_TIMEOUT_SECONDS)
                 raise RuntimeError("Timed out while stopping the process tree") from exc
         else:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        process.wait(timeout=5)
+        process.wait(timeout=_STOP_TIMEOUT_SECONDS)
 
     def run(
         self,
@@ -102,7 +111,7 @@ class ProcessRunner:
         def emit(line: str | None) -> None:
             while not reader_stop.is_set():
                 try:
-                    output.put(line, timeout=0.1)
+                    output.put(line, timeout=_POLL_SECONDS)
                     return
                 except queue.Full:
                     pass
@@ -132,7 +141,7 @@ class ProcessRunner:
             while True:
                 check()
                 try:
-                    line = output.get(timeout=0.1)
+                    line = output.get(timeout=_POLL_SECONDS)
                 except queue.Empty:
                     continue
                 if line is None:
@@ -144,7 +153,7 @@ class ProcessRunner:
                     on_line(line)
             while process.poll() is None:
                 check()
-                self.cancel_event.wait(0.1)
+                self.cancel_event.wait(_POLL_SECONDS)
             self.check_cancelled()
             if process.returncode or error_line:
                 detail = error_line or " ".join(list(lines)[-5:])
@@ -155,6 +164,6 @@ class ProcessRunner:
             try:
                 self._stop(process)
             finally:
-                reader.join(timeout=2)
+                reader.join(timeout=_READER_TIMEOUT_SECONDS)
                 if not reader.is_alive() and process.stdout is not None:
                     process.stdout.close()

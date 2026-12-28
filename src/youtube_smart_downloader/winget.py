@@ -26,7 +26,8 @@ from .tools import ToolManager, ToolStatus, windows_supported
 
 # While it is off, no winget process is started and the interface does not mention its pins.
 WINGET_MAINTENANCE = False
-PIN_TIMEOUT_SECONDS = 12
+# Limit for a query to winget, of a package or of the pins.
+QUERY_TIMEOUT_SECONDS = 12
 
 
 def is_pinned(output: str, package: str) -> bool:
@@ -159,7 +160,7 @@ class WingetMaintenance:
                             "--disable-interactivity",
                         ],
                         capture_all=True,
-                        timeout=12,
+                        timeout=QUERY_TIMEOUT_SECONDS,
                     )
                     packages[package] = parse_winget_row(output, package)
                 except Cancelled:
@@ -298,7 +299,7 @@ class WingetMaintenance:
             output = self.runner.run(
                 ["winget", "pin", "list", "--disable-interactivity"],
                 capture_all=True,
-                timeout=PIN_TIMEOUT_SECONDS,
+                timeout=QUERY_TIMEOUT_SECONDS,
             )
         except Cancelled:
             raise
