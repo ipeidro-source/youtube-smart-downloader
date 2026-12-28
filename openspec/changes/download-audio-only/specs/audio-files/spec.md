@@ -5,7 +5,7 @@ Download only the audio of a source, as one file for each language, without its 
 ## ADDED Requirements
 
 ### Requirement: Audio only
-When only the audio is requested, the system SHALL save one file for each selected audio language and SHALL NOT request video or subtitles. The language, missing-audio, evidence and explanation rules of `audio-selection` apply. The requirements about video quality, output container, playback preference, subtitles and the archive of videos do not apply.
+When only the audio is requested, the system SHALL save one file for each selected audio language and SHALL NOT request video or subtitles. The language, missing-audio, evidence and explanation rules of `audio-selection` apply. The requirements about video quality, the container, validation and track labels of `media-container`, playback preference, subtitles and the archive of videos do not apply.
 
 #### Scenario: One language
 - **WHEN** one available language is selected
@@ -59,7 +59,7 @@ The system SHALL offer "Audio only" in the option that chooses what to download,
 - **THEN** the controls that apply to it are enabled, with the values that they had.
 
 ### Requirement: Audio format
-The system SHALL copy the audio without conversion, to M4A if the codec is AAC and to an Opus file (`.opus`) if it is Opus. Whenever the rules of `audio-selection` compare bitrates, AAC SHALL be preferred to Opus first.
+The system SHALL copy the audio without conversion, to M4A if the codec is AAC and to an Opus file (`.opus`) if it is Opus. Tracks with any other codec SHALL be discarded before the selection. Whenever the rules of `audio-selection` compare bitrates, also for Original and Automatic, AAC SHALL be preferred to Opus first.
 
 #### Scenario: AAC and Opus
 - **WHEN** the selected language has AAC and Opus tracks
@@ -78,8 +78,16 @@ The system SHALL copy the audio without conversion, to M4A if the codec is AAC a
 - **THEN** the original one is saved.
 
 #### Scenario: Other codecs
+- **WHEN** a selected language has Opus and another codec, such as E-AC-3, with a higher bitrate
+- **THEN** the Opus track is saved.
+
+#### Scenario: No supported codec
 - **WHEN** a selected language has neither AAC nor Opus
-- **THEN** nothing is converted, and the language is reported as not available in a supported format.
+- **THEN** nothing is converted and the language counts as missing, also for the missing-audio policy, and the reason says that it is not available in a supported format.
+
+#### Scenario: Automatic
+- **WHEN** Automatic is requested and the tracks with the highest preference of the extractor are AAC and Opus
+- **THEN** the AAC one is saved.
 
 ### Requirement: Audio file
 The system SHALL name each audio file like the video of the same request, followed by the language label of the track, and SHALL validate it before publishing it.
@@ -141,7 +149,15 @@ The system SHALL keep in each folder an archive of the audio obtained, by video 
 
 #### Scenario: Original audio as fallback
 - **WHEN** the original audio is saved because no selected language is available
-- **THEN** it is archived as original audio. A repetition looks for the selected languages again and does not download the original one twice.
+- **THEN** it is archived as original audio, not as the missing languages.
+
+#### Scenario: Repetition after a fallback
+- **WHEN** that download is repeated and the selected languages are still not available
+- **THEN** the video is inspected again to look for them, nothing is downloaded, and it is reported as archived.
+
+#### Scenario: Entry that is not complete
+- **WHEN** a list is repeated and some selected language of an entry is not archived, because it was missing, failed or its file was already in the folder
+- **THEN** the video is inspected again, and only the audio that is neither archived nor in the folder is downloaded.
 
 #### Scenario: File already in the folder
 - **WHEN** the file of a language that is not archived already exists, or appears before publishing
@@ -186,8 +202,8 @@ The system SHALL report the result of each video and of each selected language.
 - **THEN** the video counts as downloaded; if another language failed, the summary also counts it as incomplete.
 
 #### Scenario: Nothing new
-- **WHEN** nothing is saved or fails, and at least one selected language is archived or its file was already there
-- **THEN** the video counts as archived if every one of those languages is archived, and otherwise as already in the folder.
+- **WHEN** nothing is saved or fails, and at least one selected language, or the original audio used as fallback, is archived or its file was already there
+- **THEN** the video counts as already in the folder if any of those files was found there without being archived, and otherwise as archived.
 
 #### Scenario: Nothing saved because of a failure
 - **WHEN** no file is saved and at least one language failed

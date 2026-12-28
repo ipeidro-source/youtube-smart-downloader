@@ -22,7 +22,7 @@ Proposed, and decided by the owner. The user of this application should not have
 
 The codec is compared just before the bitrate, and after the language, the original marker and the preference of the extractor. A different language is never chosen to get AAC.
 
-With another codec, such as E-AC-3, the language is reported as not available in a supported format. YouTube offers it in addition to the others, so a third kind of file is not justified.
+Tracks with another codec, such as E-AC-3, are discarded before choosing, whatever their bitrate. If a language has no other track, it counts as missing, so the policy for missing audio decides. YouTube offers it in addition to the others, so a third kind of file is not justified.
 
 A setting to choose the format was rejected: it asks a technical question to a user who only wants to listen.
 
@@ -43,7 +43,7 @@ The archive of videos does not distinguish what was downloaded, so sharing it wo
 
 Subtitles have no archive because their main use is to recover a missing file; see `download-subtitles-only`.
 
-It records the language as the user requested it, such as "Spanish (any region)", because that is what is known before inspecting the video. If two requests give the same track, there is one file and both are recorded. The original audio used as fallback is recorded as original, so the missing language is looked for again the next time.
+It records the language as the user requested it, such as "Spanish (any region)", because that is what is known before inspecting the video. If two requests give the same track, there is one file and both are recorded. The original audio used as fallback is recorded as original, so the missing language is looked for again the next time. That costs one inspection of the video, without downloading the original audio twice.
 
 A file that was already in the folder is not recorded, because the application does not know its origin.
 

@@ -43,7 +43,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 ### Output
 
 - **FR-10:** When the video is downloaded, produce one MKV or MP4 file per video or fragment, with the video, the selected audio tracks and the embedded subtitles. Copy the streams when the container admits them and convert only what is necessary.
-- **FR-11:** Label every track with its language, including the region, and mark one default audio.
+- **FR-11:** In a video, label every track with its language, including the region, and mark one default audio. In an audio or subtitle file, the name includes the language with its region.
 - **FR-12:** Validate the file before publishing it. Never overwrite a file of the user.
 - **FR-13:** Save to the chosen folder, optionally in a subfolder named after the source, with safe Windows names and numbered entries for lists.
 - **FR-14:** Remember what was already downloaded to each folder, so that repeating a list only downloads what is missing.

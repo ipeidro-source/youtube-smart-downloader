@@ -40,5 +40,20 @@ The system SHALL require at least one requested audio language and select matchi
 - **THEN** it does not satisfy a request for a specific language.
 
 #### Scenario: Only the audio
-- **WHEN** only the audio is requested and several independent tracks match a requested language
-- **THEN** the codec is compared before the bitrate, as `audio-files` describes.
+- **WHEN** only the audio is requested, for a language, Original or Automatic
+- **THEN** only the tracks in a supported format are eligible, and the codec is compared before the bitrate, as `audio-files` describes.
+
+### Requirement: Language evidence
+The system SHALL use source metadata for language evidence; original-audio verification requires an explicit source marker.
+
+#### Scenario: Unverified original
+- **WHEN** no explicit original-audio marker is available
+- **THEN** the original/default choice is not presented as verified original audio.
+
+#### Scenario: Original marker
+- **WHEN** Original is requested and explicitly marked original tracks exist
+- **THEN** selection is restricted to those tracks and the selected original marker is reported as verified metadata evidence.
+
+#### Scenario: Automatic audio
+- **WHEN** Automatic is requested
+- **THEN** the selected independent track follows the extractor's reported language preference, then audio bitrate and total bitrate (when only the audio is requested, the codec is compared before both, as `audio-files` describes), and is not reported as verified original audio.

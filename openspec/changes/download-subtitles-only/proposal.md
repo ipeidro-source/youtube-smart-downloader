@@ -11,7 +11,7 @@ Today the only way to get a subtitle is to download the whole video. That is a p
 - **Subtitles only:** the application saves one SRT file for each selected language, for the same sources and with the same language rules as today. It never requests video or audio.
 - **Names:** the same as for the video, plus the language: `Title [id].es-419.srt`.
 - **Failures:** a language that fails is reported and the others are saved. The wait and the second request after HTTP 429 are the ones that already exist.
-- **Warning of an incomplete video:** when a video is published without a subtitle, the message recommends "Subtitles only" instead of downloading the video again to another folder.
+- **Warning of an incomplete video:** when a video is published without a subtitle, the message recommends repeating the same source with "Subtitles only", instead of downloading the video again to another folder. With another source, such as one video of a list, the subfolder and the number in the name can be different.
 
 ## Proposals for the owner
 
@@ -35,8 +35,10 @@ They are not decided yet. Approving this Change approves them. The reasons and t
 ### Modified Capabilities
 
 - desktop-interface: adds the option to choose what to download.
-- subtitle-selection: embedding applies when the video is downloaded.
+- subtitle-selection: embedding applies when the video is downloaded, and the rate limit also covers the subtitle files.
 - media-container: the container applies when the video is downloaded.
+- media-segments: a fragment without text and the archive of fragments refer to the video download.
+- download-execution: skipping what is already downloaded in a repeated list refers to the videos.
 - output-management: the archive of videos applies when the video is downloaded, and the warning of a missing subtitle recommends the new option.
 
 ## Impact

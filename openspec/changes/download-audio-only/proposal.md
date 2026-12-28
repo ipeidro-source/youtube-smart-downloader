@@ -42,7 +42,8 @@ They are not decided yet either. Approving this Change approves them. The reason
 
 ### Modified Capabilities
 
-- audio-selection: the bitrate rule applies when the video is downloaded.
+- audio-selection: with only the audio, the format is compared before the bitrate.
+- media-container: the validation and the labels of the tracks apply when the video is downloaded.
 
 The option in the window is described in `audio-files`, because `desktop-interface` already admits more contents after `download-subtitles-only`.
 
@@ -51,7 +52,7 @@ The option in the window is described in `audio-files`, because `desktop-interfa
 - `app.py`, `core.py`, `engine.py`, `storage.py` and their tests. No new dependencies, settings or waits.
 - One more file in the destination folder, `.ytsd-audio.txt`, only if audio is downloaded. The existing archives do not change.
 - The session report gains fields for the result of each audio file. The existing fields do not change.
-- `docs/product-requirements.md` changes together with this proposal. The implementation updates `docs/usage.md`, `docs/status.md`, `docs/architecture.md` and, if they mention only videos, `README.md`, `docs/PRIVACY.md` and `docs/UNINSTALL.md`.
+- `docs/product-requirements.md` changes together with this proposal. The implementation updates `docs/usage.md`, `docs/status.md`, `docs/architecture.md`, `docs/UNINSTALL.md`, which lists the archive files, and, if they mention only videos, `README.md` and `docs/PRIVACY.md`.
 
 ## Out of Scope
 
@@ -76,7 +77,7 @@ The option in the window is described in `audio-files`, because `desktop-interfa
 - With two languages, two files are saved. A language that is missing is reported.
 - With AAC and Opus available, the file is `.m4a`. With only Opus, it is `.opus`.
 - The video can be downloaded after the audio to the same folder, and the audio after the video.
-- Repeating a finished list makes no request for its videos. Adding a language only downloads that one.
+- Repeating a list makes no request for the videos whose selected languages are all archived. The others are inspected again, but no audio already obtained is downloaded again. Adding a language only downloads that one.
 - An existing file does not change.
 - A fragment has the requested duration, with the current tolerance.
 - A download that was interrupted continues where possible, as in a whole video.

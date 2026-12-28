@@ -52,11 +52,11 @@ The system SHALL name each subtitle file like the video of the same request, fol
 
 #### Scenario: No text
 - **WHEN** a subtitle has no text, or none inside the range
-- **THEN** no file is saved for that language, and the reason says so.
+- **THEN** no file is saved for that language, and it counts as failed with that reason.
 
 #### Scenario: Conversion failure
 - **WHEN** a downloaded subtitle cannot be converted to SRT
-- **THEN** no file is saved for that language, and the other languages continue.
+- **THEN** no file is saved for that language, it counts as failed, and the other languages continue.
 
 ### Requirement: Existing subtitle files
 The system SHALL decide whether a subtitle is needed by its file in the destination, and SHALL NOT overwrite it.
@@ -98,7 +98,7 @@ The system SHALL save the subtitles that it can get when others fail, and SHALL 
 
 #### Scenario: Stopped list
 - **WHEN** the user repeats a stopped list with the same folder and options
-- **THEN** the files already saved are not requested again.
+- **THEN** each video is inspected again, but the files already saved are not requested.
 
 #### Scenario: Cancellation
 - **WHEN** the user cancels after some files were saved
@@ -137,4 +137,4 @@ The system SHALL report the result of each video and of each selected subtitle.
 
 #### Scenario: Report
 - **WHEN** a session with only subtitles ends
-- **THEN** its report says that only the subtitles were requested and, for each language, whether its file was saved, was already there or failed.
+- **THEN** its report says that only the subtitles were requested and, for each language, whether its file was saved, was already there, failed or is not available.

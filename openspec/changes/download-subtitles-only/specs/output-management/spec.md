@@ -49,7 +49,7 @@ The system SHALL protect existing destination files from overwrite and, when the
 
 #### Scenario: Missing subtitle
 - **WHEN** a video is published without a subtitle that could not be downloaded
-- **THEN** it is archived like any other video, and the warning says that "Subtitles only" can get it later in the same folder.
+- **THEN** it is archived like any other video, and the warning recommends repeating the same source later with the same folder and "Subtitles only".
 
 #### Scenario: Other content
 - **WHEN** something other than the video is requested, such as only its subtitles
