@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import threading
@@ -64,6 +65,9 @@ T = TypeVar("T")
 
 _POSTPROCESSING_ERROR = "ERROR: Postprocessing: "
 
+_RANGE_REJECTED = re.compile(r"\bHTTP Error 416\b[^.]*")
+_PART_REJECTED = re.compile(_RANGE_REJECTED.pattern + r"\. Retrying fragment (\d+)")
+
 # Fields of the inspected metadata that a download must not receive: the results of another
 # one, and the page of the video, which yt-dlp would extract again after a failure.
 _EXCLUDED_METADATA = {
@@ -74,6 +78,32 @@ _EXCLUDED_METADATA = {
     "filepath",
     "webpage_url",
 }
+
+
+class _PartRejected(RuntimeError):
+    """The server answered HTTP 416 to the request for one part of a media in parts."""
+
+    def __init__(self, error: str, part: int) -> None:
+        super().__init__(f"yt-dlp failed: {error} (part {part} of the media)")
+        self.part = part
+
+
+def _partial_file(workdir: Path, video_id: str, part: int | None) -> Path | None:
+    """Return the partial file that a rejected request was resuming, if there is one.
+
+    For one part of a media in parts, it is the file of that part, and never the one with
+    the parts already joined.
+    """
+    for path in workdir.glob(f"{video_id}.*.part"):
+        if part is None:
+            # The state file of yt-dlp marks a media in parts.
+            if ".part-Frag" not in path.name and not path.with_suffix(".ytdl").exists():
+                return path
+        elif path.name.endswith(f".part-Frag{part}.part"):
+            # Another track, already finished, can have left the file of a part that it skipped.
+            if path.with_name(path.name.removesuffix(f"-Frag{part}.part")).exists():
+                return path
+    return None
 
 
 class DownloadEngine:
@@ -123,6 +153,47 @@ class DownloadEngine:
                 )
                 self.status("Trying again…")
         return request()
+
+    def _run_resuming(self, request: Callable[[], str], workdir: Path, video_id: str) -> str:
+        """Download media and recover the partial files whose resumption gets HTTP 416.
+
+        A complete file only needs its end again, so that the server confirms its size. If
+        that is also rejected, the file does not match the one of the server. Each file is
+        shortened once and discarded once, also when a limit of YouTube repeats the download.
+        """
+        shortened: set[Path] = set()
+        discarded: set[Path] = set()
+
+        def recover(part: int | None) -> bool:
+            path = _partial_file(workdir, video_id, part)
+            if path is None or path in discarded:
+                return False
+            try:
+                size = path.stat().st_size
+                if size and path not in shortened:
+                    os.truncate(path, size - 1)
+                    shortened.add(path)
+                    self.status("Checking the end of a file that was already downloaded…")
+                else:
+                    path.unlink()
+                    discarded.add(path)
+                    self.status("A partial file is not valid. Downloading it again…")
+            except OSError:
+                # Its message would include a private path; the original error is reported.
+                return False
+            return True
+
+        def attempt() -> str:
+            while True:
+                try:
+                    return request()
+                except RuntimeError as exc:
+                    if not _RANGE_REJECTED.search(str(exc)):
+                        raise
+                    if not recover(exc.part if isinstance(exc, _PartRejected) else None):
+                        raise
+
+        return self._retry_blocked(attempt)
 
     @staticmethod
     def _source_directory(
@@ -178,6 +249,11 @@ class DownloadEngine:
             if too_many_requests(line):
                 # Stop yt-dlp now: it would repeat a fragment many times without waiting.
                 raise YouTubeBlocked(TOO_MANY_REQUESTS)
+            rejected = _PART_REJECTED.search(line) if workdir else None
+            if rejected:
+                # Stop it also here: every repetition would get the same answer.
+                error = rejected.group().partition(". ")[0]
+                raise _PartRejected(error, int(rejected.group(1)))
             match = re.search(r"^YTSD_PROGRESS:\s*([\d.]+)%$", line)
             if match:
                 self.progress(current, total, match.group(1) + "%")
@@ -204,7 +280,7 @@ class DownloadEngine:
                 capture_all=json_output,
                 on_line=on_line,
             )
-        except YouTubeBlocked:
+        except (YouTubeBlocked, _PartRejected):
             raise
         except RuntimeError as exc:
             error = str(exc)
@@ -565,9 +641,15 @@ class DownloadEngine:
                 container="mkv" if explicit_tracks else "mp4",
                 copy_streams=explicit_tracks,
             )
-            self._retry_blocked(
-                lambda: self._run(args, current=number, total=total, workdir=workdir)
-            )
+
+            def download_media() -> str:
+                return self._run(args, current=number, total=total, workdir=workdir)
+
+            if time_range:
+                # FFmpeg downloads the ranges, and does not resume them.
+                self._retry_blocked(download_media)
+            else:
+                self._run_resuming(download_media, workdir, video_id)
             if explicit_tracks:
                 subtitles, failed_subtitles = self._download_subtitles(
                     snapshot, workdir, plan.subtitles
