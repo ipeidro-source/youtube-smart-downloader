@@ -15,7 +15,7 @@ GitHub is the single source of truth. Read selectively, only what the task needs
 Inspect actual code, configuration and tests. Report contradictions; do not silently redefine.
 
 ## 3. Roles and workflow
-- The owner makes material decisions (scope, domain, architecture, technology), approves, squash-merges, tags and releases.
+- The owner makes material decisions (scope, domain, architecture, technology), approves, squash-merges, tags and releases. The only delegation is the merge described in "Roadmap agent".
 - Implementing agents work on a dedicated branch and Git worktree per line of work; never two agents in one tree, except the read-only reviewer while the implementer waits.
 - Review happens in a fresh context, never in the context that implemented the change: see "Automated review".
 - Ask before material decisions; make routine choices autonomously and state assumptions.
@@ -28,7 +28,27 @@ Before reporting a Pull Request as ready, the implementing agent gets it reviewe
 4. After a `READY` verdict, any new commit needs a review too, except a merge of `main` without conflicts. A change that the owner asks for starts a new cycle with its own limit. Any other change counts in the current one; if the limit is already reached, the owner decides.
 5. Record in the "Validation" section of the Pull Request the last commit reviewed, the verdict, the number of reviews and the open or rejected findings. If the review could not run, say so and do not report the Pull Request as ready.
 
-The owner authorizes the AI use of these reviews. A `READY` verdict does not replace CI, the manual checks on Windows or the owner's approval and merge.
+The owner authorizes the AI use of these reviews. A `READY` verdict does not replace CI, the manual checks on Windows or the owner's approval and merge, except as "Roadmap agent" says.
+
+### Roadmap agent
+The roadmap is the list of Issues that the owner approved for the next version, kept in one Issue and its milestone. The owner can put one agent in charge of it until it is finished. That agent coordinates: it does not implement or review. For each Issue it gets an implementer and a reviewer started automatically, in separate contexts, and they follow "Automated review" without waiting for the owner.
+
+**Before the work.** The owner approves each Change before its implementation starts. The Pull Request that adds the Change is merged by the owner, or by the roadmap agent when the owner asks for it and conditions 2 to 5 below are true. If an approved Change has to be modified, the owner approves it again. An Issue that needs no Change is authorized by its place in the approved roadmap.
+
+**Merge.** The roadmap agent may squash-merge a Pull Request, without asking again, only if all of this is true:
+1. It implements an Issue of the approved roadmap, or completes one, such as archiving its Change.
+2. The last review says `READY`, within the limit of three reviews, and covers the head commit as step 4 of "Automated review" requires. This includes Pull Requests that could otherwise skip the review.
+3. `CI result` is green on the head commit and the branch is up to date with `main`.
+4. No manual check or decision of the owner is pending.
+5. It does not change `AGENTS.md`, `CLAUDE.md`, `docs/claude-project.md`, `.claude/` or `.github/`. The owner merges those.
+
+It merges the exact commit that it checked, and never bypasses the ruleset. If the third review still has blocking findings, it does not merge and tells the owner.
+
+**Pace.** The limit is the version, not a number of Issues: it continues until the roadmap is finished. If a Pull Request needs a manual check, it waits for the owner; meanwhile the agent may advance a later Issue that is not affected. If there is none, it stops.
+
+**Reports.** It tells the owner when an Issue is closed, with what is relevant; when the roadmap is finished and waits for the release; and when it is blocked. If the work takes more than one day, for example for lack of quota, it also sends a daily report.
+
+**Release.** Never automatic: only the owner creates tags and releases.
 
 ## 4. Language
 English for every repository artifact. Conversation with the owner may be in Spanish.
@@ -40,10 +60,10 @@ Typed (strict checker), classic and efficient, standard library first, no specul
 Run the canonical commands in `docs/development.md` locally before pushing. CI is a verification gate, not an edit-test loop. Report exactly which checks ran; never claim unexecuted validation.
 
 ## 7. Git, PRs and CI
-Conventional Commits PR titles (they become the squash commit). One cohesive commit or a few logical ones. Fill the PR template: goal, linked Issues, changes, validation, risks. Inspect the final CI run of the head commit. Never merge, tag, release, force-push, rewrite history or touch other branches.
+Conventional Commits PR titles (they become the squash commit). One cohesive commit or a few logical ones. Fill the PR template: goal, linked Issues, changes, validation, risks. Inspect the final CI run of the head commit. Never merge, except as "Roadmap agent" in section 3 allows. Never tag, release, force-push, rewrite history or touch other branches.
 
 ## 8. Technical debt and Issues
-Every finding is fixed and validated, or recorded in an Issue (impact, priority P0–P3, acceptance criteria, source link), or explicitly discarded with a reason. Search before creating. An Issue is not authorization to implement.
+Every finding is fixed and validated, or recorded in an Issue (impact, priority P0–P3, acceptance criteria, source link), or explicitly discarded with a reason. Search before creating. An Issue is not authorization to implement, unless it is in the approved roadmap and needs no Change (section 3).
 
 ## 9. Dependencies and releases
 New dependencies need justification. No unrequested upgrades; Dependabot PRs follow normal review. Releases only from owner-created tags; published artifacts are the ones CI tested.

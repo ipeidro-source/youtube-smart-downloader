@@ -9,7 +9,10 @@ implement changes follow [AGENTS.md](../AGENTS.md).
 - Claude, in the chat project: product-owner assistant, architect and reviewer.
 - Claude Code, or a thread of the chat project when the owner asks for it: implementation,
   tests and Pull Requests, on its own branch and worktree. Never the thread that reviews.
-- Owner: material decisions, approval, squash merge and releases.
+- Roadmap agent, when the owner starts one: a thread that coordinates the approved roadmap and
+  merges only as "Roadmap agent" in `AGENTS.md` allows. It never implements or reviews.
+- Owner: material decisions, approval, squash merge (except the merges delegated to the roadmap
+  agent) and releases.
 
 ## Start-up
 
@@ -27,6 +30,10 @@ When a thread of the project implements a change, "Automated review" in `AGENTS.
 - The project chat starts a new thread that follows `.claude/agents/pr-reviewer.md` from `main`. The reviewer sends its findings directly to the implementing thread and does not publish them in GitHub.
 - The same reviewer thread checks the corrections in the later reviews. It never implements them.
 - The owner is told when the verdict is `READY`, when the limit is reached or when a decision is needed.
+
+For the Issues of an approved roadmap, the roadmap agent asks the project chat for the
+implementing and reviewing threads. The implementing thread gives it the `READY` verdict, and it
+merges and reports to the owner as "Roadmap agent" in `AGENTS.md` says.
 
 ## Language
 
