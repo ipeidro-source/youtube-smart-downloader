@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Complete media
-The system SHALL NOT publish a video when a part of its selected video or audio could not be acquired.
+The system SHALL NOT publish a video when yt-dlp or FFmpeg reports that a part of its selected video or audio could not be acquired completely.
 
 #### Scenario: Missing part of a whole video
 - **WHEN** the video or audio is acquired in parts and one of them is still unavailable after the attempts of the downloader
 - **THEN** the video fails with a reason that says that a part of the media could not be downloaded, and it is neither published nor archived.
 
 #### Scenario: Missing part of a range
-- **WHEN** a temporal range is requested and a part of the video or audio needed to produce it is skipped or received incomplete
+- **WHEN** a temporal range is requested and a part of the video or audio needed to produce it is reported by FFmpeg as skipped or as ended before its full size
 - **THEN** the range fails in the same way, even if the duration of the result is the expected one.
 
 #### Scenario: Private data in the reason

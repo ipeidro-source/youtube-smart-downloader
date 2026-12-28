@@ -7,7 +7,7 @@ It is unlikely, because a direct format is preferred to HLS, but the user gets a
 ## What Changes
 
 - A video that loses a part of its video or audio fails with a reason that says so. It is neither published nor archived.
-- This applies to whole videos and to temporal ranges. In a range, a part that arrives incomplete also counts as lost.
+- This applies to whole videos and to temporal ranges. In a range, a part that FFmpeg reports as incomplete also counts as lost.
 - When a whole video is retried, the parts already downloaded are reused. A range is downloaded again from the beginning.
 
 ## Capabilities
@@ -23,7 +23,7 @@ None.
 ## Impact
 
 - `core.py` (yt-dlp arguments), `engine.py` (detection in ranges and reason of the failure), and their tests. No new dependencies, settings, controls or report fields.
-- `docs/usage.md` and `docs/status.md`.
+- `docs/usage.md` and `docs/status.md`, which will also state the limitation of ranges.
 - Some downloads that used to finish with a gap will now fail.
 
 ## Out of Scope
@@ -32,6 +32,7 @@ None.
 - More attempts than the ones that yt-dlp and FFmpeg already make for each part.
 - Finding gaps in files that are already published.
 - Parts that the server delivers with damaged content.
+- In a range, a part whose connection is reset before its end. FFmpeg says nothing recognizable, so the range is still published with a gap, as now. Whole videos do not have this limitation. See `design.md`.
 - Partial or finished work that version 0.4.0 or an earlier one left with a gap. It can still be resumed and published, because nothing in it shows the gap.
 - Subtitles, which already behave this way and are published as missing.
 
@@ -46,7 +47,7 @@ None.
 ## Acceptance Criteria
 
 - A whole video that loses a part, of the video or of the audio, fails with a reason that says that a part is missing.
-- A range that loses a part, or receives it incomplete, fails in the same way, in HLS and in DASH.
+- A range fails when FFmpeg reports that a part was skipped or ended before its full size, in HLS and in DASH.
 - In both cases nothing is published or archived, and the other entries of a queue are processed.
 - When the part is available again, a retry publishes the complete video or range. For a whole video, the parts already downloaded are not requested again.
 - A download that loses no part does not change.
