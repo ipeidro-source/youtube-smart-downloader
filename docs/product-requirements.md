@@ -14,13 +14,14 @@ The core is **choose the source, languages and quality; download exactly those t
 - Several audio languages and subtitles per video, with regional variants, order and playback default.
 - Published subtitles and, if the user allows them, the automatic ones.
 - A maximum video quality, and MKV or MP4 output.
+- Only the subtitles or only the audio, as separate files, when the user does not need the video.
 - A fragment of a video, with start and end, for an individual video or for each line of a TXT file.
 - Browser impersonation, to reduce the requests that YouTube rejects because they do not come from a browser.
 - Download, verification and update of the external tools that do the work.
 
-Outside the product: general-purpose editing, arbitrary transcoding and changes to files already downloaded, which belong to tools such as MediaTrack Forge; sites other than YouTube; signing in to YouTube or importing browser cookies; a proxy, a VPN or any promise of anonymity; and circumventing access controls.
+Outside the product: general-purpose editing, arbitrary transcoding, such as converting audio to MP3, and changes to files already downloaded, which belong to tools such as MediaTrack Forge; sites other than YouTube; signing in to YouTube or importing browser cookies; a proxy, a VPN or any promise of anonymity; and circumventing access controls.
 
-Output without video, active live streams, channels and searches as a source, several downloads at once and desktop systems other than Windows are not supported. Each one needs separate owner approval; the ones already requested are in the [Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues).
+Active live streams, channels and searches as a source, several downloads at once and desktop systems other than Windows are not supported. Each one needs separate owner approval; the ones already requested are in the [Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues).
 
 ## Functional requirements
 
@@ -41,11 +42,13 @@ Output without video, active live streams, channels and searches as a source, se
 
 ### Output
 
-- **FR-10:** Produce one MKV or MP4 file per video or fragment, with the video, the selected audio tracks and the embedded subtitles. Copy the streams when the container admits them and convert only what is necessary.
+- **FR-10:** When the video is downloaded, produce one MKV or MP4 file per video or fragment, with the video, the selected audio tracks and the embedded subtitles. Copy the streams when the container admits them and convert only what is necessary.
 - **FR-11:** Label every track with its language, including the region, and mark one default audio.
 - **FR-12:** Validate the file before publishing it. Never overwrite a file of the user.
 - **FR-13:** Save to the chosen folder, optionally in a subfolder named after the source, with safe Windows names and numbered entries for lists.
 - **FR-14:** Remember what was already downloaded to each folder, so that repeating a list only downloads what is missing.
+- **FR-24:** Let the user download only the subtitles, as one SRT file for each language, without requesting video or audio. A video already downloaded does not prevent it.
+- **FR-25:** Let the user download only the audio, as one file for each language, without requesting video and without converting it. Neither the audio nor the video prevents downloading the other one later.
 
 ### Execution
 
@@ -60,7 +63,7 @@ Output without video, active live streams, channels and searches as a source, se
 
 - **FR-19:** Check yt-dlp, FFmpeg, ffprobe and Deno before enabling downloads. Offer to download the missing ones.
 - **FR-20:** Install and update tools only after confirmation, verify their integrity and allow going back to the previous copy. Never modify the copies installed by the user.
-- **FR-21:** Remember languages, quality, container, folder and the other preferences between sessions, but not links or fragments.
+- **FR-21:** Remember languages, quality, container, folder and the other preferences between sessions, but not links, fragments or the choice of downloading only the subtitles or the audio.
 - **FR-22:** Explain in plain language the failures that the user can solve, such as an outdated yt-dlp.
 
 ## Acceptance scenarios
@@ -88,6 +91,10 @@ Output without video, active live streams, channels and searches as a source, se
 | AC-19 | Video whose subtitle YouTube keeps limiting | Download | One wait and one retry, and then the video without that subtitle and a visible warning |
 | AC-20 | List in which YouTube asks for a bot check | Download | One wait and one retry; if it continues, the list stops and the rest is reported as not processed |
 | AC-21 | Advanced settings | Change a wait and restart | The new value is kept and used; a value out of range cannot be saved |
+| AC-22 | Video already downloaded to the folder, with subtitles in two languages | Download only the subtitles | Two SRT files; no video or audio is requested and the archive does not change |
+| AC-23 | Video in which one of two subtitles fails | Download only the subtitles, and repeat it later | The other one is saved and the failure reported; the repetition only requests the missing subtitle |
+| AC-24 | Video with two audio languages | Download only the audio, and then the video | Two audio files that were not converted, and then the video, in the same folder |
+| AC-25 | Any choice of what to download | Restart the application | The video is selected, and the other preferences are kept |
 
 Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows.
 
