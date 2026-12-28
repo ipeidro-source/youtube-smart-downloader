@@ -41,3 +41,8 @@ Alternatives rejected for ranges:
 - Counting frames or looking for jumps in the timestamps. It is slower, and videos with a variable frame rate would give false failures.
 - Downloading the whole HLS video and cutting it later. It downloads much more than the user asked for.
 - Asking FFmpeg for more attempts. Its option exists only for HLS inputs, while the same command also receives direct addresses. A range is short and can be retried by hand.
+
+## Implementation notes
+
+- A range that starts leaves a mark in its work folder until it finishes successfully. If the media of a failed attempt cannot be deleted, the next attempt deletes it before downloading, or fails.
+- That deletion covers only ranges. A whole HLS video that FFmpeg downloads, instead of the native downloader, could keep a gap after a retry. No case is known with YouTube, and it is recorded in [#81](https://github.com/ipeidro-source/youtube-smart-downloader/issues/81).

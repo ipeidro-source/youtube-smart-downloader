@@ -64,6 +64,22 @@ The system SHALL allow cancellation and retain compatible recoverable work where
 - **WHEN** assembly fails or is cancelled after acquiring video and audio
 - **THEN** a compatible retry reuses them.
 
+#### Scenario: Complete partial file
+- **WHEN** a compatible partial media file already has all its data and the server answers that nothing is left to send
+- **THEN** only the end of that file is requested again and the video continues, without manual steps.
+
+#### Scenario: Partial file that does not match
+- **WHEN** the server also rejects the request for the end of the partial file
+- **THEN** that partial file is discarded and downloaded from the beginning, and the finished tracks are kept.
+
+#### Scenario: Partial file of one part
+- **WHEN** the media is downloaded in parts and the partial file of one of them is in either of those two cases
+- **THEN** only that part is recovered in the same way, and the parts already joined are not requested again.
+
+#### Scenario: Persistent rejection
+- **WHEN** the server still answers that the requested range is not available after the partial file is discarded
+- **THEN** the video fails with the original error.
+
 ### Requirement: Outdated extractor diagnosis
 The system SHALL explain acquisition failures caused by yt-dlp being unable to solve the current YouTube player challenge, instead of presenting only the generic extractor error.
 

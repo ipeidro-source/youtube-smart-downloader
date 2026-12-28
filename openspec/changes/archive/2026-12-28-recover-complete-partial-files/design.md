@@ -33,3 +33,8 @@ yt-dlp downloads one file at a time and stops at the first error, so the file wi
 ### No waiting
 
 Unlike a block by YouTube, a 416 is not a limit, so the recovery starts immediately. yt-dlp repeats a rejected part ten times, one second apart; the application stops it at the first 416, as it does with 429.
+
+## Implementation notes
+
+- The part to recover is the one that yt-dlp names in its message about the rejected fragment.
+- If a part is still rejected after the recovery, the original error also says that the part could not be downloaded.
