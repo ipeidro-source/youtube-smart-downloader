@@ -43,8 +43,17 @@ def limited_files() -> dict[str, int]:
 
 
 @pytest.fixture
+def rejected_files() -> set[str]:
+    """Names of files whose requests are always answered with HTTP 416."""
+    return set()
+
+
+@pytest.fixture
 def media(
-    tmp_path: Path, stalled_files: set[str], limited_files: dict[str, int]
+    tmp_path: Path,
+    stalled_files: set[str],
+    limited_files: dict[str, int],
+    rejected_files: set[str],
 ) -> Iterator[Media]:
     def ffmpeg(arguments: list[str]) -> None:
         subprocess.run(
@@ -103,12 +112,13 @@ def media(
                 path.name
                 not in {"video.mp4", "es.m4a", "en.m4a", "es.srt", "en.srt", "hls.m3u8", "hls0.ts"}
                 | {"subtitle.m3u8", "part0.vtt", "part1.vtt"}
+                | {"parts.m3u8", "parts0.ts", "parts1.ts", "parts2.ts"}
                 or path.parent != tmp_path
             ):
                 requests.append((path.name, 0))
                 self.send_error(404)
                 return
-            match = re.fullmatch(r"bytes=(\d+)-", self.headers.get("Range", ""))
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
             start = int(match.group(1)) if match else 0
             requests.append((path.name, start))
             if limited_files.get(path.name):
@@ -116,11 +126,18 @@ def media(
                 self.send_error(429)
                 return
             size = path.stat().st_size
-            self.send_response(206 if start else 200)
-            self.send_header("Content-Length", str(size - start))
+            if path.name in rejected_files or (match and start >= size):
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            end = min(int(match.group(2)), size - 1) if match and match.group(2) else size - 1
+            self.send_response(206 if match else 200)
+            self.send_header("Content-Length", str(end + 1 - start))
             self.send_header("Accept-Ranges", "bytes")
-            if start:
-                self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
+            if match:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.end_headers()
             with path.open("rb") as stream:
                 stream.seek(start)
@@ -128,7 +145,7 @@ def media(
                     if path.name in stalled_files and not start:
                         self.send_incomplete(stream, size)
                         return
-                    shutil.copyfileobj(stream, self.wfile)
+                    self.wfile.write(stream.read(end + 1 - start))
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
@@ -251,17 +268,22 @@ def test_real_local_download_selects_only_requested_audio(
     assert len(again["archived"]) == 1 and not again["downloaded"]
 
 
-def cancel_video_download(
-    monkeypatch: pytest.MonkeyPatch, media: Media, stalled_files: set[str], destination: Path
+def cancel_download(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    stalled_files: set[str],
+    destination: Path,
+    name: str = "video.mp4",
+    pattern: str = "*.part",
 ) -> Path:
-    """Cancel while the video is incomplete and return its partial file."""
-    stalled_files.add("video.mp4")
+    """Cancel while a file is incomplete and return its partial file."""
+    stalled_files.add(name)
     engine = local_engine(monkeypatch, media, small_reads=True)
     work = destination / "Local sample/.ytsd-work"
 
     def cancel_after_data(_number: int, _total: int, percentage: str) -> None:
         if float(percentage.rstrip("%")) >= 30 and any(
-            path.stat().st_size > 0 for path in work.glob("*/*.part")
+            path.stat().st_size > 0 for path in work.glob(f"*/{pattern}")
         ):
             engine.cancel()
 
@@ -270,7 +292,7 @@ def cancel_video_download(
         engine.download(URL, destination, False, Preferences(container="mp4"))
     stalled_files.clear()
     assert not (destination / "Local sample/.ytsd-archive.txt").exists()
-    (partial,) = work.glob("*/*.part")
+    (partial,) = work.glob(f"*/{pattern}")
     return partial
 
 
@@ -278,7 +300,7 @@ def test_real_cancellation_then_retry(
     monkeypatch: pytest.MonkeyPatch, media: Media, stalled_files: set[str], tmp_path: Path
 ) -> None:
     destination = tmp_path / "output"
-    partial = cancel_video_download(monkeypatch, media, stalled_files, destination)
+    partial = cancel_download(monkeypatch, media, stalled_files, destination)
     received = partial.stat().st_size
     assert 0 < received < (tmp_path / "video.mp4").stat().st_size
     report = local_engine(monkeypatch, media).download(
@@ -287,6 +309,83 @@ def test_real_cancellation_then_retry(
     assert report["downloaded"], report
     assert Path(report["items"][0]["output"]).is_file()
     assert ("video.mp4", received) in media[2], "yt-dlp must request only the remaining bytes"
+
+
+def starts_of(media: Media, name: str) -> list[int]:
+    return [start for requested, start in media[2] if requested == name]
+
+
+def video_frames(path: Path) -> int:
+    command = ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v"]
+    command += ["-show_entries", "stream=nb_read_frames", "-of", "json", str(path)]
+    output = subprocess.run(command, check=True, capture_output=True, timeout=15).stdout
+    return int(json.loads(output)["streams"][0]["nb_read_frames"])
+
+
+VIDEO_FRAMES = 72
+EXTRA_BYTES = 5000
+
+
+@pytest.mark.parametrize(
+    ("name", "pattern"), [("video.mp4", "*.fv.mp4.part"), ("es.m4a", "*.fes.m4a.part")]
+)
+@pytest.mark.parametrize("block", [None, 10_000])
+@pytest.mark.parametrize("too_large", [False, True])
+def test_real_retry_recovers_a_rejected_partial_file(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    stalled_files: set[str],
+    tmp_path: Path,
+    name: str,
+    pattern: str,
+    block: int | None,
+    too_large: bool,
+) -> None:
+    destination = tmp_path / "output"
+    partial = cancel_download(monkeypatch, media, stalled_files, destination, name, pattern)
+    if block:
+        for media_format in media[0]["formats"]:
+            media_format["downloader_options"] = {"http_chunk_size": block}
+    source = tmp_path / name
+    size = source.stat().st_size
+    partial.write_bytes(source.read_bytes() + b"x" * (EXTRA_BYTES if too_large else 0))
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(
+        URL, destination, False, Preferences(container="mp4")
+    )
+    assert report["downloaded"], report["failed"]
+    assert video_frames(Path(report["items"][0]["output"])) == VIDEO_FRAMES
+    starts = starts_of(media, name)
+    if too_large:
+        assert starts.count(0) == 1, "The file must be downloaded again only once"
+    else:
+        assert set(starts) == {size, size - 1}, "Only the end of the file must be requested"
+        assert starts.count(size - 1) == 1
+    if name == "es.m4a":
+        assert not starts_of(media, "video.mp4"), "The finished video must be kept"
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_real_permanent_range_rejection_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    stalled_files: set[str],
+    rejected_files: set[str],
+    tmp_path: Path,
+    complete: bool,
+) -> None:
+    destination = tmp_path / "output"
+    if complete:
+        partial = cancel_download(monkeypatch, media, stalled_files, destination)
+        shutil.copyfile(tmp_path / "video.mp4", partial)
+    rejected_files.add("video.mp4")
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(
+        URL, destination, False, Preferences(container="mp4")
+    )
+    assert "HTTP Error 416" in report["failed"][0] and not report["downloaded"]
+    # yt-dlp makes two requests in each run: complete, without its end, and from the beginning.
+    assert len(starts_of(media, "video.mp4")) == (6 if complete else 2)
 
 
 def test_probe_rejects_audio_only_output(
@@ -961,6 +1060,74 @@ def add_hls(media: Media, folder: Path) -> dict[str, Any]:
     }
     media[0]["formats"].append(hls)
     return hls
+
+
+def use_hls_parts(media: Media, folder: Path) -> None:
+    """Offer the video only as HLS, in three valid parts of one second."""
+    command = ["ffmpeg", "-v", "error", "-i", "video.mp4", "-c", "copy", "-f", "hls"]
+    command += ["-hls_time", "1", "-hls_list_size", "0", "parts.m3u8"]
+    subprocess.run(command, cwd=folder, check=True, capture_output=True, timeout=30)
+    assert len(list(folder.glob("parts*.ts"))) == 3
+    video = media[0]["formats"][0]
+    video["url"] = video["url"].replace("video.mp4", "parts.m3u8")
+    video["protocol"] = "m3u8_native"
+
+
+@pytest.mark.parametrize("too_large", [False, True])
+def test_real_retry_recovers_one_rejected_part(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    stalled_files: set[str],
+    tmp_path: Path,
+    too_large: bool,
+) -> None:
+    use_hls_parts(media, tmp_path)
+    destination = tmp_path / "output"
+    partial = cancel_download(
+        monkeypatch, media, stalled_files, destination, "parts1.ts", "*.part-Frag2.part"
+    )
+    source = tmp_path / "parts1.ts"
+    size = source.stat().st_size
+    partial.write_bytes(source.read_bytes() + b"x" * (EXTRA_BYTES if too_large else 0))
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(
+        URL, destination, False, Preferences(container="mp4")
+    )
+    assert report["downloaded"], report["failed"]
+    assert video_frames(Path(report["items"][0]["output"])) == VIDEO_FRAMES
+    assert not starts_of(media, "parts0.ts"), "The parts already joined must be kept"
+    assert starts_of(media, "parts2.ts") == [0]
+    starts = starts_of(media, "parts1.ts")
+    if too_large:
+        assert starts.count(0) == 1
+    else:
+        assert set(starts) == {size, size - 1} and starts.count(size - 1) == 1
+
+
+def test_real_permanent_rejection_of_one_part_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    stalled_files: set[str],
+    rejected_files: set[str],
+    tmp_path: Path,
+) -> None:
+    use_hls_parts(media, tmp_path)
+    destination = tmp_path / "output"
+    partial = cancel_download(
+        monkeypatch, media, stalled_files, destination, "parts1.ts", "*.part-Frag2.part"
+    )
+    joined = partial.with_name(partial.name.removesuffix("-Frag2.part"))
+    content = joined.read_bytes()
+    rejected_files.add("parts1.ts")
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(
+        URL, destination, False, Preferences(container="mp4")
+    )
+    assert "HTTP Error 416" in report["failed"][0] and not report["downloaded"]
+    assert "part 2 of the media" in report["failed"][0]
+    assert len(starts_of(media, "parts1.ts")) == 6
+    assert not starts_of(media, "parts2.ts")
+    assert content and joined.read_bytes() == content
 
 
 def test_real_hls_is_avoided_when_a_direct_format_exists(
