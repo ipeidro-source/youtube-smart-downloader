@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 from youtube_smart_downloader.core import (
+    MAX_NAME_LENGTH,
     Preferences,
     describe_format,
     download_args,
@@ -164,6 +165,24 @@ def test_safe_names() -> None:
     assert "%(title)" in output_template()
     assert safe_name("CON") == "_CON"
     assert safe_name("nul.txt") == "_nul.txt"
+
+
+@pytest.mark.parametrize("suffix", [" [0-10s]", " [90-infs]", " [35990-36000s]"])
+def test_safe_name_keeps_the_whole_suffix(suffix: str) -> None:
+    room = MAX_NAME_LENGTH - len(suffix)
+    assert safe_name("Title: 1", suffix) == "Title_ 1" + suffix
+    for length in (room - 1, room):
+        assert safe_name("x" * length, suffix) == "x" * length + suffix
+    for length in (room + 1, MAX_NAME_LENGTH, 3 * MAX_NAME_LENGTH):
+        assert safe_name("x" * length, suffix) == "x" * room + suffix
+    # The cut does not leave spaces or dots before the suffix.
+    assert safe_name("x" * (room - 2) + ". " + "y" * 9, suffix) == "x" * (room - 2) + suffix
+
+
+def test_safe_name_without_suffix_is_cut_at_the_limit() -> None:
+    assert safe_name("x" * MAX_NAME_LENGTH) == "x" * MAX_NAME_LENGTH
+    assert safe_name("x" * (MAX_NAME_LENGTH + 1)) == "x" * MAX_NAME_LENGTH
+    assert safe_name("x" * (MAX_NAME_LENGTH - 1) + " y") == "x" * (MAX_NAME_LENGTH - 1)
 
 
 @pytest.mark.parametrize(
