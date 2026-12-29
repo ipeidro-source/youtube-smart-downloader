@@ -323,17 +323,41 @@ def cancel_download(
     name: str = "video.mp4",
     pattern: str = "*.part",
 ) -> Path:
-    """Cancel while a file is incomplete and return its partial file."""
+    """Cancel while a file is incomplete and return its partial file.
+
+    The application can read the output late, when yt-dlp is already in the next track. So it
+    is cancelled only after the application has read that the track of that file began.
+    """
     stalled_files.add(name)
     engine = local_engine(monkeypatch, media, small_reads=True)
     work = destination / "Local sample/.ytsd-work"
+    run = engine.runner.run
+    announcement = "[download] Destination: "
+    track = ""
+
+    def followed_run(command: list[str], **kwargs: Any) -> str:
+        on_line = kwargs["on_line"]
+
+        def follow(line: str) -> None:
+            nonlocal track
+            if line.startswith(announcement):
+                track = Path(line.removeprefix(announcement)).name
+            on_line(line)
+
+        return run(command, **{**kwargs, "on_line": follow})
 
     def cancel_after_data(_number: int, _total: int, percentage: str) -> None:
-        if float(percentage.rstrip("%")) >= 30 and any(
-            path.stat().st_size > 0 for path in work.glob(f"*/{pattern}")
+        if (
+            track
+            and float(percentage.rstrip("%")) >= 30
+            and any(
+                path.name.startswith(track) and path.stat().st_size > 0
+                for path in work.glob(f"*/{pattern}")
+            )
         ):
             engine.cancel()
 
+    monkeypatch.setattr(engine.runner, "run", followed_run)
     engine.progress = cancel_after_data
     with pytest.raises(Cancelled):
         engine.download(URL, destination, False, Preferences(container="mp4"))
