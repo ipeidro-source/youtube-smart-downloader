@@ -563,6 +563,20 @@ def test_video_without_a_language_that_only_has_a_narrator(
         assert "The only German audio has a narrator" in report["omitted"][0]
 
 
+@pytest.mark.parametrize("missing", ["skip", "fallback"])
+def test_video_whose_original_audio_has_a_narrator(
+    engine: DownloadEngine, tmp_path: Path, missing: str
+) -> None:
+    for track in mocked(engine._metadata).return_value["formats"]:
+        if track.get("vcodec") == "none":
+            track["language"] = "en-desc"
+    prefs = Preferences(audio_languages=("fr",), missing=missing)
+    report = engine.download(URL, tmp_path, False, prefs)
+    assert "The only audio of the video has a narrator" in report["omitted"][0]
+    # The setting only helps if the original audio is accepted.
+    assert ("Ignore narrator tracks" in report["omitted"][0]) is (missing == "fallback")
+
+
 def test_skipped_video_still_creates_its_named_folder(
     engine: DownloadEngine, tmp_path: Path
 ) -> None:

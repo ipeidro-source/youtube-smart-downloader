@@ -234,6 +234,18 @@ def test_reason_of_only_the_audio_depends_on_the_formats() -> None:
             assert "Ignore narrator" not in text
 
 
+def test_reason_of_an_original_that_cannot_be_saved() -> None:
+    formats = [track("surround", "en", "ec-3"), narrator("en")]
+    assert reason(formats, "fr", only_audio=True, fallback=True).splitlines() == [
+        "This video has no French audio. "
+        "None of its audio without a narrator can be saved without converting it.",
+        "The only original audio in a supported format (AAC or Opus) has a narrator, "
+        "and it is ignored.",
+        "To download it:",
+        turn_off("original"),
+    ]
+
+
 def test_reasons_of_each_missing_file() -> None:
     offered = [track("en", "en"), narrator("de"), narrator("es", "ec-3")]
     formats = accepted_formats(offered, Preferences())

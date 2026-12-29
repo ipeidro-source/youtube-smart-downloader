@@ -421,7 +421,10 @@ def missing_audio_reason(
     lines = [first]
     with_narrator = " and ".join(map(_language_label, narrated))
     if with_narrator and _audio_tracks(formats):
-        lines.append(f"The only {with_narrator} audio{where} has a narrator, and it is ignored.")
+        # There can be another track without a narrator that cannot be saved.
+        unsaved = any(found(formats, x, any_codec=True) for x in narrated)
+        kind = f"{with_narrator} audio" + (f" {IN_A_SUPPORTED_FORMAT}" if unsaved else "")
+        lines.append(f"The only {kind} has a narrator, and it is ignored.")
     generic = dict.fromkeys(
         base
         for base, separator, _region in (normalize_language(x).partition("-") for x in requested)
