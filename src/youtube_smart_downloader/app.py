@@ -117,15 +117,10 @@ def _parts(report: DownloadReport) -> str:
 def session_summary(report: DownloadReport) -> str:
     """Count the results of a session and explain the ones that are not complete."""
     content = report["content"]
-    # The subtitles have no archive, and an existing file of a video is an error.
-    skipped = "; ".join(
-        text
-        for text, applies in (
-            (f"{len(report['archived'])} already archived", content != SUBTITLES),
-            (f"{len(report['existing'])} already in the folder", content != VIDEO),
-        )
-        if applies
-    )
+    skipped = f"{len(report['archived'])} already archived"
+    # An existing file of a video is an error.
+    if content != VIDEO:
+        skipped += f"; {len(report['existing'])} already in the folder"
     lines = [
         f"{'Stopped' if report['not_processed'] else 'Completed'}: "
         f"{len(report['downloaded'])} downloaded; "

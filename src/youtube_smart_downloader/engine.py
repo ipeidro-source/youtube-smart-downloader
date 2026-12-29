@@ -62,13 +62,12 @@ from .processes import ProcessRunner
 from .requests import DownloadRequest, TimeRange
 from .storage import (
     DownloadReport,
-    archive_audio,
-    archive_clip,
+    archive_languages,
     archive_video,
-    archived_audio,
+    archived_languages,
     atomic_text,
     create_report_file,
-    is_archived,
+    is_video_archived,
     publish_file,
     write_report,
 )
@@ -563,11 +562,15 @@ class DownloadEngine:
             return False
         if not video_id:
             return False
-        requested = prefs.requested_audio
-        if prefs.content == AUDIO:
-            archived = archived_audio(directory, video_id, time_range, requested) == requested
+        requested = (
+            prefs.subtitle_languages if prefs.content == SUBTITLES else prefs.requested_audio
+        )
+        if prefs.content == VIDEO:
+            archived = is_video_archived(directory, video_id, time_range)
         else:
-            archived = is_archived(directory, video_id, time_range)
+            archived = requested == archived_languages(
+                directory, prefs.content, video_id, time_range, requested
+            )
         if not archived:
             return False
         title = str(entry.get("title") or video_id)
@@ -576,10 +579,12 @@ class DownloadEngine:
             item["time_range"] = {"start": time_range.start, "end": time_range.end}
             title += f" [{time_range.key}s]"
         report["items"].append(item)
-        if prefs.content == AUDIO:
+        if prefs.content == VIDEO:
+            self._report_archived(report, item, title)
+        elif prefs.content == AUDIO:
             self._report_archived_audio(report, item, title, requested)
         else:
-            self._report_archived(report, item, title)
+            self._report_archived_subtitles(report, item, title, requested)
         return True
 
     def _download_one(
@@ -635,7 +640,7 @@ class DownloadEngine:
                 metadata, title, directory, stem, prefs, report, item, time_range, duration
             )
             return
-        if is_archived(directory, video_id, time_range):
+        if is_video_archived(directory, video_id, time_range):
             self._report_archived(report, item, title)
             return
         formats = metadata.get("formats") or []
@@ -823,10 +828,7 @@ class DownloadEngine:
             video_format=video_format,
             audio_format=choice.format_id,
         )
-        if time_range:
-            archive_clip(directory, video_id, time_range)
-        else:
-            archive_video(directory, video_id)
+        self._record_video(directory, video_id, time_range)
         report["downloaded"].append(
             f"{title}: {', '.join(a.detected_language for a in plan.audios)} "
             f"({plan.container.upper()})"
@@ -843,6 +845,40 @@ class DownloadEngine:
             shutil.rmtree(workdir)
         except OSError as exc:
             self.status(f"Download complete; could not clean temporary files: {exc}")
+
+    def _record_video(self, directory: Path, video_id: str, time_range: TimeRange | None) -> None:
+        """Archive a video already published. A failure must not present it as not downloaded."""
+        try:
+            remaining = archive_video(directory, video_id, time_range)
+        except (OSError, ValueError) as exc:
+            self._warn_not_recorded("video", exc)
+            return
+        for name, error in remaining.items():
+            self.status(
+                f"WARNING: could not delete {name}, whose records are also in the new archive: "
+                f"{error.strerror or 'unknown error'}"
+            )
+
+    def _record_languages(
+        self,
+        directory: Path,
+        content: str,
+        video_id: str,
+        time_range: TimeRange | None,
+        requests: tuple[str, ...],
+    ) -> None:
+        """Archive a file already published. A failure must not present it as not saved."""
+        try:
+            archive_languages(directory, content, video_id, time_range, requests)
+        except (OSError, ValueError) as exc:
+            self._warn_not_recorded(content, exc)
+
+    def _warn_not_recorded(self, content: str, error: OSError | ValueError) -> None:
+        # The message of a file error would include a private path.
+        reason = error.strerror if isinstance(error, OSError) else "the archive is not valid UTF-8"
+        self.status(
+            f"WARNING: could not record the {content} as downloaded: {reason or 'unknown error'}"
+        )
 
     def _report_archived_audio(
         self, report: DownloadReport, item: dict[str, Any], title: str, requested: tuple[str, ...]
@@ -870,7 +906,7 @@ class DownloadEngine:
         """Save each selected audio language of a video as a file, without its video."""
         video_id = str(item["id"])
         requested = prefs.requested_audio
-        archived = archived_audio(directory, video_id, time_range, requested)
+        archived = archived_languages(directory, AUDIO, video_id, time_range, requested)
         if archived == requested:
             self._report_archived_audio(report, item, title, requested)
             return
@@ -885,7 +921,7 @@ class DownloadEngine:
         if fallback:
             files, _missing = resolve_audio_files(formats, ("original",))
             fallback = bool(files)
-            archived = archived_audio(directory, video_id, time_range, ("original",))
+            archived = archived_languages(directory, AUDIO, video_id, time_range, ("original",))
         results: list[dict[str, Any]] = []
         for file in files:
             details = describe_format(file.track, audio=True)
@@ -1006,28 +1042,12 @@ class DownloadEngine:
             return
         else:
             result.update(status="saved", output=str(destination))
-            self._record_audio(destination.parent, video_id, time_range, file.requests)
+            self._record_languages(destination.parent, AUDIO, video_id, time_range, file.requests)
             self.status(f"Saved: {destination.name}")
         try:
             shutil.rmtree(workdir)
         except OSError as exc:
             self.status(f"WARNING: could not delete temporary files: {exc}")
-
-    def _record_audio(
-        self,
-        directory: Path,
-        video_id: str,
-        time_range: TimeRange | None,
-        requests: tuple[str, ...],
-    ) -> None:
-        """Archive a file already published. A failure must not present it as not saved."""
-        try:
-            archive_audio(directory, video_id, time_range, requests)
-        except OSError as exc:
-            self.status(
-                "WARNING: could not record the audio as downloaded: "
-                f"{exc.strerror or 'unknown error'}"
-            )
 
     def _prepare_audio(
         self,
@@ -1163,6 +1183,15 @@ class DownloadEngine:
             reason = self._download_subtitle(metadata, workdir, subtitle, index, ready)
         return reason
 
+    def _report_archived_subtitles(
+        self, report: DownloadReport, item: dict[str, Any], title: str, requested: tuple[str, ...]
+    ) -> None:
+        item.update(
+            requested_subtitles=list(requested),
+            subtitle_files=[{"language": x, "status": "archived"} for x in requested],
+        )
+        self._report_archived(report, item, title, f"subtitles: {', '.join(requested)}")
+
     def _download_subtitle_files(
         self,
         metadata: dict[str, Any],
@@ -1176,23 +1205,31 @@ class DownloadEngine:
         duration: float | None,
     ) -> None:
         """Save each selected subtitle of a video as a file, without its video or audio."""
-        subtitles, missing = resolve_subtitles(metadata, prefs)
+        video_id = str(item["id"])
+        requested = prefs.subtitle_languages
+        archived = archived_languages(directory, SUBTITLES, video_id, time_range, requested)
+        if archived == requested:
+            self._report_archived_subtitles(report, item, title, requested)
+            return
+        pending = tuple(x for x in requested if x not in archived)
+        subtitles, missing = resolve_subtitles(metadata, replace(prefs, subtitle_languages=pending))
         results: list[dict[str, str]] = [
             {"language": x["language"], "source": x["source"], "status": "not_processed"}
             for x in subtitles
         ]
         item.update(
-            requested_subtitles=list(prefs.subtitle_languages),
+            requested_subtitles=list(requested),
             missing_subtitles=list(missing),
             # The same dictionaries, so the report also has the results of a cancelled video.
             subtitle_files=[
                 *results,
+                *({"language": language, "status": "archived"} for language in archived),
                 *({"language": language, "status": "unavailable"} for language in missing),
             ],
         )
         if metadata.get("is_live"):
             raise ValueError("Wait for the live stream to finish before downloading")
-        if not subtitles:
+        if not subtitles and not archived:
             reason = missing_subtitles_reason(metadata, prefs)
             item.update(status="omitted", reason=reason)
             report["omitted"].append(f"{title}: {reason}")
@@ -1200,9 +1237,12 @@ class DownloadEngine:
             return
         if missing:
             self.status(f"WARNING: {title}: unavailable subtitles: {', '.join(missing)}")
-        self.status(f"Downloading only the subtitles: {title}")
+        for language in archived:
+            self.status(f"Already archived: {title}: {language}")
+        if subtitles:
+            self.status(f"Downloading only the subtitles: {title}")
         # Nothing here is resumed, and a new name never finds the data of another attempt.
-        workdir = directory / ".ytsd-work" / f"{item['id']}-{uuid.uuid4().hex[:12]}"
+        workdir = directory / ".ytsd-work" / f"{video_id}-{uuid.uuid4().hex[:12]}"
         limited = delivered = False
         try:
             for index, (subtitle, result) in enumerate(zip(subtitles, results, strict=True)):
@@ -1242,6 +1282,9 @@ class DownloadEngine:
                     self.status(f"WARNING: {title}: {language} not saved: {reason}")
                 else:
                     result.update(status="saved", output=str(destination))
+                    self._record_languages(
+                        directory, SUBTITLES, video_id, time_range, tuple(subtitle["requests"])
+                    )
                     self.status(f"Saved: {destination.name}")
         finally:
             if workdir.exists():
@@ -1263,9 +1306,12 @@ class DownloadEngine:
                 report["incomplete"].append(f"{title}: {failures}")
         elif failures:
             raise RuntimeError(f"No subtitles were saved: {failures}")
-        else:
+        elif any(x["status"] == "existing" for x in results):
             item["status"] = "existing"
             report["existing"].append(title)
+        else:
+            item["status"] = "archived"
+            report["archived"].append(title)
 
     def _report_existing_file(self, result: dict[str, Any], destination: Path) -> None:
         result.update(status="existing", output=str(destination))
@@ -1571,13 +1617,8 @@ class DownloadEngine:
                 )
                 try:
                     video_url = self._video_url(entry)
-                    # The subtitles have no archive.
-                    if (
-                        index is None
-                        or prefs.content == SUBTITLES
-                        or not self._skip_archived(
-                            entry, video_url, directory, prefs, report, time_range
-                        )
+                    if index is None or not self._skip_archived(
+                        entry, video_url, directory, prefs, report, time_range
                     ):
                         if requested and prefs.video_pause_seconds:
                             self._wait(

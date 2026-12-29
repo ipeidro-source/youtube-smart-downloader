@@ -86,7 +86,11 @@ def test_clips_have_separate_archive_names_workdirs_and_expected_duration(
     assert all(call.kwargs == {"clip": True} for call in verify.call_args_list)
     assert report["items"][0]["time_range"] == {"start": 1, "end": 4}
     assert "1-4s" in report["items"][0]["output"]
-    assert (tmp_path / ".ytsd-archive.txt").read_text() == "youtube abcdefghijk\n"
+    assert (tmp_path / ".ytsd-video.txt").read_text().splitlines() == [
+        "youtube abcdefghijk",
+        "youtube abcdefghijk 1-4",
+        "youtube abcdefghijk 4-inf",
+    ]
     again = engine.download(requests, tmp_path, False, prefs)
     assert len(again["archived"]) == 2 and len(calls) == 2
 
@@ -125,7 +129,7 @@ def test_clip_does_not_archive_full_video(
     prefs = mp4_preferences(playlist_subfolder=False)
     report = engine.download(DownloadRequest(URL, TimeRange(1, 4)), tmp_path, False, prefs)
     assert report["downloaded"]
-    assert not (tmp_path / ".ytsd-archive.txt").exists()
+    assert (tmp_path / ".ytsd-video.txt").read_text() == "youtube abcdefghijk 1-4\n"
     report = engine.download(URL, tmp_path, False, prefs)
     assert report["downloaded"] and not report["archived"]
 
@@ -213,14 +217,14 @@ def test_success_requires_validation_before_archive(
 
     def verify(path: Path, duration: float) -> None:
         assert path.read_bytes() == b"fixture"
-        assert not (tmp_path / ".ytsd-archive.txt").exists()
+        assert not (tmp_path / ".ytsd-video.txt").exists()
 
     monkeypatch.setattr(engine, "_verify_media", verify)
     report = engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
     assert len(report["downloaded"]) == 1
     assert report["state"] == "completed"
     assert (tmp_path / "Sample [abcdefghijk].mp4").read_bytes() == b"fixture"
-    assert "youtube abcdefghijk" in (tmp_path / ".ytsd-archive.txt").read_text()
+    assert "youtube abcdefghijk" in (tmp_path / ".ytsd-video.txt").read_text()
     assert json.loads(Path(report["report_path"]).read_text(encoding="utf-8")) == report
 
 
@@ -239,7 +243,7 @@ def test_failures_are_not_archived(
     report = engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
     assert report["state"] == "completed_with_errors"
     assert report["failed"] and not report["downloaded"]
-    assert not (tmp_path / ".ytsd-archive.txt").exists()
+    assert not (tmp_path / ".ytsd-video.txt").exists()
     assert not list(tmp_path.glob("*.mp4"))
 
 
@@ -384,7 +388,7 @@ def test_existing_user_file_is_never_overwritten(
         "failed"
     ]
     assert destination.read_bytes() == b"user file"
-    assert not (tmp_path / ".ytsd-archive.txt").exists()
+    assert not (tmp_path / ".ytsd-video.txt").exists()
 
 
 def test_yt_dlp_does_not_load_external_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -500,7 +504,7 @@ def test_subfolder_follows_input_name_for_all_sources(
     assert Path(report["directory"]) == destination
     assert len(report["downloaded"]) == 1
     assert Path(report["items"][0]["output"]).parent == destination
-    assert (destination / ".ytsd-archive.txt").is_file()
+    assert (destination / ".ytsd-video.txt").is_file()
     assert Path(report["report_path"]).parent == tmp_path / "download-reports"
     assert [path.name for path in tmp_path.rglob("*report*.json")] == [
         Path(report["report_path"]).name

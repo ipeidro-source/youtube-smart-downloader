@@ -521,7 +521,10 @@ def _usable_subtitles(metadata: dict[str, Any], source: str) -> dict[str, list[d
 def resolve_subtitles(
     metadata: dict[str, Any], prefs: Preferences
 ) -> tuple[tuple[dict[str, Any], ...], tuple[str, ...]]:
-    """Return the selected subtitles of a video, and the requested languages that it lacks."""
+    """Return the selected subtitles of a video, and the requested languages that it lacks.
+
+    Each subtitle has the requests that it satisfies.
+    """
     subtitles: list[dict[str, Any]] = []
     absent: list[str] = []
     for requested in prefs.subtitle_languages:
@@ -533,13 +536,21 @@ def resolve_subtitles(
             keys = sorted(k for k in candidates if language_matches(k, requested))
             keys.sort(key=lambda k: normalize_language(k) != normalize_language(requested))
             if keys:
-                selected = {"language": keys[0], "source": source, "formats": candidates[keys[0]]}
+                selected = {
+                    "language": keys[0],
+                    "source": source,
+                    "formats": candidates[keys[0]],
+                    "requests": [requested],
+                }
                 break
-        if selected:
-            if not any(s["language"] == selected["language"] for s in subtitles):
-                subtitles.append(selected)
-        else:
+        if not selected:
             absent.append(requested)
+            continue
+        same = next((s for s in subtitles if s["language"] == selected["language"]), None)
+        if same:
+            same["requests"].append(requested)
+        else:
+            subtitles.append(selected)
     return tuple(subtitles), tuple(absent)
 
 

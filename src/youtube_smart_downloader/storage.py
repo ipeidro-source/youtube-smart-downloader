@@ -9,9 +9,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
+from .core import AUDIO, SUBTITLES, VIDEO
 from .requests import TimeRange
 
 _REPORTS_FOLDER = "download-reports"
+
+# Files of each folder with what was already downloaded to it, whole or in part.
+_ARCHIVES = {
+    VIDEO: ".ytsd-video.txt",
+    AUDIO: ".ytsd-audio.txt",
+    SUBTITLES: ".ytsd-subtitles.txt",
+}
+# Whole videos and fragments, in version 0.4.1 and earlier ones.
+_OLD_VIDEO_ARCHIVES = (".ytsd-archive.txt", ".ytsd-clips.txt")
 
 
 class DownloadReport(TypedDict):
@@ -80,72 +90,74 @@ def publish_file(source: Path, destination: Path) -> None:
         source.unlink()
 
 
-def read_archive(directory: Path) -> set[str]:
-    """Return the whole videos already downloaded to the directory."""
+def _read_entries(path: Path) -> set[str]:
     try:
-        return set((directory / ".ytsd-archive.txt").read_text(encoding="utf-8").splitlines())
+        return set(path.read_text(encoding="utf-8").splitlines())
     except FileNotFoundError:
         return set()
 
 
-def archive_video(directory: Path, video_id: str) -> None:
-    """Record a whole video as downloaded."""
-    archive = read_archive(directory)
-    archive.add("youtube " + video_id)
-    atomic_text(directory / ".ytsd-archive.txt", "\n".join(sorted(archive)) + "\n")
+def _write_entries(path: Path, entries: set[str]) -> None:
+    atomic_text(path, "\n".join(sorted(entries)) + "\n")
 
 
-def read_clip_archive(directory: Path) -> set[str]:
-    """Return the video parts already downloaded to the directory."""
-    try:
-        return set((directory / ".ytsd-clips.txt").read_text(encoding="utf-8").splitlines())
-    except FileNotFoundError:
-        return set()
+def _identity(video_id: str, time_range: TimeRange | None) -> str:
+    """Return the archive entry of a video or of a part of it."""
+    return f"youtube {video_id}" + (f" {time_range.key}" if time_range else "")
 
 
-def clip_key(video_id: str, time_range: TimeRange) -> str:
-    """Return the archive entry of a part of a video."""
-    return f"youtube {video_id} {time_range.key}"
+def _read_video_archive(directory: Path) -> set[str]:
+    names = (_ARCHIVES[VIDEO], *_OLD_VIDEO_ARCHIVES)
+    return set().union(*(_read_entries(directory / name) for name in names))
 
 
-def archive_clip(directory: Path, video_id: str, time_range: TimeRange) -> None:
-    """Record a part of a video as downloaded."""
-    archive = read_clip_archive(directory)
-    archive.add(clip_key(video_id, time_range))
-    atomic_text(directory / ".ytsd-clips.txt", "\n".join(sorted(archive)) + "\n")
-
-
-def _read_audio_archive(directory: Path) -> set[str]:
-    try:
-        return set((directory / ".ytsd-audio.txt").read_text(encoding="utf-8").splitlines())
-    except FileNotFoundError:
-        return set()
-
-
-def _audio_key(video_id: str, time_range: TimeRange | None, language: str) -> str:
-    identity = clip_key(video_id, time_range) if time_range else "youtube " + video_id
-    return f"{identity} {language}"
-
-
-def archive_audio(
-    directory: Path, video_id: str, time_range: TimeRange | None, languages: tuple[str, ...]
-) -> None:
-    """Record the audio of a video, or of a part of it, for the languages as requested."""
-    archive = _read_audio_archive(directory)
-    archive.update(_audio_key(video_id, time_range, language) for language in languages)
-    atomic_text(directory / ".ytsd-audio.txt", "\n".join(sorted(archive)) + "\n")
-
-
-def archived_audio(
-    directory: Path, video_id: str, time_range: TimeRange | None, languages: tuple[str, ...]
-) -> tuple[str, ...]:
-    """Return the requested languages whose audio was already obtained in the directory."""
-    archive = _read_audio_archive(directory)
-    return tuple(x for x in languages if _audio_key(video_id, time_range, x) in archive)
-
-
-def is_archived(directory: Path, video_id: str, time_range: TimeRange | None) -> bool:
+def is_video_archived(directory: Path, video_id: str, time_range: TimeRange | None) -> bool:
     """Tell whether the video, or that part of it, was already downloaded to the directory."""
-    if time_range:
-        return clip_key(video_id, time_range) in read_clip_archive(directory)
-    return "youtube " + video_id in read_archive(directory)
+    return _identity(video_id, time_range) in _read_video_archive(directory)
+
+
+def archive_video(
+    directory: Path, video_id: str, time_range: TimeRange | None = None
+) -> dict[str, OSError]:
+    """Record a video, or a part of it, as downloaded, and join the files of earlier versions.
+
+    Return the old files that could not be deleted. Their entries are still read, so nothing
+    depends on deleting them.
+    """
+    entries = _read_video_archive(directory)
+    entries.add(_identity(video_id, time_range))
+    # The old files can only be deleted once this one has all their entries.
+    _write_entries(directory / _ARCHIVES[VIDEO], entries)
+    remaining: dict[str, OSError] = {}
+    for name in _OLD_VIDEO_ARCHIVES:
+        try:
+            (directory / name).unlink(missing_ok=True)
+        except OSError as exc:
+            remaining[name] = exc
+    return remaining
+
+
+def archived_languages(
+    directory: Path,
+    content: str,
+    video_id: str,
+    time_range: TimeRange | None,
+    languages: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Return the requested languages whose audio or subtitles the directory already got."""
+    entries = _read_entries(directory / _ARCHIVES[content])
+    identity = _identity(video_id, time_range)
+    return tuple(x for x in languages if f"{identity} {x}" in entries)
+
+
+def archive_languages(
+    directory: Path,
+    content: str,
+    video_id: str,
+    time_range: TimeRange | None,
+    languages: tuple[str, ...],
+) -> None:
+    """Record the audio or the subtitles of a video, or of a part of it, as requested."""
+    path = directory / _ARCHIVES[content]
+    identity = _identity(video_id, time_range)
+    _write_entries(path, _read_entries(path) | {f"{identity} {x}" for x in languages})
