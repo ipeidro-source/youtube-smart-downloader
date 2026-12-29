@@ -18,6 +18,7 @@ The core is **choose the source, languages and quality; download exactly those t
 - A fragment of a video, with start and end, for an individual video or for each line of a TXT file.
 - Browser impersonation, to reduce the requests that YouTube rejects because they do not come from a browser.
 - Download, verification and update of the external tools that do the work.
+- Update of the application itself from its GitHub releases, after confirmation.
 
 Outside the product: general-purpose editing, arbitrary transcoding, such as converting audio to MP3, and changes to files already downloaded, which belong to tools such as MediaTrack Forge; sites other than YouTube; signing in to YouTube or importing browser cookies; a proxy, a VPN or any promise of anonymity; and circumventing access controls.
 
@@ -65,6 +66,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 - **FR-20:** Install and update tools only after confirmation, verify their integrity and allow going back to the previous copy. Never modify the copies installed by the user.
 - **FR-21:** Remember languages, the quality of the video and of the audio, container, folder and the other preferences between sessions, but not links, fragments or the choice of downloading only the subtitles or the audio.
 - **FR-22:** Explain in plain language the failures that the user can solve, such as an outdated yt-dlp.
+- **FR-26:** Announce new versions of the application and, after confirmation, download, verify and install them. If it fails, the version in use continues to work. Let the user turn off the check at startup.
 
 ## Acceptance scenarios
 
@@ -100,6 +102,9 @@ Active live streams, channels and searches as a source, several downloads at onc
 | AC-28 | Folder with the records of version 0.4.1 | Repeat a recorded video, and then download another one | The first one is reported as archived; afterwards one file has every record |
 | AC-29 | Video with AAC and a better Opus track, already downloaded as M4A | Download only the audio with "Best quality" | The Opus track is saved without converting it, and the M4A file does not change |
 | AC-30 | Video whose original track and best Spanish track are different, with the same language and format | Download only the audio, with "Original / default" and "Spanish (any region)" | Two files, one of them with the ending `original`, in any order of the languages |
+| AC-31 | Newer version published | Start the application and choose "Update now" | It opens in the new version, with the same name, folder and preferences |
+| AC-32 | New version that does not start | Choose "Update now" | The previous version continues to work under its original name, with an explanation |
+| AC-33 | Newer version published | Choose "Later" | Nothing is downloaded or changed |
 
 Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows.
 
