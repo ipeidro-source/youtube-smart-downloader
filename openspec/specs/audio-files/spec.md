@@ -1,12 +1,12 @@
 # audio-files Specification
 
 ## Purpose
-Download only the audio of a source, as one file for each language, without its video and without converting it.
+Download only the audio of a source, as one file for each different track that the selected languages give, without its video and without converting it.
 
 ## Requirements
 
 ### Requirement: Audio only
-When only the audio is requested, the system SHALL save one file for each selected audio language and SHALL NOT request video or subtitles. The language, missing-audio, evidence and explanation rules of `audio-selection` apply. The requirements about video quality, the container, validation and track labels of `media-container`, playback preference, subtitles and the archive of videos do not apply.
+When only the audio is requested, the system SHALL save one file for each different track that the selected audio languages give, and SHALL NOT request video or subtitles. The language, missing-audio, evidence and explanation rules of `audio-selection` apply. The requirements about video quality, the container, validation and track labels of `media-container`, playback preference, subtitles and the archive of videos do not apply.
 
 #### Scenario: One language
 - **WHEN** one available language is selected
@@ -25,8 +25,12 @@ When only the audio is requested, the system SHALL save one file for each select
 - **THEN** the video is skipped or its original audio is saved, according to the missing-audio policy, with the same explanation as in a video download.
 
 #### Scenario: Same language twice
-- **WHEN** two requests give tracks with the same language label
-- **THEN** only the track of the first request is saved.
+- **WHEN** two requests give the same track
+- **THEN** one file is saved for both.
+
+#### Scenario: Different tracks with the same language
+- **WHEN** two requests, such as Original and Spanish (any region), give different tracks with the same language label, which are the ones that the source offers as separate formats
+- **THEN** both are saved, the file of one does not archive the request of the other, and the log and the report identify each file by its language, its ending if it has one, and its format.
 
 #### Scenario: No eligible video quality
 - **WHEN** the video has no independent video stream within the selected quality
@@ -53,26 +57,30 @@ The system SHALL offer "Audio only" in the option that chooses what to download,
 
 #### Scenario: Controls that do not apply
 - **WHEN** the user selects "Audio only"
-- **THEN** the controls of subtitles, maximum quality, format and default audio are disabled and still show their values, and the list of audio languages can be changed.
+- **THEN** the controls of subtitles, format and default audio are disabled and still show their values, and the list of audio languages and the quality can be changed.
 
 #### Scenario: Another choice
 - **WHEN** the user changes from "Audio only" to another choice
 - **THEN** the controls that apply to it are enabled, with the values that they had.
 
 ### Requirement: Audio format
-The system SHALL copy the audio without conversion, to M4A if the codec is AAC and to an Opus file (`.opus`) if it is Opus. Tracks with any other codec SHALL be discarded before the selection. Whenever the rules of `audio-selection` compare bitrates, also for Original and Automatic, AAC SHALL be preferred to Opus first.
+The system SHALL copy the audio without conversion, to M4A if the codec is AAC and to an Opus file (`.opus`) if it is Opus. Tracks with any other codec SHALL be discarded before the selection. The selected quality SHALL decide which track is preferred whenever the rules of `audio-selection` compare bitrates, also for Original and Automatic: with "Most compatible (M4A)", AAC goes before Opus and then the highest bitrate; with "Best quality", only the highest bitrate counts.
 
 #### Scenario: AAC and Opus
-- **WHEN** the selected language has AAC and Opus tracks
+- **WHEN** "Most compatible (M4A)" is selected and the language has AAC and Opus tracks
 - **THEN** the AAC track with the highest bitrate is saved as `.m4a`, also if an Opus one has a higher bitrate.
+
+#### Scenario: Best quality
+- **WHEN** "Best quality" is selected and the language has AAC and Opus tracks
+- **THEN** the one with the highest reported bitrate is saved without converting it, as `.opus` or `.m4a` according to its codec.
 
 #### Scenario: Only Opus
 - **WHEN** the selected language only has Opus tracks
-- **THEN** the one with the highest bitrate is saved as `.opus`.
+- **THEN** the one with the highest bitrate is saved as `.opus`, with any quality.
 
 #### Scenario: Language before codec
-- **WHEN** the requested language only has Opus and another language has AAC
-- **THEN** the Opus track of the requested language is saved.
+- **WHEN** another language has a more compatible track, or one with a higher bitrate, than the requested one
+- **THEN** a track of the requested language is saved.
 
 #### Scenario: Original audio
 - **WHEN** Original is requested, and the marked original track is Opus while another one is AAC
@@ -88,18 +96,50 @@ The system SHALL copy the audio without conversion, to M4A if the codec is AAC a
 
 #### Scenario: Automatic
 - **WHEN** Automatic is requested and the tracks with the highest preference of the extractor are AAC and Opus
-- **THEN** the AAC one is saved.
+- **THEN** the selected quality decides between them, and a track with a lower preference is never saved.
 
 ### Requirement: Audio file
-The system SHALL name each audio file like the video of the same request, followed by the language label of the track, and SHALL validate it before publishing it.
+The system SHALL name each audio file like the video of the same request, followed by the language label of the track. If the video offers several tracks with the same label and format, only the one with the highest bitrate SHALL have that name, and any other one SHALL add an ending: `original` if it is the track that Original gives, and otherwise `automatic`. The system SHALL validate each file before publishing it.
 
 #### Scenario: Name
 - **WHEN** Spanish (any region) is requested and the track has the label `es-419`
 - **THEN** the name ends in `[id].es-419` and the extension, after the same title, position and range that the video would have.
 
+#### Scenario: Original with the name of another track
+- **WHEN** Spanish (any region) and Original give two different M4A tracks with the label `es`
+- **THEN** the names end in `[id].es.m4a` and `[id].es.original.m4a`.
+
+#### Scenario: Automatic with the name of another track
+- **WHEN** Automatic gives a third M4A track with the label `es`
+- **THEN** its name ends in `[id].es.automatic.m4a`.
+
+#### Scenario: Original and Automatic with the same track
+- **WHEN** Original and Automatic give the same track, and it is not the one with the highest bitrate of its label and format
+- **THEN** there is one file with the ending `original`, also if only Automatic was requested.
+
+#### Scenario: Equal or unknown bitrates
+- **WHEN** several tracks with the same label and format have the same audio bitrate, or it is not known
+- **THEN** the total bitrate decides, an unknown bitrate is the lowest one and, if they are still equal, the last one that the source offers has the name without ending, as in the selection of a language.
+
+#### Scenario: Different formats
+- **WHEN** two selected tracks have the same label and one is AAC and the other one Opus, each with the highest bitrate of its format
+- **THEN** the names only differ in the extension.
+
+#### Scenario: Order and sessions
+- **WHEN** the same languages are requested in another order, or in several sessions, and the tracks of the video have not changed
+- **THEN** each track has the same name.
+
+#### Scenario: Only one of the tracks
+- **WHEN** only Original, also as fallback, or only Automatic is requested, and the video offers a track with a higher bitrate and the same label and format
+- **THEN** the name has the ending.
+
+#### Scenario: Name of an earlier file
+- **WHEN** the resulting name already exists in the folder
+- **THEN** no other ending or number is tried, and the rule for a file already in the folder applies.
+
 #### Scenario: Unknown language
 - **WHEN** the track has no language label
-- **THEN** the name has no language, and the log and the report say that it is unknown.
+- **THEN** the name has no language, but it has the ending if the track needs one, and the log and the report say that it is unknown.
 
 #### Scenario: Valid file
 - **WHEN** the file is ready
@@ -118,7 +158,7 @@ The system SHALL name each audio file like the video of the same request, follow
 - **THEN** it has the language code of the track, and no title or other metadata of the source.
 
 ### Requirement: Existing audio and archive
-The system SHALL keep in each folder an archive of the audio obtained, by video or range and requested language, separate from the one of videos, and SHALL NOT overwrite existing files.
+The system SHALL keep in each folder an archive of the audio obtained, by video or range, requested language and selected quality, separate from the one of videos, and SHALL NOT overwrite existing files.
 
 #### Scenario: Audio and then video
 - **WHEN** the audio of a video was downloaded and the video is requested to the same folder
@@ -129,19 +169,31 @@ The system SHALL keep in each folder an archive of the audio obtained, by video 
 - **THEN** the audio is downloaded.
 
 #### Scenario: Everything archived
-- **WHEN** every selected language of an entry of a list is archived
+- **WHEN** every selected language of an entry of a list is archived for the selected quality
 - **THEN** the entry is reported as archived, without requesting the video and without a pause.
 
 #### Scenario: New language
 - **WHEN** one selected language is archived and another one is not
 - **THEN** only the second one is downloaded.
 
+#### Scenario: Another quality
+- **WHEN** a language is archived for one quality, it is requested with the other one and that gives a different track
+- **THEN** the new track is downloaded, and the file of the first one does not change.
+
+#### Scenario: Another quality with the same track
+- **WHEN** a language is archived for one quality and both qualities give the same track now
+- **THEN** it is not downloaded again, it is reported as archived, and it is also archived for the new quality.
+
+#### Scenario: Entry without quality
+- **WHEN** an entry of the archive does not say its quality, because it was recorded before this option existed
+- **THEN** it counts as "Most compatible (M4A)".
+
 #### Scenario: Range
 - **WHEN** the whole audio is archived and a range is requested, or the reverse
 - **THEN** it is downloaded.
 
 #### Scenario: Moved file
-- **WHEN** a language is archived and its file was moved or deleted
+- **WHEN** a language is archived for the selected quality and its file was moved or deleted
 - **THEN** it is not downloaded again.
 
 #### Scenario: Two requests with one file
@@ -150,7 +202,7 @@ The system SHALL keep in each folder an archive of the audio obtained, by video 
 
 #### Scenario: Original audio as fallback
 - **WHEN** the original audio is saved because no selected language is available
-- **THEN** it is archived as original audio, not as the missing languages.
+- **THEN** it is archived as original audio for the selected quality, not as the missing languages.
 
 #### Scenario: Repetition after a fallback
 - **WHEN** that download is repeated and the selected languages are still not available

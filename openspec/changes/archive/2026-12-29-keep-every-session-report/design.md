@@ -32,3 +32,8 @@ They are not moved: they belong to the user, and moving them can fail halfway. T
 ## Relation with the other Changes
 
 `unify-download-archives` and `choose-audio-quality` do not modify the same requirements, so the three can be archived in any order.
+
+## Implementation notes
+
+- If the report cannot be created, the session fails before any request, and the log shows no report path.
+- If the disk fills up just after the name is reserved, an empty report remains. The session shows the error and no other file is affected.

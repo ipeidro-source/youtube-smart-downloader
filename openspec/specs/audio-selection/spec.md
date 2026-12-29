@@ -23,11 +23,11 @@ The system SHALL require at least one requested audio language and select matchi
 
 #### Scenario: Matching tracks with different bitrates
 - **WHEN** the video is downloaded and several independent tracks match a requested language
-- **THEN** the track with the highest reported audio bitrate, using total bitrate to break ties, is selected.
+- **THEN** the track with the highest reported audio bitrate, using total bitrate to break ties, is selected, unless "Most compatible (AAC)" is configured for the audio of the videos.
 
 #### Scenario: Generic Spanish
 - **WHEN** Spanish (any region) is requested
-- **THEN** a matching regional or generic Spanish track may be selected by bitrate without preferring Spain.
+- **THEN** a matching regional or generic Spanish track may be selected by the configured quality without preferring Spain.
 
 #### Scenario: Any region
 - **WHEN** a language is requested without region, such as English or Portuguese
@@ -47,7 +47,7 @@ The system SHALL require at least one requested audio language and select matchi
 
 #### Scenario: Only the audio
 - **WHEN** only the audio is requested, for a language, Original or Automatic
-- **THEN** only the tracks in a supported format are eligible, and the codec is compared before the bitrate, as `audio-files` describes.
+- **THEN** only the tracks in a supported format are eligible, and the quality selected for only the audio decides between them, as `audio-files` describes.
 
 ### Requirement: Playback preference
 The system SHALL preserve requested track order and assign one default audio track, using the first available requested track if the preferred track is absent.
@@ -92,7 +92,7 @@ The system SHALL use source metadata for language evidence; original-audio verif
 
 #### Scenario: Automatic audio
 - **WHEN** Automatic is requested
-- **THEN** the selected independent track follows the extractor's reported language preference, then audio bitrate and total bitrate (when only the audio is requested, the codec is compared before both, as `audio-files` describes), and is not reported as verified original audio.
+- **THEN** the selected independent track follows the extractor's reported language preference, then the configured audio quality, and is not reported as verified original audio.
 
 ### Requirement: Missing audio explanation
 The system SHALL explain why a video is omitted for lack of audio, distinguishing a video without independent audio tracks from one that lacks the requested languages.
@@ -120,3 +120,45 @@ The system SHALL explain why a video is omitted for lack of audio, distinguishin
 #### Scenario: Nothing to change
 - **WHEN** the video has no independent audio tracks
 - **THEN** the reason does not suggest that setting, because it would not help.
+
+### Requirement: Audio quality of the videos
+When the video is downloaded, the system SHALL choose between the tracks that satisfy a request with the audio quality of the advanced settings: "Best quality", by default, prefers the highest bitrate; "Most compatible (AAC)" prefers AAC first and then the highest bitrate.
+
+#### Scenario: Default
+- **WHEN** the user has not changed this setting
+- **THEN** the same tracks as before this option existed are selected.
+
+#### Scenario: Most compatible
+- **WHEN** "Most compatible (AAC)" is configured and a requested language has AAC and other codecs
+- **THEN** its AAC track with the highest bitrate is selected.
+
+#### Scenario: Language without AAC
+- **WHEN** "Most compatible (AAC)" is configured and a requested language has no AAC track
+- **THEN** its track with the highest bitrate is selected, and the language does not count as missing.
+
+#### Scenario: Language before quality
+- **WHEN** another language or another original track has a better track for the configured quality
+- **THEN** it does not replace the requested one.
+
+#### Scenario: Only the audio
+- **WHEN** only the audio is requested
+- **THEN** this setting has no effect.
+
+#### Scenario: Archived video
+- **WHEN** a video is archived and the user changes this setting
+- **THEN** the video is still archived, as with any other variant.
+
+### Requirement: Recognized original marker
+The system SHALL consider that a track is explicitly marked as original if its description has the original marker of the extractor, or if the extractor gives it the language preference that it reserves for original tracks. Any other preference SHALL NOT be a marker.
+
+#### Scenario: Marked by its preference
+- **WHEN** Original is requested and a track has the preference for original tracks, but its description does not have the marker
+- **THEN** it is eligible as a marked original track and is reported as verified metadata evidence.
+
+#### Scenario: One recording offered in several ways
+- **WHEN** the source offers the original audio as several formats, all with the preference for original tracks, and there are no other tracks with that language
+- **THEN** its language and Original select the same format, in a video and when only the audio is requested.
+
+#### Scenario: Default track
+- **WHEN** the extractor gives a track the preference of the default audio, but not the one of the original
+- **THEN** it is not reported as verified original audio.
