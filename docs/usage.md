@@ -73,6 +73,7 @@ Select **Audio only** in **What to download**. Each available language is saved 
 - **Quality:** the audio is copied as YouTube delivers it, and never converted to MP3 or another format. The log and the report say the codec and the bitrate.
   - **Most compatible (M4A)**, by default: `.m4a` if the language exists in AAC, which more devices play, and `.opus` if it only exists in Opus.
   - **Best quality:** the track with the highest bitrate, as `.opus` or `.m4a`. In some videos it is the same M4A.
+- **Two tracks with the same language:** if "Original / default" or "Automatic" gives another track than the language, both are saved. The one with the highest bitrate keeps the normal name, and the other one ends in `.original` or `.automatic`: `Title [id].es.m4a` and `Title [id].es.original.m4a`. The name depends on the tracks of the video, so a single file can also have that ending. It has none if the name is already different, as in `.es.m4a` and `.es.opus`.
 - **If a language is missing or fails**, the others are saved. The log and the report say which one and why. If none of them exists, **If no requested audio** decides, as in a video.
 - **A file that already exists** is not changed or requested again.
 - **The record of the downloaded audio** is separate from the one of the videos: you can download the audio of a video that you already have, and the reverse. It works by language and quality, so adding a language only downloads that one, and with the other quality only the tracks that are different are downloaded, next to the files that you have. A file that you moved or deleted is not downloaded again. See [Download something again](#download-something-again).
@@ -148,6 +149,7 @@ At the end, a summary counts the downloaded, already archived, skipped and faile
 | --- | --- |
 | `Title [id].mkv` | The result. Lists add the position (`001 - `) and fragments the range |
 | `Title [id].es.m4a`, `Title [id].es.opus` | The audio of a language, only with **Audio only** |
+| `Title [id].es.original.m4a`, `Title [id].es.automatic.m4a` | Another audio track with the same language, if the video offers a better one. See [Only the audio](#only-the-audio) |
 | `Title [id].es.srt` | A subtitle, only with **Subtitles only** |
 | `download-reports/` | One report for each session, with the date and time of its start in the name: tracks included, missing languages and errors |
 | `.ytsd-video.txt` | Videos and fragments already downloaded to this folder |

@@ -1613,7 +1613,9 @@ def audio_outputs(report: Any) -> list[Path]:
     return [Path(x["output"]) for x in report["items"][0]["audio_files"]]
 
 
-def assert_audio(path: Path, language: str, codec: str, duration: float) -> None:
+def assert_audio(
+    path: Path, language: str, codec: str, duration: float, *, tone: str | None = None
+) -> None:
     data = probe(path)
     (stream,) = data["streams"]
     assert stream["codec_type"] == "audio" and stream["codec_name"] == codec
@@ -1626,7 +1628,7 @@ def assert_audio(path: Path, language: str, codec: str, duration: float) -> None
     ).stdout
     samples = array("h", pcm)[2000:6000]
     frequency = sum(a <= 0 < b for a, b in pairwise(samples)) / (len(samples) / 8000)
-    assert abs(frequency - {"es": 440, "en": 880}[language]) < 10
+    assert abs(frequency - {"es": 440, "en": 880}[tone or language]) < 10
 
 
 @pytest.mark.parametrize("time_range", [None, TimeRange(1, 3)])
@@ -1650,6 +1652,26 @@ def test_real_only_audio_saves_one_file_for_each_language(
         assert path.name == f"{name} [abcdefghijk].{language}.{suffix}"
         assert_audio(path, language, codec, 2 if time_range else 3)
     assert not list((Path(report["directory"]) / ".ytsd-work").iterdir())
+
+
+def test_real_two_tracks_with_the_same_language_are_two_files(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    # The tone of each file tells which track it has.
+    spanish, original = media[0]["formats"][1:]
+    spanish["abr"] = 160
+    original.update(language="es", abr=128, language_preference=10)
+    prefs = replace(ONLY_AUDIO, audio_languages=("original", "es"))
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "audio", False, prefs)
+    assert report["downloaded"] and not report["incomplete"], report
+    names = ("es.original.m4a", "es.m4a")
+    tones = ("en", "es")
+    for path, name, tone in zip(audio_outputs(report), names, tones, strict=True):
+        assert path.name == f"Local sample [abcdefghijk].{name}"
+        assert_audio(path, "es", "aac", 3, tone=tone)
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "audio", False, prefs)
+    assert report["archived"] and not media[2]
 
 
 @pytest.mark.parametrize("video_first", [False, True])

@@ -65,7 +65,7 @@ All modules reside under `src/youtube_smart_downloader/`. Pure planning is indep
 
 With only the subtitles, steps 6 to 10 are different: `resolve_subtitles` plans only the subtitles, and each one is downloaded, checked, published as an SRT file and recorded in the archive of subtitles before requesting the next one. No format is tested or requested, and the work folder is always deleted, because nothing is resumed.
 
-With only the audio, they are different too: `resolve_audio_files` plans one file for each language label, and each one is downloaded in its own work folder, copied by FFmpeg to M4A or Opus, checked, published and recorded in the audio archive before requesting the next one. The formats are not tested during the inspection, because that would request video. A failure only affects its language, except a block by YouTube.
+With only the audio, they are different too: `resolve_audio_files` plans one file for each different track, and each one is downloaded in its own work folder, copied by FFmpeg to M4A or Opus, checked, published and recorded in the audio archive before requesting the next one. The formats are not tested during the inspection, because that would request video. A failure only affects its file, except a block by YouTube.
 
 The failure of one video is recorded and the queue continues. When YouTube limits or blocks a request, it is repeated once after the configured wait. If a video is still blocked, the queue stops and the remaining entries are reported as not processed; a limit of the subtitles does not stop it, unless only the subtitles are requested and YouTube does not deliver any of a video. A failure that affects all of them, such as a missing tool, an unavailable browser profile or a report that cannot be written, ends the session.
 
@@ -78,7 +78,7 @@ The failure of one video is recorded and the queue continues. When YouTube limit
 | `TextImport` | Valid requests of a TXT file, invalid lines and duplicates |
 | `Preferences` | Choices of the user for the whole job |
 | `AudioChoice`, `TrackPlan` | Selected audio and its evidence; all the tracks of a video, and the missing ones |
-| `AudioFile` | Track to save as an audio file, and the requested languages that it satisfies |
+| `AudioFile` | Track to save as an audio file, the requested languages that it satisfies and the ending of its name |
 | `DownloadReport` | Result of the session, with one item per video |
 | `ToolStatus`, `ToolPaths` | Result of checking a tool; the four paths fixed for a job |
 | `Source`, `SourceState`, `ManagedCopy` | Chosen copy of a tool, the previous one and the hashes of the managed ones |
@@ -106,7 +106,9 @@ When the video is downloaded, the output has one independent video stream and at
 
 The audio track of each language is chosen by one of two qualities: the best one is the highest bitrate, and the most compatible one is AAC first and then the highest bitrate. They only decide between tracks that satisfy the requested language. There are two independent preferences: `video_audio_quality`, the best one by default, and `audio_quality`, for only the audio, the most compatible one by default.
 
-When only the audio is downloaded, AAC is copied to `.m4a` and Opus to `.opus`; other codecs are not eligible and nothing is converted. Each file has one track with its ISO 639-2 code, without title, and its full label is in the name.
+When only the audio is downloaded, AAC is copied to `.m4a` and Opus to `.opus`; other codecs are not eligible and nothing is converted. Each file has one track with its ISO 639-2 code, without title, and its full label is in the name. If the video offers several tracks with the same label and format, the one with the highest bitrate has that name, and another one adds `original` or `automatic`, according to the request that gives it. This depends on the tracks of the video, not on the requests or the folder, so each track always has the same name.
+
+A track is considered original if its note has the marker of yt-dlp, or if yt-dlp gives it the language preference that it reserves for the original audio.
 
 In a video, the language of each track is written twice: the ISO 639-2 code for the players, which has no region, and the full code, such as `es-419`, in the title. The metadata of the source is not copied. ffprobe verifies structure, not speech, complete decoding or universal playback.
 
