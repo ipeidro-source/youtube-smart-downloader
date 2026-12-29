@@ -40,24 +40,65 @@ The system SHALL recognize the tracks that the extractor describes as descriptiv
 - **THEN** it is still archived, and its file does not change.
 
 ### Requirement: Explanation of ignored narrator tracks
-The system SHALL say that narrator tracks were ignored when a requested language is missing only for that reason.
+When a requested language is missing with "Ignore narrator tracks" on, and the same request would select a narrator track of that language with it off, the system SHALL say that the language is missing because its narrator tracks are ignored, and which advanced setting to turn off.
 
 #### Scenario: Omitted video
-- **WHEN** a video is omitted, and a requested language only has narrator tracks, which are ignored
-- **THEN** the reason names that language, says that it is only available with a narrator, and says which advanced setting to turn off to accept it.
+- **WHEN** a video is omitted and a requested language is missing for that reason
+- **THEN** the reason of the omitted video names that language and says it.
 
 #### Scenario: Some languages available
-- **WHEN** a requested language is missing for that reason, and the video or another language is downloaded
-- **THEN** the log says that the missing language is only available with a narrator.
+- **WHEN** a requested language is missing for that reason, and another one is downloaded, is archived or was already in the folder, or the original audio is used instead
+- **THEN** the log names the missing language and says it.
 
-#### Scenario: Available languages
-- **WHEN** the reason lists the audio languages of the video
-- **THEN** the ignored tracks are not listed as available.
+#### Scenario: Normal track in another format
+- **WHEN** only the audio is requested, the normal track of the language has a format that is not supported and its narrator track has a supported one
+- **THEN** the language is missing for that reason, and it is explained in the same way.
 
-#### Scenario: Every track has a narrator
-- **WHEN** all the independent audio tracks of the video are narrator tracks, and they are ignored
-- **THEN** the reason does not say that the video has no independent audio tracks, and does not suggest using its original audio.
+#### Scenario: Narrator track in another format
+- **WHEN** only the audio is requested, and no track of the language, not even the narrator one, has a supported format
+- **THEN** the reason is that the language is not available in a supported format, without mentioning the setting.
+
+#### Scenario: Original and Automatic
+- **WHEN** Original or Automatic is requested, and it is missing because all the tracks that it could select are ignored
+- **THEN** it is explained in the same way as a language.
+
+#### Scenario: Original audio as fallback
+- **WHEN** a video is omitted because the missing-audio policy is to use the original audio, but all the tracks that it could select are ignored
+- **THEN** the reason also says that this audio has a narrator, and which advanced setting to turn off to use it.
 
 #### Scenario: Other missing languages
-- **WHEN** a requested language is missing and has no narrator track either
-- **THEN** the explanation does not mention the narrator for it.
+- **WHEN** a requested language is missing and turning the setting off would not make it available
+- **THEN** the explanation does not say that turning it off helps with that language.
+
+## MODIFIED Requirements
+
+### Requirement: Missing audio explanation
+The system SHALL explain why a video is omitted for lack of audio, distinguishing a video without independent audio tracks from one that lacks the requested languages.
+
+#### Scenario: Requested languages not available
+- **WHEN** a video is omitted because none of the requested audio languages is available, but it has independent audio tracks
+- **THEN** the reason says that the requested languages are not available and lists each available audio language once, without the ones that only have ignored narrator tracks.
+
+#### Scenario: Generic track of a regional language
+- **WHEN** Spanish (Spain) is requested and the video offers a track labeled only as generic Spanish
+- **THEN** the video is still omitted, and the reason also mentions the "Spanish (any region)" option.
+
+#### Scenario: Tracks without language
+- **WHEN** the requested languages are not available and some audio tracks have no language label
+- **THEN** the reason lists them as unknown language.
+
+#### Scenario: No independent audio
+- **WHEN** a video has no independent audio tracks, not even ignored narrator tracks
+- **THEN** the reason is that there are no independent audio tracks.
+
+#### Scenario: What to change
+- **WHEN** a video with independent audio tracks that are not ignored is omitted because none of the requested languages is available
+- **THEN** the reason also says that "Use original/default", in "If no requested audio" of the advanced settings, downloads it with its original audio.
+
+#### Scenario: Nothing to change
+- **WHEN** the video has no independent audio tracks
+- **THEN** the reason does not suggest that setting, because it would not help.
+
+#### Scenario: Every track has a narrator
+- **WHEN** a video is omitted, and all its independent audio tracks are ignored narrator tracks
+- **THEN** the reason says that the requested languages are not available and that the only audio of the video has a narrator and is ignored, and does not suggest "Use original/default".

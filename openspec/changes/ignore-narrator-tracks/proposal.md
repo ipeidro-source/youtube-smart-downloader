@@ -18,7 +18,7 @@ It was reproduced with synthetic metadata. No real video with this problem is kn
 | Only narrator | Narrator | **The language is missing** | Narrator |
 
 - The option is "Ignore narrator tracks". It applies to the videos and to "Audio only", for any request: a language with or without region, Original and Automatic.
-- If a language is missing only because its tracks were ignored, the application says so, and which option to turn off.
+- If a language is missing, and turning the option off would give it, the application says so.
 
 ## Proposals for the owner
 
@@ -27,6 +27,7 @@ Approving this Change approves them. The reasons are in `design.md`.
 | Subject | Proposal |
 |---|---|
 | **The only track of the language has a narrator** | With the option on, the language is missing, as "ignored" literally means. With "Skip video", a video without any other requested language is not downloaded |
+| **Option off: the bitrate does not always decide** | With Original and Automatic, the normal track is still selected although the narrator one has a higher bitrate, because the preference of the extractor goes first. And a narrator track is selected before a normal one with a compressed dynamic range (DRC) |
 | Text | "Ignore narrator tracks", under "Audio in videos", with the note "Audio description of what happens on screen" |
 | Existing preferences | The option is on after updating, also for who already used the application |
 | Option off and region | A narrator track in Spanish from Spain is valid for "Spanish (Spain)". Today it is not, although the ones of other regions are |
@@ -65,14 +66,14 @@ None.
 ## Acceptance Criteria
 
 - With the option on, a narrator track is never downloaded, in a video or with "Audio only", for a language with or without region, Original, Automatic and the fallback, with both qualities.
-- With the option off, the two rows of the table give the narrator track.
-- A language that is missing for this reason is explained in the log or in the reason of the omitted video.
+- With the option off, the two rows of the table give the narrator track, and Original and Automatic the normal one if there is any.
+- A language that is missing for this reason is explained in the log or in the reason of the omitted video. The option is never suggested if turning it off would not help.
 - Settings of an earlier version keep every preference, with the option on.
 - Changing the option in the window follows the same rules as the other advanced settings.
 
 ## Tests
 
-- **Unit**, with synthetic metadata: the table, for each kind of request, both qualities, a video and "Audio only"; the order with a track with compressed dynamic range; the two marks, and texts that only contain those letters inside another word; the only track of the language, with "Skip video" and with "Use original/default"; a video in which all the tracks have a narrator; the explanations; the names of the files; an archived language; and the setting: default, saved, cancelled, restored, missing and invalid.
+- **Unit**, with synthetic metadata: the table, for each kind of request, both qualities, a video and "Audio only"; the order with a track with compressed dynamic range; the two marks, and texts that only contain those letters inside another word; the only track of the language, with "Skip video" and with "Use original/default"; a video in which all the tracks have a narrator, requesting its language and another one, with both policies; the explanations, also with "Audio only" when the normal track, the narrator one or both have a format that is not supported; the names of the files; an archived language; and the setting: default, saved, cancelled, restored, missing and invalid.
 - Ruff, mypy, pytest and OpenSpec validation. The tests of the window run on Windows in CI.
 - **Integration:** none. The arguments of yt-dlp do not change.
 - **Manual, on Windows, before the merge of the implementation:** the new option in the advanced settings, also at the minimum size of the window. It can be done together with the one of `update-application-from-github`. The selection is not checked with YouTube, because no real video is known.
