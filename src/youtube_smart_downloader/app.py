@@ -267,6 +267,7 @@ class App(ctk.CTk):
         self.video_audio_quality = tk.StringVar(value=data["video_audio_quality"])
         self.subfolder = tk.BooleanVar(value=bool(data.get("playlist_subfolder", True)))
         self.managed_tools_offered = bool(data["managed_tools_offered"])
+        self.ignore_narrator_tracks = bool(data["ignore_narrator_tracks"])
         self.check_for_updates = bool(data["check_for_updates"])
         self._build()
         self.url.trace_add("write", self._input_changed)
@@ -519,6 +520,7 @@ class App(ctk.CTk):
                 self.video_pause_seconds,
                 self.video_audio_quality.get(),
                 self.check_for_updates,
+                self.ignore_narrator_tracks,
             ),
             self.impersonation_profiles,
             self._save_advanced,
@@ -532,6 +534,7 @@ class App(ctk.CTk):
         self.video_pause_seconds = settings.video_pause_seconds
         self.video_audio_quality.set(settings.video_audio_quality)
         self.check_for_updates = settings.check_for_updates
+        self.ignore_narrator_tracks = settings.ignore_narrator_tracks
         self._save()
 
     def _set_impersonation_profiles(self, profiles: list[str]) -> None:
@@ -1028,6 +1031,7 @@ class App(ctk.CTk):
                     "quality": self.quality.get(),
                     "audio_quality": self.audio_quality.get(),
                     "video_audio_quality": self.video_audio_quality.get(),
+                    "ignore_narrator_tracks": self.ignore_narrator_tracks,
                     "playlist_subfolder": self.subfolder.get(),
                     "managed_tools_offered": self.managed_tools_offered,
                     "check_for_updates": self.check_for_updates,
@@ -1107,6 +1111,7 @@ class App(ctk.CTk):
             content=self.content.get(),
             audio_quality=self.audio_quality.get(),
             video_audio_quality=self.video_audio_quality.get(),
+            ignore_narrator_tracks=self.ignore_narrator_tracks,
         )
         try:
             prefs.validate()

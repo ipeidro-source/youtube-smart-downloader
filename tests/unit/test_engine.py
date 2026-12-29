@@ -2,6 +2,7 @@ import copy
 import json
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -523,6 +524,57 @@ def test_subfolder_names_are_safe_on_windows(
     report = engine.download(URL, tmp_path, False, mp4_preferences())
     assert Path(report["directory"]) == tmp_path / "_CON"
     assert report["downloaded"]
+
+
+@pytest.mark.parametrize("ignored", [True, False])
+def test_video_without_a_language_that_only_has_a_narrator(
+    engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ignored: bool
+) -> None:
+    metadata = mocked(engine._metadata).return_value
+    audio = next(f for f in metadata["formats"] if f.get("vcodec") == "none")
+    metadata["formats"].append({**audio, "format_id": "narrator", "language": "de-desc"})
+    requested: list[list[str]] = []
+
+    def download(args: list[str], **kwargs: Any) -> str:
+        requested.append(args)
+        return fake_download(args, **kwargs)
+
+    monkeypatch.setattr(engine, "_run", download)
+    monkeypatch.setattr(engine, "_verify_media", lambda *args, **kwargs: None)
+    prefs = Preferences(
+        audio_languages=("fr", "de", "es"), container="mp4", ignore_narrator_tracks=ignored
+    )
+    report = engine.download(URL, tmp_path, False, prefs)
+    item = report["items"][0]
+    messages = "\n".join(str(call.args[0]) for call in mocked(engine.status).call_args_list)
+    if ignored:
+        assert item["missing_audio"] == ["fr", "de"]
+        assert (
+            "unavailable audio: fr, de (Its narrator tracks are ignored. To use them, turn off "
+            '"Ignore narrator tracks" in Advanced settings)' in messages
+        )
+    else:
+        assert item["missing_audio"] == ["fr"] and "Ignore narrator" not in messages
+    assert ("narrator" in [x["format_id"] for x in item["included_audio"]]) is not ignored
+
+    report = engine.download(URL, tmp_path / "only", False, replace(prefs, audio_languages=("de",)))
+    assert bool(report["omitted"]) is ignored
+    if ignored:
+        assert "The only German audio has a narrator" in report["omitted"][0]
+
+
+@pytest.mark.parametrize("missing", ["skip", "fallback"])
+def test_video_whose_original_audio_has_a_narrator(
+    engine: DownloadEngine, tmp_path: Path, missing: str
+) -> None:
+    for track in mocked(engine._metadata).return_value["formats"]:
+        if track.get("vcodec") == "none":
+            track["language"] = "en-desc"
+    prefs = Preferences(audio_languages=("fr",), missing=missing)
+    report = engine.download(URL, tmp_path, False, prefs)
+    assert "The only audio of the video has a narrator" in report["omitted"][0]
+    # The setting only helps if the original audio is accepted.
+    assert ("Ignore narrator tracks" in report["omitted"][0]) is (missing == "fallback")
 
 
 def test_skipped_video_still_creates_its_named_folder(

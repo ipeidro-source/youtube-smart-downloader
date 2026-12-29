@@ -993,3 +993,79 @@ def test_progress_never_goes_back(job: Job, tmp_path: Path) -> None:
 
 def test_language_code_of_the_container() -> None:
     assert container_language("es-419") == "spa" and container_language("") == "und"
+
+
+# Narrator tracks
+
+
+def test_ignored_narrator_is_never_downloaded(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [
+        track("es", "es"),
+        track("es-desc", "es-desc", abr=129, language_preference=-10),
+    ]
+    # Without the ignored track, the name needs no ending.
+    job.download(tmp_path / "on", replace(PREFS, audio_languages=("es", "original", "auto")))
+    assert files(tmp_path / "on") == {f"{STEM}.es.m4a"}
+    prefs = replace(PREFS, audio_languages=("es",), ignore_narrator_tracks=False)
+    job.download(tmp_path / "off", prefs)
+    assert files(tmp_path / "off") == {f"{STEM}.es-desc.m4a"}
+
+
+def test_narrator_known_only_by_its_note_shares_the_label(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [
+        track("normal", "es", language_preference=10),
+        track("narrator", "es", abr=129, format_note="Spanish descriptive"),
+    ]
+    prefs = replace(PREFS, audio_languages=("es", "original"))
+    job.download(tmp_path / "on", prefs)
+    assert files(tmp_path / "on") == {f"{STEM}.es.m4a"}
+    job.download(tmp_path / "off", replace(prefs, ignore_narrator_tracks=False))
+    assert files(tmp_path / "off") == {f"{STEM}.es.m4a", f"{STEM}.es.original.m4a"}
+
+
+def test_archived_language_does_not_depend_on_the_narrator(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [track("es", "es"), track("es-desc", "es-desc", abr=129)]
+    prefs = replace(PREFS, audio_languages=("es",))
+    job.download(tmp_path, prefs)
+    report = job.download(tmp_path, replace(prefs, ignore_narrator_tracks=False))
+    assert report["archived"] and not job.requested and files(tmp_path) == {f"{STEM}.es.m4a"}
+
+
+HINT = 'turn off "Ignore narrator tracks" in Advanced settings'
+
+
+@pytest.mark.parametrize("normal", [[], [track("es-surround", "es", "ec-3")]])
+def test_log_explains_a_language_with_only_a_narrator(
+    job: Job, tmp_path: Path, normal: list[Any]
+) -> None:
+    job.metadata["formats"] = [track("en", "en"), track("es-desc", "es-desc"), *normal]
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("es", "en", "fr")))
+    assert results(report) == {"es": "unavailable", "en": "saved", "fr": "unavailable"}
+    explained = f"es (Its narrator tracks are ignored. To use them, {HINT})"
+    assert f"{explained}, fr (Requested audio language not identified)" in job.messages()
+
+
+def test_archived_language_and_another_with_only_a_narrator(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [track("en", "en"), track("es-desc", "es-desc")]
+    job.download(tmp_path, replace(PREFS, audio_languages=("en",)))
+    job.status.reset_mock()
+    report = job.download(tmp_path)
+    assert results(report) == {"en": "archived", "es": "unavailable"}
+    assert HINT in job.messages()
+
+
+@pytest.mark.parametrize("missing", ["skip", "fallback"])
+def test_only_narrator_tracks_do_not_save_another_language(
+    job: Job, tmp_path: Path, missing: str
+) -> None:
+    job.metadata["formats"] = [track("en-desc", "en-desc")]
+    prefs = replace(PREFS, audio_languages=("fr",), missing=missing)
+    report = job.download(tmp_path, prefs)
+    assert report["omitted"] and not job.requested
+    messages = job.messages()
+    assert "Original/default audio: Its narrator tracks are ignored\n" in messages
+    assert "No independent audio" not in messages and "fr (Requested" in messages
+    # Turning the setting off only helps if the original audio is accepted.
+    assert ("Ignore narrator tracks" in messages) is (missing == "fallback")
+    report = job.download(tmp_path, replace(prefs, ignore_narrator_tracks=False))
+    assert bool(report["downloaded"]) is (missing == "fallback")

@@ -167,3 +167,21 @@ def test_startup_check_is_on_unless_it_was_turned_off(
     config.write_text(f'{{{value}"quality": "720"}}', encoding="utf-8")
     data = settings.load()
     assert data["check_for_updates"] is expected and data["quality"] == "720"
+
+
+@pytest.mark.parametrize(
+    "stored,expected",
+    [("", True), ("null", True), ("0", True), ('"false"', True), ("true", True), ("false", False)],
+)
+def test_narrator_tracks_are_ignored_unless_it_was_turned_off(
+    config: Path, stored: str, expected: bool
+) -> None:
+    value = f'"ignore_narrator_tracks": {stored}, ' if stored else ""
+    config.write_text(
+        f'{{{value}"quality": "720", "video_audio_quality": "compatible"}}', encoding="utf-8"
+    )
+    data = settings.load()
+    assert data["ignore_narrator_tracks"] is expected
+    assert (data["quality"], data["video_audio_quality"]) == ("720", "compatible")
+    settings.save(data)
+    assert settings.load()["ignore_narrator_tracks"] is expected

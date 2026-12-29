@@ -29,12 +29,14 @@ FRAGMENT_RETRY_ARGS = ("--retry-sleep", f"fragment:{FRAGMENT_RETRY_SECONDS}")
 MAX_NAME_LENGTH = 100
 NO_AUDIO_TRACKS = "No independent audio tracks"
 IN_A_SUPPORTED_FORMAT = "in a supported format (AAC or Opus)"
+NARRATOR_IGNORED = "Its narrator tracks are ignored"
 
 # Names of controls that the messages also mention.
 ADVANCED_SETTINGS_LABEL = "Advanced settings"
 MISSING_AUDIO_LABEL = "If no requested audio"
 FALLBACK_LABEL = "Use original/default"
 IMPERSONATION_LABEL = "Impersonation"
+IGNORE_NARRATOR_LABEL = "Ignore narrator tracks"
 AUTOMATIC_SUBTITLES_LABEL = "Allow automatic subtitles"
 
 # What to download, and the names of the choices in the main window.
@@ -132,6 +134,7 @@ class Preferences:
     content: str = VIDEO  # A key of CONTENT_LABELS. The settings file does not store it.
     audio_quality: str = COMPATIBLE_AUDIO  # Only for AUDIO.
     video_audio_quality: str = BEST_AUDIO  # Only for VIDEO.
+    ignore_narrator_tracks: bool = True
 
     @property
     def requested_audio(self) -> tuple[str, ...]:
@@ -254,6 +257,32 @@ def language_matches(actual: str, requested: str) -> bool:
     return actual == requested or actual.startswith(requested + "-")
 
 
+def _is_narrator_track(track: dict[str, Any]) -> bool:
+    """Tell whether yt-dlp describes the track as descriptive audio.
+
+    A direct format has both marks, and an HLS one only the note.
+    """
+    return normalize_language(track.get("language")).split("-")[-1] == "desc" or bool(
+        re.search(r"\bdescriptive\b", str(track.get("format_note") or ""), re.IGNORECASE)
+    )
+
+
+def _spoken_language(track: dict[str, Any]) -> str:
+    """Return the language and region of a track, without the mark of a narrator."""
+    return re.sub(r"(?:^|[-_])desc$", "", str(track.get("language") or "").strip(), flags=re.I)
+
+
+def accepted_formats(offered: list[dict[str, Any]], prefs: Preferences) -> list[dict[str, Any]]:
+    """Return the formats of a video without the narrator tracks, if they are ignored.
+
+    The selection only receives these ones, so none of its rules considers a narrator.
+    """
+    if not prefs.ignore_narrator_tracks:
+        return offered
+    ignored = {id(f) for f in _audio_tracks(offered) if _is_narrator_track(f)}
+    return [f for f in offered if id(f) not in ignored]
+
+
 def _original_track(track: dict[str, Any]) -> bool:
     # Do not treat notes such as "not original" or "originality" as evidence.
     return (
@@ -324,32 +353,78 @@ def _track_label(language: str) -> str:
     return _language_label(language).replace("any region", "no region")
 
 
-def missing_audio_reason(
-    formats: list[dict[str, Any]], requested: tuple[str, ...], *, only_audio: bool = False
+def missing_language_reason(
+    offered: list[dict[str, Any]], request: str, *, only_audio: bool = False
 ) -> str:
-    """Explain why no requested audio language could be selected, and what to change."""
-    tracks = _audio_tracks(formats)
-    if not tracks:
+    """Explain why no accepted format satisfies a request.
+
+    If one of all the offered formats does, the ignored narrator tracks are the cause.
+    """
+    choice = select_audio(offered, request, only_audio=only_audio)
+    if not choice.format_id:
+        return choice.reason
+    return (
+        f'{NARRATOR_IGNORED}. To use them, turn off "{IGNORE_NARRATOR_LABEL}" '
+        f"in {ADVANCED_SETTINGS_LABEL}"
+    )
+
+
+def missing_audio_reason(
+    formats: list[dict[str, Any]],
+    requested: tuple[str, ...],
+    *,
+    only_audio: bool = False,
+    offered: list[dict[str, Any]] | None = None,
+    fallback: bool = False,
+) -> str:
+    """Explain why no requested audio language could be selected, and what to change.
+
+    The offered formats also have the ignored narrator tracks. With the fallback, the original
+    audio could not be selected either.
+    """
+    offered = formats if offered is None else offered
+    if not _audio_tracks(offered):
         return NO_AUDIO_TRACKS
+
+    def found(candidates: list[dict[str, Any]], request: str, *, any_codec: bool = False) -> bool:
+        choice = select_audio(candidates, request, only_audio=only_audio and not any_codec)
+        return choice.format_id is not None
+
+    tracks = _audio_tracks(formats)
+    # Turning the setting off would give these ones.
+    narrated = [x for x in requested if found(offered, x)]
+    if fallback and "original" not in narrated and found(offered, "original"):
+        narrated.append("original")
     where = ""
     if only_audio:
-        if any(select_audio(formats, language).format_id for language in requested):
+        # The language exists, but not in a format that can be saved.
+        if any(
+            found(offered if x not in narrated else formats, x, any_codec=True) for x in requested
+        ):
             where = f" {IN_A_SUPPORTED_FORMAT}"
         tracks = [f for f in tracks if audio_file_format(f)]
     available: dict[str, str] = {}
     for track in tracks:
-        language = str(track.get("language") or "")
+        language = _spoken_language(track)
         available.setdefault(
             normalize_language(language), _track_label(language) or "unknown language"
         )
-    lines = [
-        f"This video has no {' or '.join(map(_language_label, requested))} audio{where}. "
-        + (
-            f"It has: {', '.join(available[code] for code in sorted(available))}."
-            if available
-            else "None of its audio can be saved without converting it."
-        )
-    ]
+    first = f"This video has no {' or '.join(map(_language_label, requested))} audio{where}. "
+    if available:
+        first += f"It has: {', '.join(available[code] for code in sorted(available))}."
+    elif not _audio_tracks(formats):
+        first += "The only audio of the video has a narrator, and it is ignored."
+    elif len(formats) != len(offered):
+        first += "None of its audio without a narrator can be saved without converting it."
+    else:
+        first += "None of its audio can be saved without converting it."
+    lines = [first]
+    with_narrator = " and ".join(map(_language_label, narrated))
+    if with_narrator and _audio_tracks(formats):
+        # There can be another track without a narrator that cannot be saved.
+        unsaved = any(found(formats, x, any_codec=True) for x in narrated)
+        kind = f"{with_narrator} audio" + (f" {IN_A_SUPPORTED_FORMAT}" if unsaved else "")
+        lines.append(f"The only {kind} has a narrator, and it is ignored.")
     generic = dict.fromkeys(
         base
         for base, separator, _region in (normalize_language(x).partition("-") for x in requested)
@@ -362,9 +437,14 @@ def missing_audio_reason(
             for name in (LANGUAGE_NAMES.get(base, base) for base in generic)
         )
         changes.append(f"• Choose {options} as the audio language.")
-    if select_audio(formats, "original", only_audio=only_audio).format_id:
+    if found(formats, "original"):
         changes.append(
             f'• In {ADVANCED_SETTINGS_LABEL}, set "{MISSING_AUDIO_LABEL}" to "{FALLBACK_LABEL}".'
+        )
+    if with_narrator:
+        changes.append(
+            f'• In {ADVANCED_SETTINGS_LABEL}, turn off "{IGNORE_NARRATOR_LABEL}" to use the '
+            f"{with_narrator} audio with a narrator."
         )
     if changes:
         lines.append("To download it, do one of these:" if len(changes) > 1 else "To download it:")
@@ -400,7 +480,7 @@ def select_audio(
     unsupported = AudioChoice(None, "?", f"Not available {IN_A_SUPPORTED_FORMAT}", False)
 
     if language not in {"auto", "original"}:
-        choices = [f for f in tracks if language_matches(str(f.get("language") or ""), language)]
+        choices = [f for f in tracks if language_matches(_spoken_language(f), language)]
         if not choices:
             return AudioChoice(None, "?", "Requested audio language not identified", False)
         choices = eligible(choices)
@@ -624,10 +704,9 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
     audios: list[AudioChoice] = []
     indices: dict[str, int] = {}
     missing: list[str] = []
+    formats = accepted_formats(metadata.get("formats") or [], prefs)
     for language in prefs.requested_audio:
-        choice = select_audio(
-            metadata.get("formats") or [], language, audio_quality=prefs.video_audio_quality
-        )
+        choice = select_audio(formats, language, audio_quality=prefs.video_audio_quality)
         if not choice.format_id:
             missing.append(language)
             continue
@@ -637,9 +716,7 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
             audios.append(choice)
     fallback = not audios and prefs.missing == "fallback"
     if fallback:
-        choice = select_audio(
-            metadata.get("formats") or [], "original", audio_quality=prefs.video_audio_quality
-        )
+        choice = select_audio(formats, "original", audio_quality=prefs.video_audio_quality)
         if choice.format_id:
             audios.append(choice)
     subtitles, missing_subtitles = resolve_subtitles(metadata, prefs)
@@ -694,15 +771,23 @@ def _name_ending(formats: list[dict[str, Any]], track: dict[str, Any], audio_qua
 
 
 def resolve_audio_files(
-    formats: list[dict[str, Any]], requested: tuple[str, ...], audio_quality: str
+    formats: list[dict[str, Any]],
+    requested: tuple[str, ...],
+    audio_quality: str,
+    offered: list[dict[str, Any]] | None = None,
 ) -> tuple[tuple[AudioFile, ...], dict[str, str]]:
-    """Return one file for each different track, and why the other requests have none."""
+    """Return one file for each different track, and why the other requests have none.
+
+    The offered formats also have the ignored narrator tracks, which only explain an absence.
+    """
     files: dict[str, AudioFile] = {}
     missing: dict[str, str] = {}
     for request in requested:
         choice = select_audio(formats, request, only_audio=True, audio_quality=audio_quality)
         if not choice.format_id:
-            missing[request] = choice.reason
+            missing[request] = missing_language_reason(
+                formats if offered is None else offered, request, only_audio=True
+            )
             continue
         track = next(f for f in formats if f.get("format_id") == choice.format_id)
         known = files.get(choice.format_id)

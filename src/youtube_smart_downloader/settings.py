@@ -79,6 +79,8 @@ def normalize(data: dict[str, Any]) -> dict[str, Any]:
         result["automatic_subtitles"] = False
     if not isinstance(result.get("playlist_subfolder"), bool):
         result["playlist_subfolder"] = True
+    if not isinstance(result.get("ignore_narrator_tracks"), bool):
+        result["ignore_narrator_tracks"] = Preferences.ignore_narrator_tracks
     if not isinstance(result.get("check_for_updates"), bool):
         result["check_for_updates"] = True
     if not isinstance(result.get("managed_tools_offered"), bool):

@@ -17,6 +17,7 @@ from .core import (
     COMPATIBLE_AUDIO,
     CONTENT_LABELS,
     FALLBACK_LABEL,
+    IGNORE_NARRATOR_LABEL,
     IMPERSONATION_LABEL,
     MISSING_AUDIO_LABEL,
     Preferences,
@@ -44,6 +45,7 @@ class AdvancedSettings:
     video_pause_seconds: int = Preferences.video_pause_seconds
     video_audio_quality: str = Preferences.video_audio_quality
     check_for_updates: bool = True
+    ignore_narrator_tracks: bool = Preferences.ignore_narrator_tracks
 
 
 def parse_wait(text: str, label: str, setting: WaitSetting) -> int:
@@ -78,8 +80,8 @@ class AdvancedWindow(ctk.CTkToplevel):
         self.title(ADVANCED_SETTINGS_LABEL)
         if os.name == "nt":
             self.iconbitmap(str(Path(__file__).with_name("assets") / "app-icon.ico"))
-        self.geometry("540x500")
-        self.minsize(520, 490)
+        self.geometry("540x545")
+        self.minsize(520, 535)
         self.transient(master)
         buttons = ctk.CTkFrame(self, fg_color="transparent")
         buttons.pack(side="bottom", fill="x", padx=16, pady=12)
@@ -120,20 +122,27 @@ class AdvancedWindow(ctk.CTkToplevel):
             f'It does not affect "{CONTENT_LABELS[AUDIO]}"',
             self.video_audio_menu,
         )
+        self.narrator_switch = ctk.CTkSwitch(self.form, text="", width=40)
+        self._row(
+            5,
+            IGNORE_NARRATOR_LABEL,
+            "Audio description of what happens on screen",
+            self.narrator_switch,
+        )
         self.impersonation_menu = ctk.CTkOptionMenu(self.form, width=180)
         self._row(
-            5, IMPERSONATION_LABEL, "Browser that the requests imitate", self.impersonation_menu
+            7, IMPERSONATION_LABEL, "Browser that the requests imitate", self.impersonation_menu
         )
-        self._heading(7, "YouTube limits")
+        self._heading(9, "YouTube limits")
         self.retry_wait = self._seconds(
-            8, RETRY_WAIT_LABEL, "One retry, after a limit or a bot check", RETRY_WAIT
+            10, RETRY_WAIT_LABEL, "One retry, after a limit or a bot check", RETRY_WAIT
         )
         self.video_pause = self._seconds(
-            10, VIDEO_PAUSE_LABEL, "Only in playlists and imported lists", VIDEO_PAUSE
+            12, VIDEO_PAUSE_LABEL, "Only in playlists and imported lists", VIDEO_PAUSE
         )
-        self._heading(12, "Application")
+        self._heading(14, "Application")
         self.check_switch = ctk.CTkSwitch(self.form, text="", width=40)
-        self._row(13, CHECK_LABEL, "It asks GitHub. Nothing is downloaded", self.check_switch)
+        self._row(15, CHECK_LABEL, "It asks GitHub. Nothing is downloaded", self.check_switch)
         self.set_profiles(profiles)
         self.show(current)
 
@@ -180,10 +189,14 @@ class AdvancedWindow(ctk.CTkToplevel):
         ):
             entry.delete(0, "end")
             entry.insert(0, str(value))
-        if settings.check_for_updates:
-            self.check_switch.select()
-        else:
-            self.check_switch.deselect()
+        for switch, on in (
+            (self.narrator_switch, settings.ignore_narrator_tracks),
+            (self.check_switch, settings.check_for_updates),
+        ):
+            if on:
+                switch.select()
+            else:
+                switch.deselect()
         self.error.configure(text="")
 
     def save(self) -> None:
@@ -204,6 +217,7 @@ class AdvancedWindow(ctk.CTkToplevel):
                 video_pause,
                 next(k for k, label in VIDEO_AUDIO_QUALITY_LABELS.items() if label == video_audio),
                 bool(self.check_switch.get()),
+                bool(self.narrator_switch.get()),
             )
         )
         self.destroy()

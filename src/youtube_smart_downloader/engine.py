@@ -24,6 +24,7 @@ from .core import (
     CONTENT_LABELS,
     FRAGMENT_RETRY_ARGS,
     IMPERSONATION_LABEL,
+    NARRATOR_IGNORED,
     PLAYER_CHALLENGE_HINT,
     SUBTITLE_FORMATS,
     SUBTITLES,
@@ -32,10 +33,12 @@ from .core import (
     AudioFile,
     Preferences,
     TrackPlan,
+    accepted_formats,
     audio_args,
     describe_format,
     download_args,
     missing_audio_reason,
+    missing_language_reason,
     missing_subtitles_reason,
     player_challenge_failed,
     resolve_audio_files,
@@ -730,7 +733,8 @@ class DownloadEngine:
         if is_video_archived(directory, video_id, time_range):
             self._report_archived(report, item, title)
             return
-        formats = metadata.get("formats") or []
+        offered = metadata.get("formats") or []
+        formats = accepted_formats(offered, prefs)
         plan = resolve_tracks(metadata, prefs)
         # Retain resumable work paths for callers of the original single-language API.
         # The UI always supplies explicit audio lists.
@@ -743,7 +747,15 @@ class DownloadEngine:
             plan.audios[0]
             if plan.audios
             else AudioChoice(
-                None, "?", missing_audio_reason(formats, prefs.requested_audio), verified=False
+                None,
+                "?",
+                missing_audio_reason(
+                    formats,
+                    prefs.requested_audio,
+                    offered=offered,
+                    fallback=prefs.missing == "fallback",
+                ),
+                verified=False,
             )
         )
         fallback = plan.fallback
@@ -777,8 +789,15 @@ class DownloadEngine:
             f"Original/default audio: {original.detected_language} "
             f"({'verified' if original.verified else 'unverified extractor preference'})"
         )
+        # The log only explains the languages that are missing because of a setting.
+        missing_audio = [
+            f"{x} ({missing_language_reason(offered, x)})"
+            if select_audio(offered, x).format_id
+            else x
+            for x in plan.missing_audio
+        ]
         for label, missing in (
-            ("audio", plan.missing_audio),
+            ("audio", missing_audio),
             ("subtitles", plan.missing_subtitles),
         ):
             if missing:
@@ -1033,7 +1052,8 @@ class DownloadEngine:
         video_id = str(item["id"])
         requested = prefs.requested_audio
         quality = prefs.audio_quality
-        formats = metadata.get("formats") or []
+        offered = metadata.get("formats") or []
+        formats = accepted_formats(offered, prefs)
         archived = self._archived_audio(
             formats, directory, video_id, time_range, requested, quality
         )
@@ -1042,7 +1062,7 @@ class DownloadEngine:
             return
         if metadata.get("is_live"):
             raise ValueError("Wait for the live stream to finish before downloading")
-        files, missing = resolve_audio_files(formats, requested, quality)
+        files, missing = resolve_audio_files(formats, requested, quality, offered)
         # The audio that was already obtained is not missing, although the video lost it.
         unavailable = {x: reason for x, reason in missing.items() if x not in archived}
         original = select_audio(formats, "original", only_audio=True, audio_quality=quality)
@@ -1087,16 +1107,24 @@ class DownloadEngine:
             ],
         )
         evidence = "verified" if original.verified else "unverified extractor preference"
+        without_original = select_audio(offered, "original", only_audio=True)
         self.status(
             f"Original/default audio: {original.detected_language} ({evidence})"
             if original.format_id
-            else f"Original/default audio: {original.reason}"
+            else "Original/default audio: "
+            + (NARRATOR_IGNORED if without_original.format_id else without_original.reason)
         )
         if unavailable:
             details_text = ", ".join(f"{x} ({reason})" for x, reason in unavailable.items())
             self.status(f"WARNING: {title}: unavailable audio: {details_text}")
         if not files and not archived:
-            reason = missing_audio_reason(formats, requested, only_audio=True)
+            reason = missing_audio_reason(
+                formats,
+                requested,
+                only_audio=True,
+                offered=offered,
+                fallback=prefs.missing == "fallback",
+            )
             item.update(status="omitted", reason=reason)
             report["omitted"].append(f"{title}: {reason}")
             self.status(f"Skipped: {title}: {reason}")

@@ -85,6 +85,7 @@ def test_preference_write_error_is_shown_without_aborting_callback(
     app.subtitle_languages = []
     app.managed_tools_offered = False
     app.check_for_updates = True
+    app.ignore_narrator_tracks = True
     app.retry_wait_seconds = 60
     app.video_pause_seconds = 10
     App._save(app)
@@ -195,6 +196,7 @@ def test_ambiguous_link_requires_scope_choice(
         quality=value("best"),
         audio_quality=value("compatible"),
         video_audio_quality=value("best"),
+        ignore_narrator_tracks=False,
         content=value("video"),
         subfolder=value(True),
         _save=Mock(),
@@ -274,6 +276,7 @@ def test_txt_name_is_forwarded_to_the_download_job(
         quality=value("best"),
         audio_quality=value("best"),
         video_audio_quality=value("compatible"),
+        ignore_narrator_tracks=False,
         content=value("video"),
         subfolder=value(True),
         _save=Mock(),
@@ -289,6 +292,7 @@ def test_txt_name_is_forwarded_to_the_download_job(
     assert prefs.playlist_subfolder
     assert (prefs.retry_wait_seconds, prefs.video_pause_seconds) == (90, 0)
     assert (prefs.audio_quality, prefs.video_audio_quality) == ("best", "compatible")
+    assert not prefs.ignore_narrator_tracks
 
 
 def test_editing_the_input_clears_the_previous_txt_name() -> None:
@@ -494,6 +498,7 @@ def test_what_to_download_reaches_the_job_and_needs_a_subtitle_language(
         quality=value("best"),
         audio_quality=value("compatible"),
         video_audio_quality=value("best"),
+        ignore_narrator_tracks=False,
         content=value("subtitles"),
         subfolder=value(True),
         _save=Mock(),
@@ -517,7 +522,7 @@ def test_what_to_download_is_not_a_saved_preference(monkeypatch: pytest.MonkeyPa
     assert "content" not in save.call_args.args[0]
     saved = save.call_args.args[0]
     assert {"audio_languages", "quality", "container"} <= set(saved)
-    assert {"audio_quality", "video_audio_quality"} <= set(saved)
+    assert {"audio_quality", "video_audio_quality", "ignore_narrator_tracks"} <= set(saved)
 
 
 def variable(initial: str) -> Any:
