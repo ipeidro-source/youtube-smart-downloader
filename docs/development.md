@@ -68,15 +68,24 @@ These commands do not publish anything.
 
 ## Releases
 
-The owner creates a `vX.Y.Z` tag that matches the version in `pyproject.toml`, the only place that declares it, on a commit already merged into `main`. The release workflow then:
+Only the owner publishes, once the Pull Request that changes the version in `pyproject.toml`, the only place that declares it, is merged into `main`:
 
-1. checks the tag, the version and that the commit is in `main`;
-2. runs the full CI, which builds, tests and packages the executable;
-3. checks the hashes and origin of those same files and publishes them, without rebuilding anything.
+1. Open **Actions > Release > Run workflow**, in a browser or on a phone.
+2. Keep `main` in **Use workflow from**, enter the version without `v`, such as `1.2.3`, and confirm.
 
-Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv).
+The release workflow then:
 
-If the workflow fails for an external reason, use **Re-run failed jobs**, or open **Actions > Release > Run workflow** and select the tag in **Use workflow from**. It never replaces an existing release: to repeat a published one, create a new version.
+1. checks that the version entered is the one of the project, that the commit is in `main`, that the release does not exist and that its `vX.Y.Z` tag does not exist on another commit;
+2. runs the full CI on that commit, which builds, tests and packages the executable;
+3. checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release.
+
+Do not merge anything into `main` until it finishes. GitHub can refuse to create the tag if the commit is no longer the last one of `main` and it changes a workflow.
+
+Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv). Installed versions will depend on these names, on the `vX.Y.Z` tag and on immutable releases, a setting of the repository.
+
+**With a tag.** Pushing a `vX.Y.Z` tag on a commit of `main` starts the same workflow. Use it if "Run workflow" cannot create the tag. Do not create the release by hand from **Releases**: the workflow stops if it exists.
+
+**If it fails** for an external reason, use **Re-run failed jobs**. If the tag already exists, **Run workflow** also works with that tag selected in **Use workflow from** and its version. The tag is never moved or deleted. A failed attempt can leave a draft in **Releases**, which can be deleted. The workflow never replaces an existing release: to repeat a published one, create a new version.
 
 ## CI validation
 
