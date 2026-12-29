@@ -12,7 +12,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -67,6 +67,7 @@ from .storage import (
     archive_video,
     archived_audio,
     atomic_text,
+    create_report_file,
     is_archived,
     publish_file,
     write_report,
@@ -1507,7 +1508,7 @@ class DownloadEngine:
         elif not valid_youtube_url(url):
             raise ValueError("Enter a valid YouTube HTTP(S) link")
         directory.mkdir(parents=True, exist_ok=True)
-        session = datetime.now(UTC).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        report_path = create_report_file(directory, datetime.now().astimezone())
         report: DownloadReport = {
             "schema_version": 3,
             "impersonation": prefs.impersonation,
@@ -1523,7 +1524,7 @@ class DownloadEngine:
             "directory": str(directory),
             "state": "running",
             "error": "",
-            "report_path": str(directory / ".ytsd-reports" / f"{session}.json"),
+            "report_path": str(report_path),
         }
         self.report = report
         try:
