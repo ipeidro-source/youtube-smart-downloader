@@ -1429,12 +1429,14 @@ class App(ctk.CTk):
             # The question about closing the window has to be answered before.
             self.after(POLL_MILLISECONDS, lambda: self._begin_replacement(ready))
             return
-        if self.engine and not self.engine.cancel_event.is_set():
-            self._replacing = True
-            if self._application_progress is not None:
-                self._application_progress.lock()
-            self._save()
-        ready.set()
+        try:
+            if self.engine and not self.engine.cancel_event.is_set():
+                self._replacing = True
+                if self._application_progress is not None:
+                    self._application_progress.lock()
+                self._save()
+        finally:
+            ready.set()  # The worker waits for it without a limit.
 
     def _cancel_application_update(self) -> None:
         if self.engine and self._application_progress is not None:
