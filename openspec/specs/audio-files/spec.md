@@ -98,6 +98,10 @@ The system SHALL copy the audio without conversion, to M4A if the codec is AAC a
 - **WHEN** Automatic is requested and the tracks with the highest preference of the extractor are AAC and Opus
 - **THEN** the selected quality decides between them, and a track with a lower preference is never saved.
 
+#### Scenario: Compressed dynamic range
+- **WHEN** some of the tracks of the selected language, in a supported format, have a compressed dynamic range (DRC) and others do not
+- **THEN** the selected quality only decides between the others, also in the other scenarios of this requirement, as `audio-selection` describes.
+
 ### Requirement: Audio file
 The system SHALL name each audio file like the video of the same request, followed by the language label of the track. If the video offers several tracks with the same label and format, only the one with the highest bitrate SHALL have that name, and any other one SHALL add an ending: `original` if it is the track that Original gives, and otherwise `automatic`. The system SHALL validate each file before publishing it.
 
@@ -120,6 +124,14 @@ The system SHALL name each audio file like the video of the same request, follow
 #### Scenario: Equal or unknown bitrates
 - **WHEN** several tracks with the same label and format have the same audio bitrate, or it is not known
 - **THEN** the total bitrate decides, an unknown bitrate is the lowest one and, if they are still equal, the last one that the source offers has the name without ending, as in the selection of a language.
+
+#### Scenario: Compressed dynamic range
+- **WHEN** several tracks have the same label and format, and some of them have a compressed dynamic range (DRC)
+- **THEN** any track without DRC counts as having a higher bitrate than the ones with it, also in the other scenarios of this requirement.
+
+#### Scenario: Original with compressed dynamic range
+- **WHEN** Spanish (any region) gives an M4A track without DRC, and Original gives another M4A track with the same label, with DRC and a higher bitrate, because it is the only one with an original marker
+- **THEN** the first name has no ending, and the second one has the ending `original`.
 
 #### Scenario: Different formats
 - **WHEN** two selected tracks have the same label and one is AAC and the other one Opus, each with the highest bitrate of its format
@@ -246,6 +258,10 @@ The system SHALL save the languages that it can get when others fail, and SHALL 
 #### Scenario: Cancellation
 - **WHEN** the user cancels after some files were saved
 - **THEN** those files are kept and archived.
+
+#### Scenario: Rejected file
+- **WHEN** the audio of a language was acquired, but its finished file fails the validation
+- **THEN** that language fails, and a compatible retry acquires its audio again. The languages already saved do not change.
 
 ### Requirement: Audio results
 The system SHALL report the result of each video and of each selected language.
