@@ -2,15 +2,11 @@
 
 Users of the portable executable cannot know from the application that a newer version exists, and they replace the file by hand. Only the latest release receives fixes, so they can stay on an unsupported version without noticing ([#49](https://github.com/ipeidro-source/youtube-smart-downloader/issues/49)).
 
-## Decisions of the owner
+## Decided by the owner
 
-Pending. The Change is written with the recommended option of each one, and it is corrected if the owner chooses another.
-
-| Subject | Written here |
-|---|---|
-| Signature | The executable is still unsigned. The download is verified without a signature |
-| How the user finds out | A check at startup, that can be turned off in the advanced settings |
-| Previous version | It is kept only until the new one has started |
+- The executable is still unsigned in version 0.5.0. The download is verified without a signature.
+- The application looks for new versions at startup, and the user can turn it off in the advanced settings.
+- The previous version is kept only until the new one has started.
 
 ## What Changes
 

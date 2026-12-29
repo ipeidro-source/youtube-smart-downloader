@@ -13,7 +13,7 @@ Prices and conditions read on 2026-12-29.
 
 | Option | Cost | For | Against |
 |---|---|---|---|
-| **Unsigned (written here)** | None | Nothing blocks this Change | No protection from a compromised GitHub account. Each version starts without reputation in SmartScreen, and Smart App Control can block it |
+| **Unsigned (chosen by the owner)** | None | Nothing blocks this Change | No protection from a compromised GitHub account. Each version starts without reputation in SmartScreen, and Smart App Control can block it |
 | [SignPath Foundation](https://signpath.org/terms) | Free | Reputation can pass from one version to the next | Needs an application that can be rejected, a published signing policy and a manual approval of each release. The publisher shown is SignPath Foundation |
 | [Certum Open Source](https://shop.certum.eu/code-signing.html) | 49 EUR | The same reputation | [The certificate shows the name of the person](https://certum.store/open-source-code-signing-on-simplysign.html), which section 10 of `AGENTS.md` forbids to publish. Signing needs a code from a phone |
 | [Microsoft Artifact Signing](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) | About 10 USD a month | The easiest one to automate | Individuals only in the United States and Canada |
