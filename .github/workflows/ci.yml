@@ -197,7 +197,7 @@ jobs:
           if-no-files-found: error
 
   windows-executable:
-    timeout-minutes: 25
+    timeout-minutes: 15
     needs: [changes, test]
     if: ${{ !cancelled() && needs.test.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.heavy != 'false') }}
     runs-on: windows-2025
