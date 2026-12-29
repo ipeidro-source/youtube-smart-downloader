@@ -10,7 +10,7 @@ import re
 import shutil
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -59,7 +59,7 @@ from .limits import (
     subtitle_failure,
     too_many_requests,
 )
-from .media_parts import PartLost, PartMonitor
+from .media_parts import PartLost, PartMonitor, TrackMonitor
 from .processes import Cancelled as Cancelled
 from .processes import ProcessRunner
 from .requests import DownloadRequest, TimeRange
@@ -84,8 +84,10 @@ _POSTPROCESSING_ERROR = "ERROR: Postprocessing: "
 _RANGE_REJECTED = re.compile(r"\bHTTP Error 416\b[^.]*")
 _PART_REJECTED = re.compile(_RANGE_REJECTED.pattern + r"\. Retrying fragment (\d+)")
 
-# File of the work folder that marks a range whose download did not finish successfully.
-_UNFINISHED_RANGE = "range.unfinished"
+# File of the work folder that marks its media as not reusable: a range whose download did not
+# finish successfully, or media that could not be deleted. Version 0.4.2 used it only for ranges,
+# and the name is the same so that its marks are still respected.
+_UNUSABLE_MEDIA = "range.unfinished"
 
 # Accepted difference with the expected duration: the greater of both.
 _DURATION_TOLERANCE_SECONDS = 2
@@ -172,6 +174,50 @@ def _partial_file(workdir: Path, video_id: str, part: int | None) -> Path | None
     return None
 
 
+def _finished_files(workdir: Path, video_id: str) -> list[Path]:
+    """Return the media files that yt-dlp would reuse as complete: tracks and assembled files."""
+    return [
+        path
+        for path in workdir.glob(f"{video_id}.*")
+        if path.suffix not in {".part", ".ytdl"} and ".part-Frag" not in path.name
+    ]
+
+
+def _discard(workdir: Path, files: Iterable[Path]) -> None:
+    """Delete media that must not be reused. If it is not possible, mark it for the next attempt."""
+    mark = workdir / _UNUSABLE_MEDIA
+    with contextlib.suppress(OSError):
+        mark.touch()
+    deleted = True
+    for path in files:
+        try:
+            path.unlink()
+        except OSError:
+            deleted = False
+    if deleted:
+        # If the mark remains, the media is only downloaded again.
+        with contextlib.suppress(OSError):
+            mark.unlink()
+
+
+def _delete_marked(workdir: Path, video_id: str) -> None:
+    """Delete all the media if an earlier attempt marked it. Raise RuntimeError if it cannot."""
+    mark = workdir / _UNUSABLE_MEDIA
+    if not mark.exists():
+        return
+    try:
+        for path in workdir.glob(f"{video_id}.*"):
+            path.unlink()
+    except OSError as exc:
+        # Its message would include a private path.
+        raise RuntimeError(
+            "Could not delete the incomplete media of the previous attempt. "
+            "Close the programs that use it and try again."
+        ) from exc
+    with contextlib.suppress(OSError):
+        mark.unlink()
+
+
 class DownloadEngine:
     """One engine per job. A cancelled engine is never reset or reused."""
 
@@ -220,12 +266,17 @@ class DownloadEngine:
                 self.status("Trying again…")
         return request()
 
-    def _run_resuming(self, request: Callable[[], str], workdir: Path, video_id: str) -> str:
+    def _run_resuming(
+        self, request: Callable[[TrackMonitor], str], workdir: Path, video_id: str
+    ) -> str:
         """Download media and recover the partial files whose resumption gets HTTP 416.
 
         A complete file only needs its end again, so that the server confirms its size. If
         that is also rejected, the file does not match the one of the server. Each file is
         shortened once and discarded once, also when a limit of YouTube repeats the download.
+
+        FFmpeg can finish a track with a gap before it is stopped. So, after each request that
+        fails, the tracks that it finished are deleted unless the next step of yt-dlp was read.
         """
         shortened: set[Path] = set()
         discarded: set[Path] = set()
@@ -249,10 +300,25 @@ class DownloadEngine:
                 return False
             return True
 
+        def request_once() -> str:
+            _delete_marked(workdir, video_id)
+            reusable = {path.name for path in _finished_files(workdir, video_id)}
+            tracks = TrackMonitor()
+            try:
+                return request(tracks)
+            except Exception:
+                reusable |= tracks.confirmed
+                doubtful = [
+                    path for path in _finished_files(workdir, video_id) if path.name not in reusable
+                ]
+                if doubtful:
+                    _discard(workdir, doubtful)
+                raise
+
         def attempt() -> str:
             while True:
                 try:
-                    return request()
+                    return request_once()
                 except RuntimeError as exc:
                     if not _RANGE_REJECTED.search(str(exc)):
                         raise
@@ -267,28 +333,15 @@ class DownloadEngine:
         FFmpeg can finish a file with a gap before it is stopped, and yt-dlp would accept it
         later as downloaded. If it cannot be deleted now, the mark makes the next attempt do it.
         """
-        unfinished = workdir / _UNFINISHED_RANGE
-
-        def discard() -> None:
-            for path in workdir.glob(f"{video_id}.*"):
-                path.unlink()
+        unfinished = workdir / _UNUSABLE_MEDIA
 
         def attempt() -> str:
-            if unfinished.exists():
-                try:
-                    discard()
-                except OSError as exc:
-                    # Its message would include a private path.
-                    raise RuntimeError(
-                        "Could not delete the incomplete media of the previous attempt. "
-                        "Close the programs that use it and try again."
-                    ) from exc
+            _delete_marked(workdir, video_id)
             unfinished.touch()
             try:
                 output = request()
             except Exception:
-                with contextlib.suppress(OSError):
-                    discard()
+                _discard(workdir, workdir.glob(f"{video_id}.*"))
                 raise
             # If the mark remains, the range is only downloaded again.
             with contextlib.suppress(OSError):
@@ -296,6 +349,19 @@ class DownloadEngine:
             return output
 
         return self._retry_blocked(attempt)
+
+    def _accept(self, verify: Callable[[], None], workdir: Path, video_id: str) -> None:
+        """Validate a file just assembled. If it is rejected, delete the media that produced it.
+
+        The validation does not know which track is wrong. The subtitles are not deleted.
+        """
+        try:
+            verify()
+        except (RuntimeError, ValueError):
+            # A program that could not be stopped also fails, but the file was not rejected.
+            if not self.cancel_event.is_set():
+                _discard(workdir, workdir.glob(f"{video_id}.*"))
+            raise
 
     @staticmethod
     def _source_directory(
@@ -326,6 +392,7 @@ class DownloadEngine:
         current: int = 0,
         total: int = 1,
         workdir: Path | None = None,
+        tracks: TrackMonitor | None = None,
     ) -> str:
         """Run yt-dlp. With a work folder, explain also the failures of FFmpeg."""
         challenge_failed = False
@@ -343,6 +410,8 @@ class DownloadEngine:
             error_reported = error_reported or line.startswith("ERROR:")
             if player_challenge_failed(line):
                 challenge_failed = True
+            if tracks:
+                tracks.add(line)
             if ffmpeg_errors:
                 ffmpeg_errors.add(line)
                 if line.startswith(_POSTPROCESSING_ERROR):
@@ -769,7 +838,7 @@ class DownloadEngine:
         failed_subtitles: list[dict[str, str]] = []
         ready = False
         # yt-dlp can produce this file directly, and an unfinished range could have a gap.
-        if staged.exists() and not (workdir / _UNFINISHED_RANGE).exists():
+        if staged.exists() and not (workdir / _UNUSABLE_MEDIA).exists():
             try:
                 self._verify_media(staged, duration, **verification)
                 ready = True
@@ -809,8 +878,8 @@ class DownloadEngine:
                 copy_streams=explicit_tracks,
             )
 
-            def download_media() -> str:
-                return self._run(args, current=number, total=total, workdir=workdir)
+            def download_media(tracks: TrackMonitor | None = None) -> str:
+                return self._run(args, current=number, total=total, workdir=workdir, tracks=tracks)
 
             if time_range:
                 self._run_range(download_media, workdir, video_id)
@@ -832,7 +901,9 @@ class DownloadEngine:
                 self._assemble(
                     snapshot, workdir, video_id, staged, plan, files, time_range, duration
                 )
-        self._verify_media(staged, duration, **verification)
+            self._accept(
+                lambda: self._verify_media(staged, duration, **verification), workdir, video_id
+            )
         self.runner.check_cancelled()
         destination = directory / f"{stem}.{plan.container}"
         if destination.exists():
@@ -1142,7 +1213,7 @@ class DownloadEngine:
         clip = time_range is not None
         workdir.mkdir(parents=True, exist_ok=True)
         staged = workdir / f"{video_id}.final.{file.extension}"
-        if staged.exists() and not (workdir / _UNFINISHED_RANGE).exists():
+        if staged.exists() and not (workdir / _UNUSABLE_MEDIA).exists():
             try:
                 self._verify_audio(staged, file, duration, clip=clip)
                 return staged
@@ -1154,8 +1225,8 @@ class DownloadEngine:
         atomic_text(info_file, json.dumps(snapshot, ensure_ascii=False))
         arguments = audio_args(workdir, str(file.choice.format_id), info_file, time_range)
 
-        def download_media() -> str:
-            return self._run(arguments, current=step, total=steps, workdir=workdir)
+        def download_media(tracks: TrackMonitor | None = None) -> str:
+            return self._run(arguments, current=step, total=steps, workdir=workdir, tracks=tracks)
 
         if time_range:
             self._run_range(download_media, workdir, video_id)
@@ -1188,7 +1259,9 @@ class DownloadEngine:
             self.runner.run(command, on_line=errors.add)
         except RuntimeError as exc:
             raise RuntimeError(errors.explain(str(exc))) from exc
-        self._verify_audio(staged, file, duration, clip=clip)
+        self._accept(
+            lambda: self._verify_audio(staged, file, duration, clip=clip), workdir, video_id
+        )
         return staged
 
     @staticmethod

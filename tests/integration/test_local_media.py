@@ -6,8 +6,9 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from array import array
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from itertools import pairwise
@@ -70,6 +71,12 @@ def cut_files() -> set[str]:
 
 
 @pytest.fixture
+def short_files() -> set[str]:
+    """Names of files whose `short-` version is sent instead."""
+    return set()
+
+
+@pytest.fixture
 def media(
     tmp_path: Path,
     stalled_files: set[str],
@@ -77,6 +84,7 @@ def media(
     rejected_files: set[str],
     missing_files: dict[str, int],
     cut_files: set[str],
+    short_files: set[str],
 ) -> Iterator[Media]:
     def ffmpeg(arguments: list[str]) -> None:
         subprocess.run(
@@ -161,6 +169,8 @@ def media(
                 limited_files[path.name] -= 1
                 self.send_error(429)
                 return
+            if path.name in short_files:
+                path = path.with_name(f"short-{path.name}")
             size = path.stat().st_size
             if path.name in rejected_files or (match and start >= size):
                 self.send_response(416)
@@ -1814,3 +1824,172 @@ def test_real_only_audio_with_a_temporary_limit(
     report = engine.download(URL, tmp_path / "limit", False, ONLY_AUDIO)
     assert report["downloaded"] and not report["incomplete"], report
     assert wait.call_count == 1 and requests_of(media, "es.m4a") == 2
+
+
+@pytest.mark.parametrize("content", [VIDEO, AUDIO])
+@pytest.mark.parametrize("time_range", [None, CLIP])
+def test_real_rejected_result_is_acquired_again(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    short_files: set[str],
+    tmp_path: Path,
+    content: str,
+    time_range: TimeRange | None,
+) -> None:
+    # The media lasts 3 seconds, less than the usual tolerance and a short answer.
+    monkeypatch.setattr("youtube_smart_downloader.engine._DURATION_TOLERANCE_SECONDS", 1)
+    names = ("es.m4a",) if content == AUDIO else ("video.mp4", "es.m4a")
+    for name in names:
+        command = ["ffmpeg", "-v", "error", "-i", name, "-t", "0.5", "-c", "copy", f"short-{name}"]
+        subprocess.run(command, cwd=tmp_path, check=True, capture_output=True, timeout=30)
+    short_files.update(names)
+    source = DownloadRequest(URL, time_range)
+    prefs = Preferences(content=content, audio_languages=("es",))
+    folder = tmp_path / "output"
+    report = local_engine(monkeypatch, media).download(source, folder, False, prefs)
+    assert "appears incomplete" in report["failed"][0], report
+
+    short_files.clear()
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(source, folder, False, prefs)
+    assert report["downloaded"], report["failed"]
+    for name in names:
+        assert requests_of(media, name), "The rejected media must not be reused"
+    output = audio_outputs(report)[0] if content == AUDIO else report["items"][0]["output"]
+    duration = float(probe(Path(output))["format"]["duration"])
+    assert abs(duration - (time_range.duration(3) or 0 if time_range else 3)) < 0.3
+
+
+UNREAD_TIMEOUT_SECONDS = 20
+GAP = "failed too many times, skipping"
+
+
+def read_late(
+    monkeypatch: pytest.MonkeyPatch,
+    engine: DownloadEngine,
+    folder: Path,
+    text: str,
+    then: Callable[[], None] = lambda: None,
+) -> None:
+    """Read the first line with a text only after yt-dlp has joined all the tracks."""
+    run = engine.runner.run
+    waited: list[bool] = []
+
+    def late_run(command: list[str], **kwargs: Any) -> str:
+        on_line = kwargs.get("on_line")
+
+        def late_line(line: str) -> None:
+            if text in line and not waited:
+                limit = time.monotonic() + UNREAD_TIMEOUT_SECONDS
+                while not (joined := [*folder.rglob("abcdefghijk.mkv")]):
+                    assert time.monotonic() < limit, "yt-dlp did not finish the media"
+                    time.sleep(0.05)
+                waited.append(bool(joined))
+                then()
+            if on_line:
+                on_line(line)
+
+        return run(command, **{**kwargs, "on_line": late_line})
+
+    monkeypatch.setattr(engine.runner, "run", late_run)
+
+
+def use_ffmpeg(media: Media, folder: Path, track: str, *, delegated: bool = False) -> str:
+    """Offer a track as HLS that FFmpeg downloads. Return the second part."""
+    lost = use_parts(media, folder, "hls", track)
+    (media_format,) = (f for f in media[0]["formats"] if f["format_id"] == track)
+    if delegated:
+        # The native downloader does not support this encryption. After the last part, it does
+        # not change how FFmpeg reads the others.
+        with (folder / f"{track}-hls.m3u8").open("a", encoding="utf-8") as playlist:
+            playlist.write('#EXT-X-KEY:METHOD=SAMPLE-AES,URI="data:text/plain,key"\n')
+    else:
+        media_format["protocol"] = "m3u8"
+    return lost
+
+
+def track_packets(path: str, audios: int) -> list[int]:
+    return [count_packets(path, "v"), *(count_packets(path, f"a:{x}") for x in range(audios))]
+
+
+@pytest.mark.parametrize(
+    ("ending", "tracks", "delegated"),
+    [
+        ("failure", ("v",), False),
+        ("failure", ("v",), True),
+        ("failure", ("es",), False),
+        ("failure", ("v", "es"), False),
+        ("limit", ("v",), False),
+        ("limit", ("es",), False),
+        ("cancel", ("v",), False),
+        # Only the beginning of the direct video is read.
+        ("cancel at the video", ("es",), False),
+    ],
+)
+def test_real_track_that_ffmpeg_finished_with_a_gap_is_not_reused(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    missing_files: dict[str, int],
+    limited_files: dict[str, int],
+    tmp_path: Path,
+    ending: str,
+    tracks: tuple[str, ...],
+    delegated: bool,
+) -> None:
+    lost = [use_ffmpeg(media, tmp_path, track, delegated=delegated) for track in tracks]
+    # With both, the direct English audio is between the two tracks of FFmpeg.
+    languages = ("en", "es") if len(tracks) > 1 else ("es",)
+    prefs = Preferences(audio_languages=languages)
+    whole = local_engine(monkeypatch, media).download(URL, tmp_path / "whole", False, prefs)
+    assert whole["downloaded"], whole["failed"]
+    media[2].clear()
+    folder = tmp_path / "output"
+    engine = local_engine(monkeypatch, media)
+    if ending == "limit":
+        limited_files.update(dict.fromkeys(lost, 1))
+        monkeypatch.setattr(engine, "_wait", Mock())
+        read_late(monkeypatch, engine, folder, "HTTP error 429")
+        report = engine.download(URL, folder, False, prefs)
+    else:
+        missing_files.update(dict.fromkeys(lost, ALWAYS))
+        if ending == "failure":
+            read_late(monkeypatch, engine, folder, GAP)
+            engine.download(URL, folder, False, prefs)
+            assert_part_lost(engine, tmp_path)
+        else:
+            text = GAP if ending == "cancel" else "[download] Destination: "
+            read_late(monkeypatch, engine, folder, text, engine.cancel)
+            with pytest.raises(Cancelled):
+                engine.download(URL, folder, False, prefs)
+        missing_files.clear()
+        report = local_engine(monkeypatch, media).download(URL, folder, False, prefs)
+    assert report["downloaded"], report["failed"]
+    count = len(languages)
+    assert track_packets(report["items"][0]["output"], count) == track_packets(
+        whole["items"][0]["output"], count
+    )
+    if tracks == ("es",) and ending != "cancel at the video":
+        assert requests_of(media, "video.mp4") == 1, "The confirmed video must be kept"
+
+
+@pytest.mark.parametrize("failure", ["missing", "limited"])
+def test_real_failure_of_the_first_request_of_a_track_keeps_the_finished_one(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    missing_files: dict[str, int],
+    limited_files: dict[str, int],
+    tmp_path: Path,
+    failure: str,
+) -> None:
+    # yt-dlp never writes the destination of the audio.
+    (missing_files if failure == "missing" else limited_files)["es.m4a"] = ALWAYS
+    prefs = Preferences(audio_languages=("es",))
+    engine = local_engine(monkeypatch, media)
+    monkeypatch.setattr(engine, "_wait", Mock())
+    report = engine.download(URL, tmp_path / "output", False, prefs)
+    assert report["failed"] and not report["downloaded"], report
+    missing_files.clear()
+    limited_files.clear()
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "output", False, prefs)
+    assert report["downloaded"], report["failed"]
+    assert requests_of(media, "video.mp4") == 1, "The finished video must be kept"

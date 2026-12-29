@@ -49,7 +49,9 @@ class Job:
 
     def download(self) -> None:
         self.engine._run_resuming(
-            lambda: self.engine._run([], workdir=self.workdir), self.workdir, VIDEO_ID
+            lambda tracks: self.engine._run([], workdir=self.workdir, tracks=tracks),
+            self.workdir,
+            VIDEO_ID,
         )
 
 
