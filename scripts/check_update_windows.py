@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from serve_update import ReleaseServer
@@ -20,7 +21,6 @@ from youtube_smart_downloader import __version__
 OLD_VERSION = "0.0.1"
 # Version of each small executable, and what it does when it is opened after an update.
 CONFIRMS, ENDS, STAYS = "9.0.1", "9.0.2", "9.0.3"
-NAME = "Small updater.exe"
 SMALL_CONFIRMATION_SECONDS = 30
 STEP_TIMEOUT_SECONDS = 150
 END_TIMEOUT_SECONDS = 30
@@ -115,11 +115,12 @@ except Exception:
 
 
 def build(folder: Path, version: str) -> Path:
-    """Build the small executable of one version."""
-    program = folder / "small_updater.py"
+    """Build the small executable of one version, in its own folders."""
+    work = folder / version
+    work.mkdir()
+    program = work / "small_updater.py"
     program.write_text(PROGRAM, encoding="utf-8")
-    data = folder / version / "small-version.txt"
-    data.parent.mkdir()
+    data = work / "small-version.txt"
     data.write_text(version, encoding="utf-8")
     subprocess.run(
         [
@@ -127,7 +128,7 @@ def build(folder: Path, version: str) -> Path:
             *("--log-level", "WARN", "--name", version, "--copy-metadata"),
             *("youtube-smart-downloader", "--hidden-import", "wave"),
             *("--add-data", f"{data}{os.pathsep}.", "--distpath", str(folder / "built")),
-            *("--workpath", str(folder / "work"), "--specpath", str(folder / "spec")),
+            *("--workpath", str(work / "work"), "--specpath", str(work)),
             str(program),
         ],
         check=True,
@@ -150,12 +151,12 @@ class Scenario:
     """One update in its own folder, with its own preferences."""
 
     def __init__(self, folder: Path, name: str, old: Path) -> None:
-        print(f"- {name}", flush=True)
+        self.name = f"Small updater {name}.exe"
         self.folder = folder / name / "application"
         self.notes = folder / name / "notes"
         self.folder.mkdir(parents=True)
         self.notes.mkdir()
-        self.executable = self.folder / NAME
+        self.executable = self.folder / self.name
         self.old = old.read_bytes()
         self.executable.write_bytes(self.old)
         settings = folder / name / "roaming/YouTubeSmartDownloader/settings.json"
@@ -194,9 +195,9 @@ class Scenario:
     def check_files(self, expected: bytes) -> None:
         """Require only the expected executable, under the original name."""
         deadline = time.monotonic() + END_TIMEOUT_SECONDS
-        while self.files() != [NAME] and time.monotonic() < deadline:
+        while self.files() != [self.name] and time.monotonic() < deadline:
             time.sleep(POLL_SECONDS)
-        if self.files() != [NAME] or self.executable.read_bytes() != expected:
+        if self.files() != [self.name] or self.executable.read_bytes() != expected:
             raise SystemExit(f"Unexpected files after the update: {self.files()}")
 
 
@@ -234,7 +235,7 @@ def check_restoration(folder: Path, old: Path, new: Path, version: str, mode: st
         process.wait(END_TIMEOUT_SECONDS)
     check(outcome["restored"] is True and outcome["imported"] == [], outcome)
     check(outcome["module"] == "wave", outcome)
-    check(Path(str(outcome["executable"])).name == NAME, outcome)
+    check(Path(str(outcome["executable"])).name == scenario.name, outcome)
     if version == STAYS:
         check(not is_running(int(str(opened["pid"]))), "the new version was not stopped")
     scenario.check_files(old.read_bytes())
@@ -249,7 +250,7 @@ def check_application(folder: Path, old: Path, application: Path) -> None:
             outcome = scenario.note("outcome")
         finally:
             # It is the only program with this name; the earlier one is ending.
-            subprocess.run(["taskkill", "/F", "/T", "/IM", NAME], check=False)
+            subprocess.run(["taskkill", "/F", "/T", "/IM", scenario.name], check=False)
         process.wait(END_TIMEOUT_SECONDS)
     check(outcome["restored"] is False and outcome["imported"] == [], outcome)
     check(scenario.executable.read_bytes() == application.read_bytes(), scenario.files())
@@ -265,14 +266,19 @@ def main() -> None:
     application = parser.parse_args().executable.resolve()
     with tempfile.TemporaryDirectory(prefix="ytsd-check-update-", ignore_cleanup_errors=True) as t:
         folder = Path(t)
-        old, confirms, ends, stays = (
-            build(folder, version) for version in (OLD_VERSION, CONFIRMS, ENDS, STAYS)
-        )
-        check_success(folder, old, confirms)
-        check_restoration(folder, old, ends, ENDS, "correct")
-        check_restoration(folder, old, stays, STAYS, "correct")
-        check_restoration(folder, old, confirms, CONFIRMS, "break")
-        check_application(folder, old, application)
+        with ThreadPoolExecutor() as pool:
+            old, confirms, ends, stays = pool.map(
+                lambda version: build(folder, version), (OLD_VERSION, CONFIRMS, ENDS, STAYS)
+            )
+            scenarios = [
+                pool.submit(check_success, folder, old, confirms),
+                pool.submit(check_restoration, folder, old, ends, ENDS, "correct"),
+                pool.submit(check_restoration, folder, old, stays, STAYS, "correct"),
+                pool.submit(check_restoration, folder, old, confirms, CONFIRMS, "break"),
+                pool.submit(check_application, folder, old, application),
+            ]
+            for scenario in scenarios:
+                scenario.result()
     print("OK: packaged executables replace themselves, and recover if the new one fails.")
 
 

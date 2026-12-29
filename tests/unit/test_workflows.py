@@ -5,6 +5,8 @@ import runpy
 import unittest
 from pathlib import Path
 
+from youtube_smart_downloader.tool_releases import APPLICATION_DISTRIBUTION, Release
+
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = runpy.run_path(str(ROOT / "scripts/ci_policy.py"))
 
@@ -50,8 +52,21 @@ class WorkflowTests(unittest.TestCase):
             "needs: [changes, workflows, openspec, test, coverage, windows-executable]", ci
         )
         self.assertIn("CI_REUSABLE: ${{ toJSON(inputs) != '{}' }}", ci)
-        for command in ("build_windows", "check_windows_exe", "smoke_windows", "package_release"):
+        for command in (
+            "build_windows",
+            "check_windows_exe",
+            "smoke_windows",
+            "check_update_windows",
+            "package_release",
+        ):
             self.assertIn(f"python scripts/{command}.py", ci)
+        # Published executables do not include another address for their updates.
+        self.assertNotIn("--update-origin", ci + release)
+        # Installed versions look for these files.
+        application = Release("stable", "1.2.3", APPLICATION_DISTRIBUTION)
+        for name in (application.file, application.checksums):
+            self.assertIn(name, release)
+            self.assertIn(f"dist/{name}", ci)
         # The release publishes the files that CI tested, without rebuilding them.
         self.assertIn("artifact-ids: ${{ needs.build.outputs.windows-artifact-id }}", release)
         for script in ("build_windows", "package_release"):

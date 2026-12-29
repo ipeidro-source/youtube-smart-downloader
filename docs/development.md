@@ -61,10 +61,22 @@ python scripts/validate_openspec.py
 uv run --locked python scripts/build_windows.py
 uv run --locked python scripts/check_windows_exe.py
 uv run --locked python scripts/smoke_windows.py
+uv run --locked python scripts/check_update_windows.py
 uv run --locked python scripts/package_release.py
 ```
 
-These commands do not publish anything.
+These commands do not publish anything. `check_update_windows.py` builds small temporary executables that replace themselves, correctly and with each failure, and checks that the packaged application can take the place of an earlier version.
+
+### Test the update by hand
+
+An executable built with `--update-origin` looks for new versions in a local server instead of GitHub. `check_windows_exe.py` rejects it, so it cannot be published. Change the version in `pyproject.toml` only in a temporary copy, and run `uv sync` in it before each build:
+
+```powershell
+uv run python scripts/build_windows.py --update-origin http://127.0.0.1:8765 --dist-dir <folder>
+uv run --locked python scripts/serve_update.py <new executable> <its version> --download-seconds 20
+```
+
+Start the older executable while the server runs. Set `APPDATA` and `LOCALAPPDATA` to temporary folders first, so that the test uses neither your preferences nor your cache of releases.
 
 ## Releases
 
@@ -73,6 +85,8 @@ The owner creates a `vX.Y.Z` tag that matches the version in `pyproject.toml`, t
 1. checks the tag, the version and that the commit is in `main`;
 2. runs the full CI, which builds, tests and packages the executable;
 3. checks the hashes and origin of those same files and publishes them, without rebuilding anything.
+
+Installed versions update themselves from the releases: they need the `vX.Y.Z` tag, `YouTubeSmartDownloader.exe`, `SHA256SUMS.txt` and an immutable release. Changing any of them leaves the installed versions without updates.
 
 Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv).
 

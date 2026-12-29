@@ -5,9 +5,10 @@
 Local Windows desktop acquisition application, with no backend, accounts, application database or telemetry. Media assembly/conversion is limited to producing the requested download; general-purpose media editing belongs to other tools such as MediaTrack Forge. Python 3.11+, CustomTkinter/Tkinter, uv, yt-dlp, FFmpeg/ffprobe, Deno, pytest, Ruff, mypy, PyInstaller and GitHub Actions. Linux is a secondary shared-logic testing environment, not a supported desktop distribution.
 
 ```text
-app, dialogs, tools_view, language_picker, about     interface, on the Tk thread
+app, dialogs, tools_view, app_update_view, about ... interface, on the Tk thread
  |            |
  |       managed_tools, tool_updates, tool_releases, winget    tool maintenance
+ |       app_update                                            update of the application
  |            |
 engine --- tools, tool_source                        one download job; copy of each tool in use
  |     \
@@ -37,8 +38,10 @@ The pure modules only import each other. The interface decides nothing about for
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
 | tool_source.py | Chosen source of each tool, state files, integrity and retention of managed copies |
-| tool_releases.py | yt-dlp, Deno and FFmpeg releases on GitHub: discovery, waiting period, cache, files and checksums |
+| tool_releases.py | Releases on GitHub of yt-dlp, Deno, FFmpeg and the application: discovery, waiting period, cache, files and checksums |
 | managed_tools.py | Verification, extraction, activation, rollback and alternatives to damaged copies |
+| app_update.py | Update of the executable: newer version, other instances, verification, replacement, restoration and cleaning |
+| app_update_view.py | Notice of a newer version and progress of its installation |
 | advanced_view.py | Window of the advanced settings |
 | dialogs.py | Native dialogs that report whether one is open |
 | tools.py | Active tool resolution, tool probing and impersonation |
@@ -82,15 +85,25 @@ The failure of one video is recorded and the queue continues. When YouTube limit
 | `DownloadReport` | Result of the session, with one item per video |
 | `ToolStatus`, `ToolPaths` | Result of checking a tool; the four paths fixed for a job |
 | `Source`, `SourceState`, `ManagedCopy` | Chosen copy of a tool, the previous one and the hashes of the managed ones |
-| `Release` | Version of a tool that can be downloaded from GitHub |
+| `Release` | Version of a tool, or of the application, that can be downloaded from GitHub |
 
 Requests, preferences, plans and tool states are frozen dataclasses. The report is a dictionary, because it is saved as JSON.
 
 ## Threads and cancellation
 
-Tk runs on the main thread. A download or a tool operation runs in one worker thread, and the tool check in another. They only communicate through an event queue that the window reads every 100 ms.
+Tk runs on the main thread. A download or a tool operation runs in one worker thread, the tool check in another, and the check of new versions of the application in another. The files of an earlier update are deleted in a short thread at startup. They only communicate through an event queue that the window reads every 100 ms.
 
 Each job has its own cancellation event and is never reused. `ProcessRunner` checks the event while a program runs and, when it is set, stops the whole process tree. Closing the window cancels the work and waits for the threads to finish.
+
+## Update of the application
+
+Only the Windows executable updates itself (`app_update.supported()`). Its worker downloads the new version next to the current one, compares its SHA-256 and runs it with `--smoke-test`. Then it cancels the background checks, closes the gate of the instances, asks the window to save the preferences and stop accepting actions, and renames both executables. The new version is started with `--after-update` and writes a file when its window is open; if it does not, the previous one gets its name back.
+
+A one-file executable reads its modules from its own file, so nothing can be imported between the first renaming and the end of the process or of the restoration. `app_update` imports at its beginning what it needs, and the progress window creates all its controls before.
+
+`--smoke-test <file>` and `--after-update <file>` are a contract with the versions already installed: each writes `{"status": "ok", "version": "X.Y.Z"}` completely or not at all. Do not change them, the names of the published files, the `vX.Y.Z` tags or the immutable releases. The reasons are in the Change [`update-application-from-github`](../openspec/changes/update-application-from-github/design.md).
+
+`instances.lock` has 65 bytes: a gate, which is locked while a process starts, cleans or updates, and one for each open window. Windows releases them at the end of the process.
 
 Concurrent writers to one destination are not coordinated by an interprocess archive lock.
 
@@ -120,12 +133,12 @@ In a video, the language of each track is written twice: the ISO 639-2 code for 
 - Record a video in the archive only after validating and publishing it.
 - Programs run with argument lists, without a shell, and by absolute path.
 - Ignore the personal yt-dlp configuration.
-- Download or change a tool only after the user confirms it.
+- Download or change a tool, or the application, only after the user confirms it.
 - When a program fails, the error names it without its path. The errors of FFmpeg are shown without folders or URLs.
 
 ## Persistence
 
-`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-releases.json` stores the releases found on GitHub (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/` has one folder per download (`yt-dlp`, `deno`, `ffmpeg`), each with its own `state.json` (chosen and previous source, SHA-256 of every file of each managed copy) and one folder per channel and version. The yt-dlp state of version 0.3, with a single SHA-256 per copy, is still read. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-video.txt` (whole videos and ranges), `.ytsd-audio.txt` and `.ytsd-subtitles.txt` (by video or range and requested language; the audio also by quality, with `best` at the end of the line for the best one and nothing for the most compatible one), and `download-reports/` (one report for each session, always in the destination chosen by the user). `.ytsd-archive.txt` and `.ytsd-clips.txt` of version 0.4.1 or earlier are read together with `.ytsd-video.txt`. When a video is recorded, that file is saved with every entry and only then the old ones are deleted. `.ytsd-reports/` and `download-report.json` of those versions are not used. Report schema 3; `content` says what was requested and `subtitle_files` and `audio_files` the result of each file. Archives do not distinguish other output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
+`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-releases.json` stores the releases of the tools found on GitHub (six hours), `application-release.json` the ones of the application (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/` has one folder per download (`yt-dlp`, `deno`, `ffmpeg`), each with its own `state.json` (chosen and previous source, SHA-256 of every file of each managed copy) and one folder per channel and version. The yt-dlp state of version 0.3, with a single SHA-256 per copy, is still read. `%LOCALAPPDATA%/YouTubeSmartDownloader/instances.lock` has the locks of the open windows. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-video.txt` (whole videos and ranges), `.ytsd-audio.txt` and `.ytsd-subtitles.txt` (by video or range and requested language; the audio also by quality, with `best` at the end of the line for the best one and nothing for the most compatible one), and `download-reports/` (one report for each session, always in the destination chosen by the user). `.ytsd-archive.txt` and `.ytsd-clips.txt` of version 0.4.1 or earlier are read together with `.ytsd-video.txt`. When a video is recorded, that file is saved with every entry and only then the old ones are deleted. `.ytsd-reports/` and `download-report.json` of those versions are not used. Report schema 3; `content` says what was requested and `subtitle_files` and `audio_files` the result of each file. Archives do not distinguish other output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
 
 ## Tools and distribution
 
@@ -135,6 +148,7 @@ External tools are not bundled. Each tool check resolves every tool to one absol
 
 - YouTube and yt-dlp are trusted for languages, durations and formats. A wrong label cannot be detected.
 - Tools in PATH are trusted, because the user installed them. The managed ones are checked against the SHA-256 published in the same release, which does not protect from a compromised upstream account.
+- The update of the application is checked against the SHA-256 of the same immutable release. The executable is not signed, so nothing protects from somebody who can publish a release in this repository.
 - The application is not a sandbox: yt-dlp and FFmpeg process untrusted media with the permissions of the user.
 - Impersonation changes the network characteristics that yt-dlp presents. It gives neither anonymity nor access to an account.
 - The archive proves that a download finished, not that its file still exists.

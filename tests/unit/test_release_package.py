@@ -9,6 +9,12 @@ from zipfile import ZipFile
 
 import pytest
 
+from youtube_smart_downloader.tool_releases import (
+    APPLICATION_DISTRIBUTION,
+    Release,
+    published_sha256,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = runpy.run_path(str(ROOT / "scripts/package_release.py"))
 PACKAGE_RELEASE = SCRIPT["package_release"]
@@ -40,6 +46,12 @@ def test_portable_package_preserves_final_executable_and_publishes_matching_hash
         assert hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() == digest
     assert len(checksums.read_text().splitlines()) == 3
     assert json.loads((tmp_path / "PROVENANCE.json").read_text(encoding="utf-8")) == PROVENANCE
+    # Installed versions read this file to verify their update.
+    application = Release("stable", "1.2.3", APPLICATION_DISTRIBUTION)
+    assert checksums.name == application.checksums
+    assert published_sha256(checksums.read_text(encoding="utf-8"), application.file) == [
+        hashlib.sha256(final_binary).hexdigest()
+    ]
     # sha256sum on Linux rejects CRLF, and the release workflow uses it.
     assert b"\r" not in checksums.read_bytes()
 

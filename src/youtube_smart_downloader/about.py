@@ -3,6 +3,7 @@
 import os
 import sys
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 
 import customtkinter as ctk
@@ -27,7 +28,13 @@ def license_text() -> str:
 class AboutWindow(ctk.CTkToplevel):
     """Window with the version, links and licenses of the application."""
 
-    def __init__(self, master: ctk.CTk) -> None:
+    def __init__(self, master: ctk.CTk, on_check: Callable[[], None] | None = None) -> None:
+        """Create the window.
+
+        Args:
+            master: Main window.
+            on_check: Looks for a newer version; None if the application cannot update itself.
+        """
         super().__init__(master)
         self.title(f"About {APP_NAME}")
         if os.name == "nt":
@@ -67,8 +74,19 @@ class AboutWindow(ctk.CTkToplevel):
             ctk.CTkButton(
                 links, text=label, command=lambda url=url: webbrowser.open_new_tab(url)
             ).grid(row=index // 2, column=index % 2, sticky="ew", padx=4, pady=4)
+        self.check_button = ctk.CTkButton(overview, text="Check for updates")
+        self.check_result = ctk.CTkLabel(overview, text="", wraplength=460)
+        if on_check is not None:
+            self.check_button.configure(command=on_check)
+            self.check_button.pack(pady=(14, 4))
+            self.check_result.pack()
         self.notices = ctk.CTkTextbox(licenses, wrap="word")
         self.notices.pack(fill="both", expand=True, padx=4, pady=4)
         self.notices.insert("1.0", license_text())
         self.notices.configure(state="disabled")
         ctk.CTkButton(self, text="Close", command=self.destroy).pack(pady=(0, 12))
+
+    def show_check(self, result: str, available: bool) -> None:
+        """Say what the check found, and whether another one can start."""
+        self.check_result.configure(text=result)
+        self.check_button.configure(state="normal" if available else "disabled")

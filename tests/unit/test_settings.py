@@ -155,3 +155,15 @@ def test_audio_qualities_round_trip(config: Path) -> None:
     data = settings.load()
     assert (data["audio_quality"], data["video_audio_quality"]) == ("best", "compatible")
     assert data["quality"] == "480"
+
+
+@pytest.mark.parametrize(
+    "stored,expected", [("", True), ("null", True), ("0", True), ("false", False)]
+)
+def test_startup_check_is_on_unless_it_was_turned_off(
+    config: Path, stored: str, expected: bool
+) -> None:
+    value = f'"check_for_updates": {stored}, ' if stored else ""
+    config.write_text(f'{{{value}"quality": "720"}}', encoding="utf-8")
+    data = settings.load()
+    assert data["check_for_updates"] is expected and data["quality"] == "720"

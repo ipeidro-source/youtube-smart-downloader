@@ -3,10 +3,20 @@
 ## Portable application
 
 1. Cancel active work and close YouTube Smart Downloader. Wait for any tool installation or update to finish.
-2. Delete `YouTubeSmartDownloader.exe` and any extracted release documents or shortcuts you created. There is no application installer, Windows service, scheduled task or autorun entry to remove.
+2. Delete `YouTubeSmartDownloader.exe` and any extracted release documents or shortcuts you created. If an update was interrupted, delete also `YouTubeSmartDownloader.ytsd-previous.exe` and the files `YouTubeSmartDownloader.ytsd-update-*.exe` next to it; with a renamed executable, they start with its name. There is no application installer, Windows service, scheduled task or autorun entry to remove.
 3. To remove preferences, the release cache and the record of the last tool update errors, open `%APPDATA%` in File Explorer and delete only the `YouTubeSmartDownloader` folder. Keep it if you want to preserve preferences for a later version.
 4. The tools that the application downloaded (yt-dlp, FFmpeg/ffprobe and Deno) and the record of which copies you chose are in `%LOCALAPPDATA%\YouTubeSmartDownloader`. Open `%LOCALAPPDATA%` in File Explorer and delete only that folder. Other installations of those tools are not affected. If you keep using the application, it returns to the first copy of each tool in PATH, or offers to download it.
 5. Downloaded videos, audio and subtitles are not deleted automatically. In your chosen download destination, you may separately remove `.ytsd-work`, `download-reports`, `.ytsd-video.txt`, `.ytsd-audio.txt` and `.ytsd-subtitles.txt`, and the `.ytsd-archive.txt`, `.ytsd-clips.txt`, `.ytsd-reports` and `download-report.json` of version 0.4.1 or earlier, if you no longer need them. Partial downloads cannot resume after deleting their work files. Removing the archive of the videos, the audio or the subtitles allows those downloads again; for the videos, remove also the two old files if they exist. Except `download-reports` and `.ytsd-reports`, these files may also be inside automatically created source subfolders. Preserve any media or reports you want to keep.
+
+## Recover the previous version after an interrupted update
+
+During an update, the previous version stays next to the new one as `YouTubeSmartDownloader.ytsd-previous.exe` until the new one opens. If the computer turned off at that moment and the application is missing or does not open:
+
+1. Open the folder of the application.
+2. If `YouTubeSmartDownloader.exe` is there but does not open, delete it.
+3. Rename `YouTubeSmartDownloader.ytsd-previous.exe` to `YouTubeSmartDownloader.exe`.
+
+If you had renamed the executable, both files start with your name. You can also download any version again from [GitHub Releases](https://github.com/ipeidro-source/youtube-smart-downloader/releases).
 
 ## External tools
 

@@ -84,6 +84,7 @@ module = [
     "youtube_smart_downloader.about",
     "youtube_smart_downloader.advanced_view",
     "youtube_smart_downloader.app",
+    "youtube_smart_downloader.app_update_view",
     "youtube_smart_downloader.language_picker",
     "youtube_smart_downloader.tools_view",
 ]
