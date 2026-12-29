@@ -56,14 +56,16 @@ The current process does it, in this order. `<name>` is the name of the running 
 1. Check that there is no other instance (see "Other instances").
 2. Create the file of the download in the folder of the executable, as `<name>.ytsd-update-<random>.exe`. This proves the write permission and the same volume.
 3. Download it and compare its SHA-256.
-4. Run it with `--smoke-test`. The result has to be correct and include the expected version. The limit is 60 seconds, the one of the first run of a tool.
-5. Wait for the background checks to end, because they could import modules. Close the gate of the instances and check them again. Save the preferences and import every module that the next steps need. From here, the window does not accept other actions, and a request to close it is ignored: the process always finishes step 8 or 9.
+4. Run it with `--smoke-test`. The result has to be correct and include the expected version. The limit is 60 seconds, the one of the first run of a tool. Then cancel the background checks and wait for them to end, because they could import modules during the replacement. The user can still cancel this wait.
+5. Close the gate of the instances and check them again. Save the preferences and import every module that the next steps need. From here, the window does not accept other actions, and a request to close it is ignored: the process always finishes step 8 or 9.
 6. Delete an earlier `<name>.ytsd-previous.exe`, if there is one. Rename the current executable to that name, and the new one to the original name.
 7. Start the new version with `--after-update <file>` and `PYINSTALLER_RESET_ENVIRONMENT=1`, outside `ProcessRunner`, which would stop it when the current process ends.
 8. The new version writes that file when its window is open and processing events. The current process then ends, without saving the preferences again.
 9. If the new version cannot be started, ends before or does not confirm its version within 60 seconds, restore the previous one.
 
 **Failures of steps 5 and 6.** The gate is opened, the download is deleted, the reason is explained and the window can be used again. If the preferences cannot be saved, there is only a warning, as today. No executable is left changed: if the earlier file cannot be deleted or the first renaming fails, the current executable still has its name; if the second one fails, the first one is undone.
+
+**Cancelled checks.** If the update is cancelled or fails after the background checks were cancelled, and the window continues to be used, the tool check runs again.
 
 **Restoration (step 9)**, in this order:
 
@@ -73,11 +75,11 @@ The current process does it, in this order. `<name>` is the name of the running 
 4. Delete the new one. If it is in use, the next start deletes it.
 5. Open the gate, explain the failure and let the window be used again.
 
-If step 2 or 3 of the restoration fails, the previous version is not deleted, and the message gives the names of the two files and says how to rename them.
+If step 2 or 3 of the restoration fails, the previous version is not deleted, and the message gives the names of the two files and says how to rename them. The gate is opened, and the window only lets the user read the message and close it: downloads and tool operations are not available, because it can no longer import from its file.
 
 **Retries.** An antivirus can hold a file that has just been written or run. Each renaming or deletion of this section is tried again for up to 5 seconds before it counts as failed.
 
-**Cleaning.** The application deletes `<name>.ytsd-previous.exe` and `<name>.ytsd-update-<random>.exe` only when its window is open and processing events, in every start, and after confirming if it was started with `--after-update`. It tries for up to 10 seconds, without blocking the window, because the earlier process may be ending. `--smoke-test` never cleans. Only those exact patterns, with the name of the running executable, are deleted.
+**Cleaning.** The application deletes `<name>.ytsd-previous.exe` and `<name>.ytsd-update-<random>.exe` only when its window is open and processing events, in every start, and after confirming if it was started with `--after-update`. It tries for up to 10 seconds, without blocking the window, because the earlier process may be ending. It first makes the check of step 1, and does not clean if there is another instance or it cannot be determined, because that one could be downloading an update; the next start tries again. After `--after-update`, it waits for the gate within those 10 seconds. `--smoke-test` never cleans. Only those exact patterns, with the name of the running executable, are deleted.
 
 **Interruptions.** If the computer turns off or the Windows session ends:
 
@@ -107,7 +109,7 @@ Another window of the same executable would fail after the replacement, because 
 - **`--after-update`:** it does not use the gate, which the earlier process keeps closed. It takes its own byte.
 - **`--smoke-test`:** it uses neither.
 - **No free byte:** the application says that too many windows are open and ends.
-- **The file cannot be opened or locked for another reason:** the application starts and works, but it does not update itself and explains it. Other instances cannot see it, a limit that is accepted because they would have the same problem with the same file.
+- **The file cannot be opened or locked for another reason:** the application starts and works, but it does not update itself or clean. "Update now" says that it could not check whether other windows are open, with a link to the release, and does not ask to close them. Other instances cannot see it, a limit that is accepted because they would have the same problem with the same file.
 
 The lock includes every copy of the application of the same Windows user, also in other folders. It is stricter than necessary, and simpler to explain. It does not detect the same executable opened by another Windows user from a shared folder; `docs/usage.md` says it.
 

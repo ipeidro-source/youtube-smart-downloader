@@ -101,8 +101,12 @@ The system SHALL replace its executable only after the user chooses "Update now"
 - **THEN** the incomplete file is deleted, the reason is shown and the current version continues.
 
 #### Scenario: Another instance
-- **WHEN** the same Windows user has another instance of the application open, or it cannot be determined
+- **WHEN** the same Windows user has another instance of the application open
 - **THEN** nothing is replaced and the user is asked to close the other windows and try again.
+
+#### Scenario: Other instances unknown
+- **WHEN** the application cannot determine whether another instance is open
+- **THEN** nothing is replaced, and it explains it and offers to open the release page.
 
 #### Scenario: Opened during the replacement
 - **WHEN** the user opens the application while its executable is being replaced
@@ -133,10 +137,10 @@ The system SHALL keep the previous executable until the new version confirms tha
 
 #### Scenario: Restoration fails
 - **WHEN** the previous executable cannot get its original name back
-- **THEN** it is not deleted, and the message names the files and explains how to rename them.
+- **THEN** it is not deleted, the message names the files and explains how to rename them, and the window can only be closed.
 
 #### Scenario: Leftovers
-- **WHEN** the window of the application is open and files of an earlier update of the same executable remain in its folder
+- **WHEN** the window of the application is open and files of an earlier update of the same executable remain in its folder, and no other instance is open
 - **THEN** they are deleted if they are not in use, and no other file is deleted.
 
 #### Scenario: Interrupted before the confirmation
