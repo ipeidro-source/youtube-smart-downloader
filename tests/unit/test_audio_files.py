@@ -237,6 +237,82 @@ def test_same_bitrate() -> None:
     assert chosen(formats, "es", audio_quality=BEST_AUDIO) == "opus"
 
 
+@pytest.mark.parametrize("only_audio", [True, False])
+@pytest.mark.parametrize("quality", [COMPATIBLE_AUDIO, BEST_AUDIO])
+@pytest.mark.parametrize("language", ["es", "auto", "original"])
+def test_compressed_dynamic_range_is_only_the_last_option(
+    language: str, quality: str, only_audio: bool
+) -> None:
+    def select(*formats: Any) -> str | None:
+        return chosen(list(formats), language, only_audio=only_audio, audio_quality=quality)
+
+    normal = track("140", "es", abr=128)
+    drc = track("140-drc", "es", abr=130)
+    assert select(normal, drc) == select(drc, normal) == "140"
+    # Before the preferred codec.
+    opus = track("251", "es", "opus", abr=100)
+    assert select(opus, drc) == select(drc, opus) == "251"
+    # If all of them have it, the quality decides.
+    assert select(drc) == "140-drc"
+    opus_drc = track("251-drc", "es", "opus", abr=141)
+    expected = "140-drc" if quality == COMPATIBLE_AUDIO else "251-drc"
+    assert select(drc, opus_drc) == select(opus_drc, drc) == expected
+    # A normal track in a format without a file is not an option for only the audio.
+    surround = track("380", "es", "ec-3", abr=384)
+    assert select(surround, drc) == ("140-drc" if only_audio else "380")
+
+
+@pytest.mark.parametrize("only_audio", [True, False])
+@pytest.mark.parametrize("quality", [COMPATIBLE_AUDIO, BEST_AUDIO])
+def test_dynamic_range_goes_after_the_language_the_marker_and_the_preference(
+    quality: str, only_audio: bool
+) -> None:
+    def select(formats: list[Any], language: str) -> str | None:
+        return chosen(formats, language, only_audio=only_audio, audio_quality=quality)
+
+    drc = track("140-drc", "es", language_preference=10)
+    formats = [drc, track("en", "en", abr=256, language_preference=-1)]
+    for language in ("es", "original", "auto"):
+        assert select(formats, language) == "140-drc"
+    # Neither does another track of the same language replace the only original one.
+    formats = [drc, track("140", "es", abr=256, language_preference=5)]
+    assert select(formats, "original") == select(formats, "auto") == "140-drc"
+    assert select(formats, "es") == "140"
+    original = select_audio(formats, "original", only_audio=only_audio, audio_quality=quality)
+    assert original.verified
+
+
+def test_dynamic_range_of_the_audio_of_a_video() -> None:
+    formats = [track("140", "es"), track("140-drc", "es", abr=130), track("en-drc", "en")]
+    plan = resolve_tracks({"formats": formats}, Preferences(audio_languages=("es", "en")))
+    assert [x.format_id for x in plan.audios] == ["140", "en-drc"]
+    assert not plan.missing_audio
+
+
+@pytest.mark.parametrize(
+    "values,marked",
+    [
+        ({"format_id": "251-drc"}, True),
+        ({"format_id": "251-drc-1"}, True),
+        ({"format_id": "251-DRC"}, True),
+        ({"format_note": "DRC"}, True),
+        ({"format_note": "Spanish original (default), medium, DRC"}, True),
+        ({"format_note": "medium,drc , low"}, True),
+        ({"format_id": "251-drcx"}, False),
+        ({"format_id": "xdrc-1"}, False),
+        ({"format_id": "251_drc"}, False),
+        ({"format_note": "medium, DRCX"}, False),
+        ({"format_note": "no DRC"}, False),
+        ({"format_note": None}, False),
+        ({}, False),
+    ],
+)
+def test_marks_of_a_compressed_dynamic_range(values: Any, marked: bool) -> None:
+    candidate = {**track("251", "es", "opus", abr=141), **values}
+    selected = chosen([track("normal", "es", "opus"), candidate], "es")
+    assert selected == ("normal" if marked else candidate["format_id"])
+
+
 def test_default_qualities_are_the_ones_before_the_choice() -> None:
     assert Preferences().audio_quality == COMPATIBLE_AUDIO
     assert Preferences().video_audio_quality == BEST_AUDIO
@@ -457,6 +533,25 @@ def test_equal_and_unknown_bitrates(first: Any, second: Any, ending: str) -> Non
         assert chosen(formats, "es", audio_quality=quality) == ("b" if ending else "a")
 
 
+@pytest.mark.parametrize("quality", [COMPATIBLE_AUDIO, BEST_AUDIO])
+@pytest.mark.parametrize(
+    "requests", [x for size in (1, 2) for x in permutations(("es", "original"), size)]
+)
+def test_name_without_ending_is_of_the_track_without_compressed_dynamic_range(
+    job: Job, tmp_path: Path, requests: tuple[str, ...], quality: str
+) -> None:
+    job.metadata["formats"] = [
+        track("140", "es", abr=128),
+        track("140-drc", "es", abr=130, language_preference=10),
+    ]
+    prefs = replace(PREFS, audio_quality=quality)
+    # In one session, and then in several.
+    for folder, sessions in (("one", [requests]), ("several", [(x,) for x in requests])):
+        for session in sessions:
+            job.download(tmp_path / folder, replace(prefs, audio_languages=session))
+        assert files(tmp_path / folder) == {f"{STEM}.{NAMES[x]}" for x in requests}
+
+
 def test_existing_file_with_an_ending_is_kept(job: Job, tmp_path: Path) -> None:
     job.metadata["formats"] = three_tracks()
     existing = tmp_path / f"{STEM}.es.original.m4a"
@@ -506,10 +601,11 @@ def test_one_recording_offered_in_several_ways_gives_one_file(job: Job, tmp_path
 def test_a_track_has_one_name_with_any_quality_and_request() -> None:
     # Every combination of what decides the name, for three tracks.
     kinds = [
-        track("", "es", codec, abr=abr, language_preference=preference)
+        track("", "es", codec, abr=abr, language_preference=preference, format_note=note)
         for codec in ("mp4a.40.2", "opus")
         for abr in (64, 128)
         for preference in (-1, 5, 10, 20)
+        for note in ("", "DRC")
     ]
     for offered in product(kinds, repeat=3):
         formats = [{**x, "format_id": str(i)} for i, x in enumerate(offered)]

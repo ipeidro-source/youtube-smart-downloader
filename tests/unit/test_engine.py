@@ -365,10 +365,9 @@ def test_invalid_staged_result_is_regenerated(
     engine: DownloadEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(engine, "_run", fake_download)
-    monkeypatch.setattr(engine, "_verify_media", Mock(side_effect=RuntimeError("truncated")))
-    assert engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))[
-        "failed"
-    ]
+    monkeypatch.setattr(engine, "_verify_media", Mock(side_effect=Cancelled()))
+    with pytest.raises(Cancelled):
+        engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
     verify = Mock(side_effect=[RuntimeError("truncated"), None])
     monkeypatch.setattr(engine, "_verify_media", verify)
     assert engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))[

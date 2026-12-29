@@ -62,7 +62,7 @@ Add languages with the search box, by name or code. **Up** and **Down** change t
 | Original / default | The track that YouTube marks as original. Without a mark, its default one, reported as unverified |
 | Automatic | The one that yt-dlp prefers, reported as unverified |
 
-If several tracks fit, the [quality of the audio](#choose-quality-and-format) decides. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio**, in the [advanced settings](#advanced-settings), decides: **Skip video** or **Use original/default**.
+If several tracks fit, the [quality of the audio](#choose-quality-and-format) decides. A track with a compressed dynamic range (DRC), which makes quiet and loud sounds more alike, is only used if no other one fits. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio**, in the [advanced settings](#advanced-settings), decides: **Skip video** or **Use original/default**.
 
 The languages come from the labels of YouTube. The application does not listen to the audio, so it cannot detect a wrong label.
 
@@ -73,7 +73,7 @@ Select **Audio only** in **What to download**. Each available language is saved 
 - **Quality:** the audio is copied as YouTube delivers it, and never converted to MP3 or another format. The log and the report say the codec and the bitrate.
   - **Most compatible (M4A)**, by default: `.m4a` if the language exists in AAC, which more devices play, and `.opus` if it only exists in Opus.
   - **Best quality:** the track with the highest bitrate, as `.opus` or `.m4a`. In some videos it is the same M4A.
-- **Two tracks with the same language:** if "Original / default" or "Automatic" gives another track than the language, both are saved. The one with the highest bitrate keeps the normal name, and the other one ends in `.original` or `.automatic`: `Title [id].es.m4a` and `Title [id].es.original.m4a`. The name depends on the tracks of the video, so a single file can also have that ending. It has none if the name is already different, as in `.es.m4a` and `.es.opus`.
+- **Two tracks with the same language:** if "Original / default" or "Automatic" gives another track than the language, both are saved. The one with the highest bitrate, without DRC if possible, keeps the normal name, and the other one ends in `.original` or `.automatic`: `Title [id].es.m4a` and `Title [id].es.original.m4a`. The name depends on the tracks of the video, so a single file can also have that ending. It has none if the name is already different, as in `.es.m4a` and `.es.opus`.
 - **If a language is missing or fails**, the others are saved. The log and the report say which one and why. If none of them exists, **If no requested audio** decides, as in a video.
 - **A file that already exists** is not changed or requested again.
 - **The record of the downloaded audio** is separate from the one of the videos: you can download the audio of a video that you already have, and the reverse. It works by language and quality, so adding a language only downloads that one, and with the other quality only the tracks that are different are downloaded, next to the files that you have. A file that you moved or deleted is not downloaded again. See [Download something again](#download-something-again).
@@ -211,6 +211,8 @@ Version 0.4.2 and earlier ones do not have this function: download the new versi
 | The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** in **Advanced settings** |
 | "FFmpeg could not process the media" | The message includes the reason. With "unknown timestamp", YouTube offered that quality only in a format that cannot always be merged: choose a lower quality |
 | "A part of the media could not be downloaded" | The result would have a gap, so it is not saved. Repeat the download with the same folder and options. If it keeps failing, choose a lower quality |
+| "The final file appears incomplete", or another error about the final file | The result is not valid, so it is not saved. Repeat the download: its video and audio are requested again. If it always fails, each attempt downloads everything again |
+| "Could not delete the incomplete media of the previous attempt" | Close the programs that use files of the download folder and repeat the download, which starts again from the beginning |
 | "Not available in a supported format" | With **Audio only**, YouTube offers that language neither in AAC nor in Opus. Download the video instead |
 | "This video has no ... subtitles" | The message lists the published languages. Check the requested variant, or allow automatic subtitles if the message mentions them |
 | "already exists" | Move or rename that file; the finished work is reused on the next attempt |
