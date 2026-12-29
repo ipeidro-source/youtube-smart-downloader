@@ -70,4 +70,4 @@ When video or audio is downloaded, the system SHALL produce approximate fast-cut
 
 #### Scenario: Several fragments
 - **WHEN** several ranges of the same video are requested
-- **THEN** each one is produced independently and, in a video download, archived independently.
+- **THEN** each one is produced and archived independently.
