@@ -95,7 +95,8 @@ class WorkflowTests(unittest.TestCase):
         # All in the command that creates the release: an immutable one accepts no more files.
         command = release.split("gh release create ")[1]
         self.assertTrue(command.startswith('"$TAG" --target "$GITHUB_SHA" '))
-        self.assertEqual(set(command.splitlines()[-1].split()), names)
+        files = command.split("\n      - name: ")[0]
+        self.assertEqual(set(files.splitlines()[-1].split()), names)
         for change in ("gh release upload", "gh release edit", "--draft", "--prerelease"):
             self.assertNotIn(change, release)
 
@@ -109,6 +110,14 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("\npermissions:\n  contents: read\n", text)
         self.assertIn("needs: [validate, build]", publish)
         self.assertNotRegex(publish, r"\n    if:|continue-on-error|always\(\)")
+
+    def test_only_the_button_starts_a_release(self) -> None:
+        release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        triggers = release.split("\non:\n")[1].split("\npermissions:\n")[0]
+        self.assertEqual(re.findall(r"^  (\w+):", triggers, re.MULTILINE), ["workflow_dispatch"])
+        self.assertIn("group: release\n  cancel-in-progress: false\n", release)
+        steps = re.findall(r"python scripts/check_release\.py (\S+)", release)
+        self.assertEqual(steps, ["validate", "recheck", "verify-tag"])
 
     def test_release_never_puts_the_entered_version_in_a_command(self) -> None:
         release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
