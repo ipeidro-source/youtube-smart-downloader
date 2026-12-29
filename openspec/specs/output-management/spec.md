@@ -34,14 +34,14 @@ The system SHALL support a user-selected destination and optional source-named s
 - **THEN** its name starts with its position with at least three digits, such as `001 - `.
 
 ### Requirement: Publication and archive
-The system SHALL protect existing destination media from overwrite and record successful archive entries only after validation and publication.
+The system SHALL protect existing destination files from overwrite and, when the video is downloaded, record successful archive entries only after validation and publication.
 
 #### Scenario: Existing file
 - **WHEN** the intended output already exists
 - **THEN** existing user media is not overwritten.
 
 #### Scenario: Archived video
-- **WHEN** a whole-video identity is already archived
+- **WHEN** a video is requested and its whole-video identity is already archived
 - **THEN** it is not claimed as a new download.
 
 #### Scenario: Distinct fragment
@@ -77,12 +77,16 @@ The system SHALL protect existing destination media from overwrite and record su
 - **THEN** its partial work is deleted; if that is not possible, the video still counts as downloaded and a warning is shown.
 
 #### Scenario: Archived entry of a queue
-- **WHEN** an entry of a playlist or TXT queue is already archived in its folder
+- **WHEN** videos are requested and an entry of a playlist or TXT queue is already archived in its folder
 - **THEN** it is reported as archived without requesting the video.
 
 #### Scenario: Missing subtitle
 - **WHEN** a video is published without a subtitle that could not be downloaded
-- **THEN** it is archived like any other video, and the warning says that another folder is needed to download it again.
+- **THEN** it is archived like any other video, and the warning recommends repeating the same source later with the same folder and "Subtitles only".
+
+#### Scenario: Other content
+- **WHEN** something other than the video is requested, such as only its subtitles
+- **THEN** this archive neither prevents it nor changes.
 
 ### Requirement: Session reports
 The system SHALL retain local session reports and a latest-report copy, distinguishing downloaded, archived, omitted, failed and cancelled outcomes and recording selected/missing tracks and diagnostic metadata where available.

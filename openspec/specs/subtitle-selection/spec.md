@@ -26,7 +26,7 @@ The system SHALL select matching requested subtitle languages, prefer published 
 - **THEN** live chat is not selected as a subtitle track.
 
 #### Scenario: No subtitles requested
-- **WHEN** no subtitle language is selected
+- **WHEN** the video is downloaded and no subtitle language is selected
 - **THEN** the video is downloaded without subtitles, even if they exist.
 
 #### Scenario: Exact variant first
@@ -50,7 +50,7 @@ The system SHALL select matching requested subtitle languages, prefer published 
 - **THEN** both selections are applied independently.
 
 ### Requirement: Embedded subtitles
-The system SHALL embed selected available subtitles as selectable tracks, preserving selection order, without publishing subtitle sidecars or marking tracks forced.
+When the video is downloaded, the system SHALL embed selected available subtitles as selectable tracks, preserving selection order, without publishing subtitle sidecars or marking tracks forced.
 
 #### Scenario: MKV subtitles
 - **WHEN** an MKV is produced with subtitles
@@ -72,16 +72,20 @@ The system SHALL embed selected available subtitles as selectable tracks, preser
 - **WHEN** subtitles are selected
 - **THEN** the log and the report state whether each one is published or automatic.
 
+#### Scenario: Subtitle files
+- **WHEN** only the subtitles are requested
+- **THEN** they are saved as files, as `subtitle-files` describes, and nothing is embedded.
+
 ### Requirement: Subtitle rate limit
 The system SHALL request a subtitle again once, after the configured wait, when YouTube rejects it because of too many requests.
 
 #### Scenario: Temporary limit
 - **WHEN** a subtitle is answered with HTTP 429 and the request after the wait succeeds
-- **THEN** the video includes that subtitle, in the selected order.
+- **THEN** that subtitle is obtained; in a video download, the video includes it in the selected order.
 
 #### Scenario: Persistent limit
 - **WHEN** the second request is also answered with HTTP 429
-- **THEN** the video is published without that subtitle, and its following subtitles are requested once, without waiting.
+- **THEN** the following subtitles of that video are requested once, without waiting; in a video download, the video is published without the ones not obtained.
 
 #### Scenario: Next video after a persistent limit
 - **WHEN** a subtitle of a later video of the queue is answered with HTTP 429
@@ -94,3 +98,7 @@ The system SHALL request a subtitle again once, after the configured wait, when 
 #### Scenario: Subtitles already downloaded
 - **WHEN** a compatible retry finds subtitles downloaded by the previous attempt
 - **THEN** they are not requested again.
+
+#### Scenario: Only the subtitles
+- **WHEN** only the subtitles are requested and YouTube does not deliver any subtitle of a video because of a persistent limit
+- **THEN** the list stops, as `subtitle-files` describes.

@@ -52,3 +52,9 @@ The behavior is in its own Specification, `subtitle-files`, instead of adding ex
 - The window sends the choice to the engine as one more value of the preferences of the session, but the settings file does not store it.
 - `publish_file` already fails instead of overwriting. If the file appears between the check and the publication, the language is also reported as already in the folder.
 - A text without cues produces an empty file. It is not published, and the reason says so.
+
+## Implementation notes
+
+- yt-dlp tests some formats by requesting a part of them, even with `--skip-download`. The inspection for "Subtitles only" and every subtitle request use `--no-check-formats`, so that no media is requested.
+- The text of a cue after a blank line was lost when a fragment was clipped, also in a video download. Now only the times of the next cue end it.
+- After the manual check, the owner asked for an archive of subtitles that works like the others. It replaces the decision "No archive" and is defined in [#92](https://github.com/ipeidro-source/youtube-smart-downloader/issues/92).

@@ -146,8 +146,8 @@ The system SHALL try a request that YouTube blocks once more after the configure
 - **THEN** that entry is reported as failed, and the following ones are not requested and are reported as not processed.
 
 #### Scenario: Repeated list
-- **WHEN** the user repeats a stopped list later with the same folder and options
-- **THEN** the videos already downloaded are skipped and the others are processed.
+- **WHEN** the user repeats a stopped list of videos later with the same folder and options
+- **THEN** the videos already downloaded are skipped and the others are processed. With only the subtitles, `subtitle-files` describes the repetition.
 
 ### Requirement: Pace of a queue
 The system SHALL pause for the configured time between the entries of a queue that need requests to YouTube.

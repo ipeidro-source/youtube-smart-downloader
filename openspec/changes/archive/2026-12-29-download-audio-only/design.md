@@ -60,3 +60,10 @@ The file only gets its language code. In a video, the full label is the title of
 - FFmpeg copies the downloaded file to its final container, also when it is already M4A: YouTube delivers fragmented files.
 - The progress of a video with several languages must not go back when the next one starts.
 - The work folder needs an identity different from the one of the video, so that their partial files are never mixed.
+
+## Implementation notes
+
+- If the track marked as original only has an unsupported codec, "Original" counts as missing. Another language does not replace it.
+- If two requests give the same file and only one of them is archived, the file is downloaded unless it is in the folder, because the archive does not say which track was obtained.
+- An archived language that the video no longer offers counts as archived, not as missing.
+- The owner accepted the manual check without playing the files on a phone.
