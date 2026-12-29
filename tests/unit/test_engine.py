@@ -262,7 +262,9 @@ def test_cancelled_before_start_never_fetches_metadata(
     with pytest.raises(Cancelled):
         engine.download(URL, tmp_path, False, mp4_preferences(playlist_subfolder=False))
     mocked(engine._metadata).assert_not_called()
-    assert json.loads((tmp_path / "download-report.json").read_text())["state"] == "cancelled"
+    assert engine.report
+    saved = json.loads(Path(engine.report["report_path"]).read_text(encoding="utf-8"))
+    assert saved["state"] == "cancelled"
 
 
 def test_cancel_keeps_previous_results_and_session_reports(
@@ -279,10 +281,11 @@ def test_cancel_keeps_previous_results_and_session_reports(
     engine.progress = lambda *args: engine.cancel()
     with pytest.raises(Cancelled):
         engine.download(URL, tmp_path, True, mp4_preferences(playlist_subfolder=False))
-    report = json.loads((tmp_path / "download-report.json").read_text(encoding="utf-8"))
+    assert engine.report
+    first_path = Path(engine.report["report_path"])
+    report = json.loads(first_path.read_text(encoding="utf-8"))
     assert report["state"] == "cancelled" and len(report["downloaded"]) == 1
-    first_path = Path(report["report_path"])
-    # A new job preserves the cancelled session, even though latest is replaced.
+    # A new job preserves the report of the cancelled session.
     other = DownloadEngine(Mock(), Mock())
     monkeypatch.setattr(other, "missing_tools", lambda: ["fixture"])
     with pytest.raises(RuntimeError):
@@ -434,7 +437,7 @@ def test_txt_queue_has_one_ordered_report_and_numbered_outputs(
     assert [item["url"] for item in report["items"]] == links
     assert (tmp_path / "001 - Sample [abcdefghijk].mp4").exists()
     assert (tmp_path / "002 - Sample [12345678901].mp4").exists()
-    assert len(list((tmp_path / ".ytsd-reports").glob("*.json"))) == 1
+    assert len(list((tmp_path / "download-reports").iterdir())) == 1
     assert mocked(engine.progress).call_args.args == (2, 2, "100%")
 
 
@@ -498,7 +501,10 @@ def test_subfolder_follows_input_name_for_all_sources(
     assert len(report["downloaded"]) == 1
     assert Path(report["items"][0]["output"]).parent == destination
     assert (destination / ".ytsd-archive.txt").is_file()
-    assert (destination / "download-report.json").is_file()
+    assert Path(report["report_path"]).parent == tmp_path / "download-reports"
+    assert [path.name for path in tmp_path.rglob("*report*.json")] == [
+        Path(report["report_path"]).name
+    ]
     assert not (tmp_path / name / name).exists()
     assert not list(destination.glob("*/Sample [abcdefghijk].mp4"))
     if not enabled:

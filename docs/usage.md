@@ -136,13 +136,14 @@ At the end, a summary counts the downloaded, already archived, skipped and faile
 | `Title [id].mkv` | The result. Lists add the position (`001 - `) and fragments the range |
 | `Title [id].es.m4a`, `Title [id].es.opus` | The audio of a language, only with **Audio only** |
 | `Title [id].es.srt` | A subtitle, only with **Subtitles only** |
-| `download-report.json` | Details of the last session: tracks included, missing languages and errors |
-| `.ytsd-reports/` | The report of every session |
+| `download-reports/` | One report for each session, with the date and time of its start in the name: tracks included, missing languages and errors |
 | `.ytsd-archive.txt`, `.ytsd-clips.txt` | Videos and fragments already downloaded to this folder |
 | `.ytsd-audio.txt` | Audio already downloaded to this folder with **Audio only**, by language |
 | `.ytsd-work/` | Partial work, deleted when each video finishes |
 
-With **Create a subfolder for the source**, the results go to a folder with the name of the video, playlist or TXT file.
+With **Create a subfolder for the source**, the results go to a folder with the name of the video, playlist or TXT file. The reports stay in `download-reports`, in the destination folder that you chose.
+
+Version 0.4.1 and earlier ones saved the reports in `.ytsd-reports/`, with a copy of the last one in `download-report.json`. The application does not use, change or delete those files any more; you can delete them if you do not need them.
 
 ### Download something again
 

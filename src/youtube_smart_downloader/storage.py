@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
 from .requests import TimeRange
 
+_REPORTS_FOLDER = "download-reports"
+
 
 class DownloadReport(TypedDict):
-    """Result of a job, as saved in download-report.json."""
+    """Result of a job, as saved in the report of its session."""
 
     schema_version: int
     impersonation: NotRequired[str]
@@ -46,14 +49,26 @@ def atomic_text(path: Path, text: str) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def create_report_file(directory: Path, started: datetime) -> Path:
+    """Create the empty report of a session, without using the name of any existing file."""
+    folder = directory / _REPORTS_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"download-report {started:%Y-%m-%d %H-%M-%S}"
+    path = folder / f"{name}.json"
+    number = 1
+    while True:
+        try:
+            path.touch(exist_ok=False)
+            return path
+        except FileExistsError:
+            number += 1
+            path = folder / f"{name} ({number}).json"
+
+
 def write_report(report: DownloadReport) -> None:
-    """Save the report in its job folder and in the download folders."""
+    """Replace the report of the session with its current content."""
     text = json.dumps(report, indent=2, ensure_ascii=False)
     atomic_text(Path(report["report_path"]), text)
-    root = Path(report["report_path"]).parents[1]
-    if root != Path(report["directory"]):
-        atomic_text(root / "download-report.json", text)
-    atomic_text(Path(report["directory"]) / "download-report.json", text)
 
 
 def publish_file(source: Path, destination: Path) -> None:
