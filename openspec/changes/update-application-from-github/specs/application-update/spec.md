@@ -36,7 +36,15 @@ The system SHALL announce a newer version in a modal notice with the installed a
 
 #### Scenario: When it is shown
 - **WHEN** the startup check finds a newer version
-- **THEN** the notice is shown once in that session, before the update notice and the offer of the tools, when no download, tool operation or other dialog is active.
+- **THEN** the notice is shown once in that session, when no download, tool operation or other dialog is active.
+
+#### Scenario: Order with the notices of the tools
+- **WHEN** there are also updates of the tools or an offer to switch to managed copies
+- **THEN** they wait for the result of the check of the application, for 20 seconds at most, and are shown after its notice if there is a newer version.
+
+#### Scenario: Missing or damaged tools
+- **WHEN** a dialog about missing or damaged tools is needed
+- **THEN** it is shown without waiting for the check of the application, whose notice is shown afterwards.
 
 #### Scenario: Later
 - **WHEN** the user chooses "Later" or closes the notice
@@ -93,8 +101,20 @@ The system SHALL replace its executable only after the user chooses "Update now"
 - **THEN** the incomplete file is deleted, the reason is shown and the current version continues.
 
 #### Scenario: Another instance
-- **WHEN** another instance of the application is open, or it cannot be determined
+- **WHEN** the same Windows user has another instance of the application open, or it cannot be determined
 - **THEN** nothing is replaced and the user is asked to close the other windows and try again.
+
+#### Scenario: Opened during the replacement
+- **WHEN** the user opens the application while its executable is being replaced
+- **THEN** it says that an update is in progress and ends, and the update is not affected.
+
+#### Scenario: Closing during the replacement
+- **WHEN** the user tries to close the window after the replacement has begun
+- **THEN** the window stays until the new version confirms or the previous one is restored.
+
+#### Scenario: Preferences
+- **WHEN** the replacement is going to begin
+- **THEN** the current preferences are saved, and the earlier process does not save them again after the new version opens.
 
 ### Requirement: Recovery of the previous version
 The system SHALL keep the previous executable until the new version confirms that its window is open, and restore it under its original name if that does not happen.
@@ -104,17 +124,21 @@ The system SHALL keep the previous executable until the new version confirms tha
 - **THEN** the earlier process ends and the previous executable is deleted, at the latest when the application is opened again.
 
 #### Scenario: New version not confirmed
-- **WHEN** the new version ends or does not confirm within 60 seconds after the replacement
-- **THEN** it is stopped, the previous executable gets its original name back, the failure is explained and the earlier window can still be used.
+- **WHEN** the new version cannot be opened, ends or does not confirm its version within 60 seconds after the replacement
+- **THEN** it is stopped with all its processes, the previous executable gets its original name back, the failure is explained and the earlier window can still be used.
 
 #### Scenario: Replacement fails
-- **WHEN** the new file cannot get the name of the executable
-- **THEN** the current executable gets its original name back and the failure is explained.
+- **WHEN** the current executable cannot be renamed, or the new one cannot get its name, after trying for 5 seconds
+- **THEN** the current executable keeps its original name, the download is deleted and the failure is explained.
 
 #### Scenario: Restoration fails
 - **WHEN** the previous executable cannot get its original name back
-- **THEN** it is not deleted, and the message names it and explains how to rename it.
+- **THEN** it is not deleted, and the message names the files and explains how to rename them.
 
 #### Scenario: Leftovers
-- **WHEN** the application starts and files of an earlier update of the same executable remain in its folder
+- **WHEN** the window of the application is open and files of an earlier update of the same executable remain in its folder
 - **THEN** they are deleted if they are not in use, and no other file is deleted.
+
+#### Scenario: Interrupted before the confirmation
+- **WHEN** the computer turns off after the replacement and before the new version confirms
+- **THEN** the previous executable remains in the folder until the window of the new version opens.

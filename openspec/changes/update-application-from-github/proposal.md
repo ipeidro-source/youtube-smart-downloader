@@ -24,8 +24,8 @@ Approving this Change approves them. The reasons are in `design.md`.
 |---|---|
 | Waiting period | None. The three days of the external tools do not apply to the application, so a correction arrives at once |
 | "Later" | The notice appears again at the next start. There is no "skip this version" |
-| Order of the notices | The one of the application goes before the ones of the tools, because updating restarts it |
-| Several windows of the application open | It does not update; it asks the user to close the others |
+| Order of the notices | The one of the application goes before the update notice of the tools and the offer of managed copies, because updating restarts it. The dialogs of missing or damaged tools do not wait |
+| Several windows of the application open | It does not update; it asks the user to close the others. If the user opens the application while it is being replaced, it says so and ends |
 | Renamed executable | The new version keeps the name and folder that the user chose |
 | Folder without write permission | It explains it and links to the release. It never asks for administrator permission |
 | Documents extracted from the ZIP | They are not updated. The executable includes the current license, and About links to the privacy policy |
@@ -42,7 +42,7 @@ Approving this Change approves them. The reasons are in `design.md`.
 
 ## Impact
 
-- New modules `app_update.py` (logic) and `app_update_view.py` (notice). Changes in `app.py`, `about.py`, `advanced_view.py`, `settings.py`, `tool_releases.py`, `processes.py`, `scripts/smoke_windows.py` and the Windows job of the CI. No new dependencies.
+- New modules `app_update.py` (logic) and `app_update_view.py` (notice). Changes in `app.py`, `about.py`, `advanced_view.py`, `settings.py`, `tool_releases.py`, `processes.py`, `scripts/smoke_windows.py`, `scripts/build_windows.py`, `scripts/check_windows_exe.py` and the Windows job of the CI. New `scripts/check_update_windows.py`. No new dependencies.
 - Every user of the executable contacts the GitHub API at startup, also the ones who use their own tools, unless they turn the check off.
 - `docs/product-requirements.md` changes together with this proposal. The implementation updates `docs/PRIVACY.md`, `docs/UNINSTALL.md`, `docs/architecture.md`, `docs/development.md`, `docs/usage.md`, `docs/status.md` and `README.md`.
 - Version 0.4.2 and earlier ones do not have this function: they are updated by hand once.
@@ -59,7 +59,8 @@ Approving this Change approves them. The reasons are in `design.md`.
 
 - Nothing is downloaded or replaced without confirmation.
 - The names of the published files, `SHA256SUMS.txt`, the `vX.Y.Z` tag and immutable releases become a contract that installed versions depend on.
-- The options `--smoke-test` and `--after-update` of the executable become a contract too: an older version uses them to start a newer one.
+- The options `--smoke-test` and `--after-update` of the executable become a contract too: an older version uses them to start a newer one. `design.md` defines them completely.
+- The published executable has no way to change where the updates come from.
 
 ## Acceptance Criteria
 
@@ -73,8 +74,9 @@ Approving this Change approves them. The reasons are in `design.md`.
 
 ## Tests
 
-- **Unit**, with a local server and synthetic files: eligible and rejected releases; the highest version; cache and manual check; checksum, size and version errors; cancellation; full disk; folder without permission; another instance; failure of each renaming; a new process that ends, does not answer or confirms; the restoration; cleaning of leftovers without touching other files; and the setting. One test checks that no module is imported between the replacement and the end of the process.
-- **Windows in CI**, with the packaged executable: a new script, `scripts/check_update_windows.py`, runs a copy of it to keep the file in use, replaces that copy with another one through the code of the application, and waits for its confirmation. It repeats it with a file that does not start, and checks that the previous one is restored.
+- **Unit**, with a local server and synthetic files: eligible and rejected releases; the highest version; cache and manual check; the order of the notices, also with missing tools, a slow check and a failed one; checksum, size and version errors; cancellation; full disk; folder without permission; the gate, another instance, no free byte and an unusable lock file; each failure of the replacement and of the restoration, with its retries; an earlier previous version that remains; the content of the two files of the contract; cleaning only after the window is open and without touching other files; closing during the replacement; and the setting.
+- **Unit, in a new process:** no module is imported between the first renaming and the end of the process or of the restoration.
+- **Windows in CI**, with packaged executables: one that replaces itself correctly, the restoration when the new one does not start, ends or does not confirm, and the packaged application as the new version. `design.md` has the details.
 - Ruff, mypy, pytest and OpenSpec validation.
 - **Manual, by the owner on Windows**, with two test executables that use a local server and are never published: a correct update, "Later", a cancelled download, a folder without write permission, another window open and a new version that does not start.
 
