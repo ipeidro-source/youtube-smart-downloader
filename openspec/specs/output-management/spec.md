@@ -46,14 +46,14 @@ The system SHALL protect existing destination files from overwrite and, when the
 
 #### Scenario: Distinct fragment
 - **WHEN** a whole video is archived but a fragment is requested
-- **THEN** the whole-video archive does not skip the fragment.
+- **THEN** the entry of the whole video does not skip the fragment, nor the reverse, nor the one of another fragment.
 
 #### Scenario: Different variant
-- **WHEN** an archived identity is requested with different track or quality preferences
+- **WHEN** an archived video identity is requested with different track or quality preferences
 - **THEN** archive eligibility still depends on video identity or normalized range, not variant.
 
 #### Scenario: Archived file absent
-- **WHEN** an identity is present in the applicable destination archive but its previously downloaded file is missing or changed
+- **WHEN** an identity is present in the archive of videos of the destination but its previously downloaded file is missing or changed
 - **THEN** the archive still prevents a new download; it does not certify the existence or integrity of that file.
 
 #### Scenario: Existing file and retry
@@ -89,7 +89,7 @@ The system SHALL protect existing destination files from overwrite and, when the
 - **THEN** this archive neither prevents it nor changes.
 
 ### Requirement: Session reports
-The system SHALL retain local session reports and a latest-report copy, distinguishing downloaded, archived, omitted, failed and cancelled outcomes and recording selected/missing tracks and diagnostic metadata where available.
+The system SHALL keep one report file for each session in a visible folder of the destination, never overwrite or delete the report of another session, and distinguish downloaded, archived, omitted, failed and cancelled outcomes and record selected/missing tracks and diagnostic metadata where available.
 
 #### Scenario: Interrupted session
 - **WHEN** a session is cancelled after completed entries
@@ -99,9 +99,25 @@ The system SHALL retain local session reports and a latest-report copy, distingu
 - **WHEN** a report cannot be written
 - **THEN** the error is surfaced rather than claiming successful persistence.
 
+#### Scenario: Several sessions
+- **WHEN** three sessions end with the same destination, whatever each one downloads
+- **THEN** `download-reports` has three reports, and the first two have not changed.
+
+#### Scenario: Name
+- **WHEN** a session starts
+- **THEN** its report is `download-report YYYY-MM-DD hh-mm-ss.json`, with the local date and time of the start.
+
+#### Scenario: Same name
+- **WHEN** a report with that name already exists
+- **THEN** it does not change, and the new one adds a number, such as ` (2)`.
+
 #### Scenario: Latest report with subfolder
-- **WHEN** a subfolder is used
-- **THEN** the latest report is available in the destination and in the subfolder.
+- **WHEN** a subfolder is used for the source
+- **THEN** the report is in `download-reports` of the destination chosen by the user, and there is no copy in the subfolder.
+
+#### Scenario: Reports of earlier versions
+- **WHEN** the destination has `.ytsd-reports` or `download-report.json`
+- **THEN** they are neither changed nor deleted, and the new reports are not saved there.
 
 #### Scenario: After each video
 - **WHEN** a video of the queue finishes, fails or is omitted
@@ -118,3 +134,42 @@ The system SHALL retain local session reports and a latest-report copy, distingu
 #### Scenario: Stopped queue
 - **WHEN** a queue stops because of a persistent block by YouTube and there are entries left
 - **THEN** the report lists the entries not processed and its final state says that the session was stopped.
+
+### Requirement: Archive files
+The system SHALL keep in each folder one archive file for each kind of content, `.ytsd-video.txt`, `.ytsd-audio.txt` and `.ytsd-subtitles.txt`, each one with whole videos and fragments, and SHALL still recognize what earlier versions recorded.
+
+#### Scenario: Kinds of content
+- **WHEN** the video, the audio and the subtitles of the same source are requested to the same folder, in any order
+- **THEN** none of them prevents the others.
+
+#### Scenario: Whole video and fragment
+- **WHEN** a whole video and one of its fragments are downloaded to the same folder
+- **THEN** both are in `.ytsd-video.txt`, as different entries.
+
+#### Scenario: Archives of earlier versions
+- **WHEN** a folder has `.ytsd-archive.txt` or `.ytsd-clips.txt` and a video or fragment recorded there is requested
+- **THEN** it is archived, as before.
+
+#### Scenario: Joining
+- **WHEN** a video or fragment is recorded in a folder that has those files
+- **THEN** their entries and the new one are saved together in `.ytsd-video.txt`, and only then the old files are deleted.
+
+#### Scenario: Interrupted joining
+- **WHEN** the work stops after saving `.ytsd-video.txt` and before deleting the old files
+- **THEN** no entry is lost, and the next recorded video finishes the joining.
+
+#### Scenario: Old file that cannot be deleted
+- **WHEN** an old file cannot be deleted
+- **THEN** the video counts as downloaded, a warning names that file, and its entries are still recognized.
+
+#### Scenario: Archive that cannot be written
+- **WHEN** a video is published but the archive of videos cannot be written
+- **THEN** the video counts as downloaded, a warning says that it was not recorded, and the archives that already exist do not change.
+
+#### Scenario: Nothing recorded
+- **WHEN** nothing new is recorded in a session
+- **THEN** the old files do not change.
+
+#### Scenario: Audio of earlier downloads
+- **WHEN** a folder already has `.ytsd-audio.txt`
+- **THEN** the file and its entries are still valid.

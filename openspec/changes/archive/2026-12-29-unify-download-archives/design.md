@@ -49,3 +49,8 @@ Downloading a video does not record its subtitles. If it did, the user could not
 ## Relation with the other Changes
 
 `choose-audio-quality` changes the entries of `.ytsd-audio.txt`, and this Change does not. The two do not modify the same requirements, so they can be archived in any order.
+
+## Implementation notes
+
+- If an archived language and a new one select the same subtitle, the new request downloads it unless its file is in the folder, as audio does.
+- A fragment without an end is recorded with `inf` (`90-inf`).
