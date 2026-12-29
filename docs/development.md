@@ -87,17 +87,18 @@ Only the owner publishes, once the Pull Request that changes the version in `pyp
 
 The release workflow then:
 
-1. checks that the version entered is the one of the project, that the commit is in `main`, that the release does not exist and that its `vX.Y.Z` tag does not exist on another commit;
+1. checks that the version entered is the one of the project, that the run is on `main` and that neither the release nor its `vX.Y.Z` tag exists, and shows in the run summary the commit and the changes since the last release, so that the run can still be cancelled;
 2. runs the full CI on that commit, which builds, tests and packages the executable;
-3. checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release.
+3. checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release;
+4. checks that the tag points to that commit.
 
 Do not merge anything into `main` until it finishes. GitHub can refuse to create the tag if the commit is no longer the last one of `main` and it changes a workflow.
 
 Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv). Installed versions update themselves from the releases, so they depend on these names, on the `vX.Y.Z` tag and on immutable releases, a setting of the repository.
 
-**With a tag.** Pushing a `vX.Y.Z` tag on a commit of `main` starts the same workflow. Use it if "Run workflow" cannot create the tag. Do not create the release by hand from **Releases**: the workflow stops if it exists.
+Do not push tags or create the release by hand from **Releases**: a tag starts nothing, and the workflow stops if the tag or the release exists.
 
-**If it fails** for an external reason, use **Re-run failed jobs**. If the tag already exists, **Run workflow** also works with that tag selected in **Use workflow from** and its version. The tag is never moved or deleted. A failed attempt can leave a draft in **Releases**, which can be deleted. The workflow never replaces an existing release: to repeat a published one, create a new version.
+**If it fails** for an external reason, use **Re-run failed jobs** or **Run workflow** again. If only the last check fails, the release is already published: compare its tag with the commit in the run summary. A tag is never moved or deleted. A failed attempt can leave a draft in **Releases**, which can be deleted. The workflow never replaces an existing release: to repeat a published one, create a new version.
 
 ## CI validation
 
