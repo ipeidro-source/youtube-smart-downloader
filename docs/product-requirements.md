@@ -38,7 +38,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 - **FR-06:** Distinguish regional variants, such as Spanish from Spain and from Latin America. Never replace a requested variant with another one silently. Offer an "any region" option.
 - **FR-07:** Let the user decide what happens when none of the requested audio languages exists: skip the video or use the original audio. Report every missing language.
 - **FR-08:** Request zero or more subtitle languages. Prefer published subtitles and use automatic ones only with permission. If one cannot be downloaded, produce the video without it and say so.
-- **FR-09:** Select the best video within the chosen limit: best available, 1080p, 720p or 480p. Never exceed it.
+- **FR-09:** Select the best video within the chosen limit: best available, 1080p, 720p or 480p. Never exceed it. Use the audio track with the highest bitrate of each language, or the most compatible one if the user prefers it.
 
 ### Output
 
@@ -46,15 +46,15 @@ Active live streams, channels and searches as a source, several downloads at onc
 - **FR-11:** In a video, label every track with its language, including the region, and mark one default audio. In an audio or subtitle file, the name includes the language with its region.
 - **FR-12:** Validate the file before publishing it. Never overwrite a file of the user.
 - **FR-13:** Save to the chosen folder, optionally in a subfolder named after the source, with safe Windows names and numbered entries for lists.
-- **FR-14:** Remember what was already downloaded to each folder, so that repeating a list only downloads what is missing.
-- **FR-24:** Let the user download only the subtitles, as one SRT file for each language, without requesting video or audio. A video already downloaded does not prevent it.
-- **FR-25:** Let the user download only the audio, as one file for each language, without requesting video and without converting it. Neither the audio nor the video prevents downloading the other one later.
+- **FR-14:** Remember what was already downloaded to each folder, so that repeating a list only downloads what is missing. Keep one record for each kind of content (video, audio and subtitles), with whole videos and fragments, and respect the records of earlier versions.
+- **FR-24:** Let the user download only the subtitles, as one SRT file for each language, without requesting video or audio. A video already downloaded does not prevent it. A subtitle already recorded is not downloaded again to the same folder, also if its file was deleted.
+- **FR-25:** Let the user download only the audio, as one file for each language, without requesting video and without converting it, in the most compatible format or with the best quality. Neither the audio nor the video prevents downloading the other one later.
 
 ### Execution
 
 - **FR-15:** Process lists in order. The failure of one video does not stop the others, except when YouTube keeps rejecting every request: then stop, explain it and report the videos not processed.
 - **FR-16:** Show progress, allow cancellation, and reuse compatible partial work when the user tries again.
-- **FR-17:** Write a report of each session with the result of every video, the tracks included and the ones missing.
+- **FR-17:** Write a report of each session with the result of every video, the tracks included and the ones missing. Keep every report in a visible folder, without overwriting the earlier ones.
 - **FR-18:** Offer automatic browser impersonation or a specific browser family among the ones that the installed yt-dlp supports. Never change a specific choice silently.
 
 - **FR-23:** When YouTube limits the requests, wait and try again once. Leave a pause between the videos of a list. Let the user configure both waits.
@@ -63,7 +63,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 
 - **FR-19:** Check yt-dlp, FFmpeg, ffprobe and Deno before enabling downloads. Offer to download the missing ones.
 - **FR-20:** Install and update tools only after confirmation, verify their integrity and allow going back to the previous copy. Never modify the copies installed by the user.
-- **FR-21:** Remember languages, quality, container, folder and the other preferences between sessions, but not links, fragments or the choice of downloading only the subtitles or the audio.
+- **FR-21:** Remember languages, the quality of the video and of the audio, container, folder and the other preferences between sessions, but not links, fragments or the choice of downloading only the subtitles or the audio.
 - **FR-22:** Explain in plain language the failures that the user can solve, such as an outdated yt-dlp.
 
 ## Acceptance scenarios
@@ -91,10 +91,14 @@ Active live streams, channels and searches as a source, several downloads at onc
 | AC-19 | Video whose subtitle YouTube keeps limiting | Download | One wait and one retry, and then the video without that subtitle and a visible warning |
 | AC-20 | List in which YouTube asks for a bot check | Download | One wait and one retry; if it continues, the list stops and the rest is reported as not processed |
 | AC-21 | Advanced settings | Change a wait and restart | The new value is kept and used; a value out of range cannot be saved |
-| AC-22 | Video already downloaded to the folder, with subtitles in two languages | Download only the subtitles | Two SRT files; no video or audio is requested and the archive does not change |
+| AC-22 | Video already downloaded to the folder, with subtitles in two languages | Download only the subtitles | Two SRT files; no video or audio is requested and the archive of videos does not change |
 | AC-23 | Video in which one of two subtitles fails | Download only the subtitles, and repeat it later | The other one is saved and the failure reported; the repetition only requests the missing subtitle |
 | AC-24 | Video with two audio languages | Download only the audio, and then the video | Two audio files that were not converted, and then the video, in the same folder |
 | AC-25 | Any choice of what to download | Restart the application | The video is selected, and the other preferences are kept |
+| AC-26 | Three downloads to one folder: video, audio and subtitles | Look at the folder | Three reports, one record for each kind of content, and nothing overwritten |
+| AC-27 | SRT file already downloaded and then deleted | Download only the subtitles again | Reported as already archived; nothing is requested for that language |
+| AC-28 | Folder with the records of version 0.4.1 | Repeat a recorded video, and then download another one | The first one is reported as archived; afterwards one file has every record |
+| AC-29 | Video with AAC and a better Opus track, already downloaded as M4A | Download only the audio with "Best quality" | The Opus track is saved without converting it, and the M4A file does not change |
 
 Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows.
 
