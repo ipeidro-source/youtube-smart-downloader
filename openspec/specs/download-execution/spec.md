@@ -80,6 +80,18 @@ The system SHALL allow cancellation and retain compatible recoverable work where
 - **WHEN** the server still answers that the requested range is not available after the partial file is discarded
 - **THEN** the video fails with the original error.
 
+#### Scenario: Rejected result
+- **WHEN** the video and audio of a whole video or of a range were acquired, but the finished file fails its validation
+- **THEN** the original error is reported and nothing is published, and a compatible retry acquires the video and audio again. The subtitles already downloaded are kept.
+
+#### Scenario: Cancelled validation
+- **WHEN** the user cancels while the finished file is being validated
+- **THEN** a compatible retry reuses the acquired video and audio.
+
+#### Scenario: Media that cannot be deleted
+- **WHEN** the application cannot delete media that must not be reused, for example because another program is using it
+- **THEN** the original result is reported, and the next attempt deletes all the acquired video and audio of that work before downloading. If it still cannot, it fails and asks the user to close the programs that use it.
+
 ### Requirement: Outdated extractor diagnosis
 The system SHALL explain acquisition failures caused by yt-dlp being unable to solve the current YouTube player challenge, instead of presenting only the generic extractor error.
 
@@ -131,7 +143,7 @@ The system SHALL try a request that YouTube blocks once more after the configure
 
 #### Scenario: Limit while downloading
 - **WHEN** downloading the video or audio is answered with HTTP 429
-- **THEN** it is handled like the bot check, and the second attempt uses the metadata already inspected and keeps the partial download.
+- **THEN** it is handled like the bot check, and the second attempt uses the metadata already inspected and keeps the partial download, except for a range, or for a track that FFmpeg downloads, which are acquired again from the beginning.
 
 #### Scenario: Blocked individual video
 - **WHEN** an individual video is still blocked after its retry
