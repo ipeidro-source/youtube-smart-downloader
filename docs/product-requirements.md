@@ -43,12 +43,12 @@ Active live streams, channels and searches as a source, several downloads at onc
 ### Output
 
 - **FR-10:** When the video is downloaded, produce one MKV or MP4 file per video or fragment, with the video, the selected audio tracks and the embedded subtitles. Copy the streams when the container admits them and convert only what is necessary.
-- **FR-11:** In a video, label every track with its language, including the region, and mark one default audio. In an audio or subtitle file, the name includes the language with its region.
+- **FR-11:** In a video, label every track with its language, including the region, and mark one default audio. In an audio or subtitle file, the name includes the language with its region. Two different audio tracks never compete for the same name.
 - **FR-12:** Validate the file before publishing it. Never overwrite a file of the user.
 - **FR-13:** Save to the chosen folder, optionally in a subfolder named after the source, with safe Windows names and numbered entries for lists.
 - **FR-14:** Remember what was already downloaded to each folder, so that repeating a list only downloads what is missing. Keep one record for each kind of content (video, audio and subtitles), with whole videos and fragments, and respect the records of earlier versions.
 - **FR-24:** Let the user download only the subtitles, as one SRT file for each language, without requesting video or audio. A video already downloaded does not prevent it. A subtitle already recorded is not downloaded again to the same folder, also if its file was deleted.
-- **FR-25:** Let the user download only the audio, as one file for each language, without requesting video and without converting it, in the most compatible format or with the best quality. Neither the audio nor the video prevents downloading the other one later.
+- **FR-25:** Let the user download only the audio, as one file for each different track of the selected languages, without requesting video and without converting it, in the most compatible format or with the best quality. Neither the audio nor the video prevents downloading the other one later.
 
 ### Execution
 
@@ -99,6 +99,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 | AC-27 | SRT file already downloaded and then deleted | Download only the subtitles again | Reported as already archived; nothing is requested for that language |
 | AC-28 | Folder with the records of version 0.4.1 | Repeat a recorded video, and then download another one | The first one is reported as archived; afterwards one file has every record |
 | AC-29 | Video with AAC and a better Opus track, already downloaded as M4A | Download only the audio with "Best quality" | The Opus track is saved without converting it, and the M4A file does not change |
+| AC-30 | Video whose original track and best Spanish track are different, with the same language and format | Download only the audio, with "Original / default" and "Spanish (any region)" | Two files, one of them with the ending `original`, in any order of the languages |
 
 Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows.
 
