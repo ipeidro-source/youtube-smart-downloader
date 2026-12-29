@@ -33,7 +33,7 @@ The pure modules only import each other. The interface decides nothing about for
 | subtitles.py | Cue clipping, timestamp adjustment and detection of subtitles without text |
 | processes.py | External process execution and cancellation |
 | ffmpeg_output.py | Reason of an FFmpeg failure, without private data |
-| media_parts.py | Recognition of a part of the media that yt-dlp or FFmpeg could not acquire |
+| media_parts.py | Recognition of a part of the media that yt-dlp or FFmpeg could not acquire, and of the tracks that are certainly complete |
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
 | tool_source.py | Chosen source of each tool, state files, integrity and retention of managed copies |
@@ -57,9 +57,9 @@ All modules reside under `src/youtube_smart_downloader/`. Pure planning is indep
 4. **Expand.** A playlist is read once to get its entries. Then the videos are processed in order, one at a time, with a pause between the ones that need requests. An entry of a list already in the archive is recognized here, without any request.
 5. **Inspect.** yt-dlp returns the metadata of the video. The range is checked against its duration, and the identity against the archive.
 6. **Plan.** `select_video` and `resolve_tracks` choose the exact formats and subtitles, and record what is missing.
-7. **Acquire.** yt-dlp downloads those formats, from the inspected metadata, into a private work folder. That metadata does not include the page of the video, so yt-dlp cannot extract it again after a failure. The intermediate file is always MKV.
+7. **Acquire.** yt-dlp downloads those formats, from the inspected metadata, into a private work folder. That metadata does not include the page of the video, so yt-dlp cannot extract it again after a failure. The intermediate file is always MKV. If the download of a whole video does not end well, a track finished in that attempt is kept only if the application had read that yt-dlp continued with the next step, because FFmpeg can finish a file with a gap before its message is read. Partial files are resumed.
 8. **Assemble.** Subtitles are downloaded, converted to SubRip and, for fragments, clipped. One that cannot be downloaded is left out of the plan and reported. FFmpeg creates the final container with its labels.
-9. **Validate.** ffprobe checks the result against the plan.
+9. **Validate.** ffprobe checks the result against the plan. If it rejects a file just assembled, its video and audio are deleted and the next attempt requests them again. Media that cannot be deleted is marked in the work folder, and no attempt continues until it is deleted.
 10. **Publish.** The file is renamed to its final name without replacing another one, the archive is updated and the work folder deleted.
 11. **Report.** The session report is written after each video and at the end, also when the job fails or is cancelled.
 

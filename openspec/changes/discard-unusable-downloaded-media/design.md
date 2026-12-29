@@ -65,7 +65,7 @@ With a part lost by the native downloader, the prototype deletes nothing: the re
 ## Notes for the implementation
 
 - Decide after each request, and not at the end of the session: the retry after a block by YouTube is made inside `_run_resuming`. Compare the finished files with the ones that existed before that request.
-- The next step of a track is the following `[download] Destination:` line or the `[Merger]` one. The line `Invoking … downloader` does not identify FFmpeg: if the native downloader delegates to it, it says `hlsnative`.
+- The next step of a track is the `[debug] Invoking … downloader` or `[download] Destination:` line of the following track, or the `[Merger]` one. `Destination` is not enough: yt-dlp only writes it when it receives data, so it is missing if the first request of the following track fails. The line `Invoking … downloader` still does not identify FFmpeg: if the native downloader delegates to it, it says `hlsnative`.
 - A file with the extension `.part` or `.ytdl`, or of a part (`.part-Frag`), is not finished.
 - `_run_range` already has a mark in the work folder for media that could not be deleted, and its error message. Use the same idea for both cases. With the mark, the staged file is not reused either.
 - With a range, `_run_range` removes its mark when the download ends, so it does not cover a rejected result.
