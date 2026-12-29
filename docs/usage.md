@@ -191,6 +191,8 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 | The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** in **Advanced settings** |
 | "FFmpeg could not process the media" | The message includes the reason. With "unknown timestamp", YouTube offered that quality only in a format that cannot always be merged: choose a lower quality |
 | "A part of the media could not be downloaded" | The result would have a gap, so it is not saved. Repeat the download with the same folder and options. If it keeps failing, choose a lower quality |
+| "The final file appears incomplete", or another error about the final file | The result is not valid, so it is not saved. Repeat the download: its video and audio are requested again. If it always fails, each attempt downloads everything again |
+| "Could not delete the incomplete media of the previous attempt" | Close the programs that use files of the download folder and repeat the download, which starts again from the beginning |
 | "Not available in a supported format" | With **Audio only**, YouTube offers that language neither in AAC nor in Opus. Download the video instead |
 | "This video has no ... subtitles" | The message lists the published languages. Check the requested variant, or allow automatic subtitles if the message mentions them |
 | "already exists" | Move or rename that file; the finished work is reused on the next attempt |
