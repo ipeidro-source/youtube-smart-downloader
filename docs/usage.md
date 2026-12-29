@@ -62,7 +62,7 @@ Add languages with the search box, by name or code. **Up** and **Down** change t
 | Original / default | The track that YouTube marks as original. Without a mark, its default one, reported as unverified |
 | Automatic | The one that yt-dlp prefers, reported as unverified |
 
-If several tracks fit, the one with the highest bitrate is used; with **Audio only**, AAC goes first. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio**, in the [advanced settings](#advanced-settings), decides: **Skip video** or **Use original/default**.
+If several tracks fit, the [quality of the audio](#choose-quality-and-format) decides. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio**, in the [advanced settings](#advanced-settings), decides: **Skip video** or **Use original/default**.
 
 The languages come from the labels of YouTube. The application does not listen to the audio, so it cannot detect a wrong label.
 
@@ -70,10 +70,12 @@ The languages come from the labels of YouTube. The application does not listen t
 
 Select **Audio only** in **What to download**. Each available language is saved as `Title [id].es-419.m4a`: the same name as the video, plus the label of the track. It works with the same sources and also with fragments.
 
-- **Format:** the audio is copied as YouTube delivers it, without losing quality. It is `.m4a` if the language exists in AAC, which more devices play, and `.opus` if it only exists in Opus. It is never converted to MP3 or another format.
+- **Quality:** the audio is copied as YouTube delivers it, and never converted to MP3 or another format. The log and the report say the codec and the bitrate.
+  - **Most compatible (M4A)**, by default: `.m4a` if the language exists in AAC, which more devices play, and `.opus` if it only exists in Opus.
+  - **Best quality:** the track with the highest bitrate, as `.opus` or `.m4a`. In some videos it is the same M4A.
 - **If a language is missing or fails**, the others are saved. The log and the report say which one and why. If none of them exists, **If no requested audio** decides, as in a video.
 - **A file that already exists** is not changed or requested again.
-- **The record of the downloaded audio** is separate from the one of the videos: you can download the audio of a video that you already have, and the reverse. It works by language, so adding one only downloads that one, and a file that you moved or deleted is not downloaded again. See [Download something again](#download-something-again).
+- **The record of the downloaded audio** is separate from the one of the videos: you can download the audio of a video that you already have, and the reverse. It works by language and quality, so adding a language only downloads that one, and with the other quality only the tracks that are different are downloaded, next to the files that you have. A file that you moved or deleted is not downloaded again. See [Download something again](#download-something-again).
 
 ### Subtitles
 
@@ -85,16 +87,26 @@ If YouTube does not deliver a subtitle, the video is saved without it, the log a
 
 Select **Subtitles only** in **What to download** and at least one subtitle language. Each available language is saved as `Title [id].es-419.srt`: the same name as the video, plus the label of the subtitle. In a fragment, the text is clipped and starts at zero.
 
-- **A file that already exists** is not changed or requested again. To replace it, for example because it is automatic, move it first.
+- **A file that already exists** is not changed or requested again.
 - **If a language fails**, the others are saved. The log and the report say which one failed and why. Repeat the download to request only what is missing.
-- **The record of downloaded videos** is not used or changed: you can get the subtitles of a video that you already have, and download the video later. Repeating a list inspects every video again.
+- **The record of the downloaded subtitles** is separate from the ones of the videos and the audio: you can get the subtitles of a video that you already have, and download the video later. It works by language, so adding one only downloads that one, and a file that you moved or deleted is not downloaded again. Automatic subtitles are recorded too. To replace a file, see [Download something again](#download-something-again).
+- **Repeating a list** does not ask YouTube for the videos whose selected languages are all recorded. A file that was in the folder without a record, for example from an earlier version, is respected but not recorded, so its video is inspected every time.
 
 To add the files to a video, use a tool such as [MediaTrack Forge](https://github.com/ipeidro-source/media-track-forge).
 
 ## Choose quality and format
 
-- **Maximum quality:** the best available up to the limit. If the video has nothing within it, it is skipped.
-- **Format:** MKV (recommended) or MP4. Both admit several audio tracks and subtitles. MP4 may need to convert some streams, which takes longer. Some players only show one audio track or no subtitles in MP4.
+**Quality** depends on what you download, and the application remembers one value for the video and another one for only the audio:
+
+| What to download | Quality |
+| --- | --- |
+| Video | The best available up to the limit: 1080p, 720p or 480p. If the video has nothing within it, it is skipped |
+| Audio only | **Most compatible (M4A)** or **Best quality**. See [Only the audio](#only-the-audio) |
+| Subtitles only | It does not apply |
+
+The quality of the audio inside the videos is **Audio in videos**, in the [advanced settings](#advanced-settings).
+
+**Format** is MKV (recommended) or MP4. Both admit several audio tracks and subtitles. MP4 may need to convert some streams, which takes longer. Some players only show one audio track or no subtitles in MP4.
 
 ## Advanced settings
 
@@ -103,6 +115,7 @@ To add the files to a video, use a tool such as [MediaTrack Forge](https://githu
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | If no requested audio | Skip video | What to do when a video has none of your audio languages |
+| Audio in videos | Best quality | **Best quality** uses the track with the highest bitrate of each language. **Most compatible (AAC)** prefers AAC, which more devices play; a language without AAC uses what it has. It does not affect **Audio only** |
 | Impersonation | Automatic | See below |
 | Wait before trying again | 60 seconds | From 10 to 3600. Used when YouTube limits the requests or asks for a bot check |
 | Pause between videos | 10 seconds | From 0 to 600. Used in playlists and imported lists; 0 disables it |
@@ -112,7 +125,7 @@ To add the files to a video, use a tool such as [MediaTrack Forge](https://githu
 YouTube limits how much can be requested in a short time, and does not publish how much. When it rejects a request, the application waits and tries again once:
 
 - **A subtitle:** if it is rejected again, the video is saved without it. With **Subtitles only**, the list stops if YouTube does not deliver any subtitle of a video.
-- **A video, or its audio:** if it is rejected again, the list stops, because the others would fail too. Repeat the same list later, with the same folder and options: the videos already downloaded are skipped without asking YouTube again. With **Subtitles only**, each video is inspected again, but the files already saved are not requested.
+- **A video, or its audio:** if it is rejected again, the list stops, because the others would fail too. Repeat the same list later, with the same folder and options: the videos already downloaded are skipped without asking YouTube again.
 
 If it happens often, use longer waits. A block can last an hour or more.
 
@@ -129,24 +142,35 @@ It does not hide your IP address, it is not a VPN and it does not make you anony
 
 **Download** saves the preferences and starts. **Cancel** stops the work and keeps what is already finished; repeating the same download with the same folder and options continues where possible. One download runs at a time, and the videos of a list one after another. If one fails, the next ones continue, except when [YouTube is rejecting every request](#limits-of-youtube).
 
-At the end, a summary counts the downloaded, already archived, skipped and failed videos, and the ones with missing subtitles or not processed. With **Subtitles only**, it counts the videos whose files were already in the folder instead of the archived ones; with **Audio only**, it counts both. In the destination folder:
+At the end, a summary counts the downloaded, already archived, skipped and failed videos, and the ones with missing subtitles or not processed. With **Audio only** and **Subtitles only**, it also counts the videos whose files were already in the folder without a record. In the destination folder:
 
 | File | Content |
 | --- | --- |
 | `Title [id].mkv` | The result. Lists add the position (`001 - `) and fragments the range |
 | `Title [id].es.m4a`, `Title [id].es.opus` | The audio of a language, only with **Audio only** |
 | `Title [id].es.srt` | A subtitle, only with **Subtitles only** |
-| `download-report.json` | Details of the last session: tracks included, missing languages and errors |
-| `.ytsd-reports/` | The report of every session |
-| `.ytsd-archive.txt`, `.ytsd-clips.txt` | Videos and fragments already downloaded to this folder |
-| `.ytsd-audio.txt` | Audio already downloaded to this folder with **Audio only**, by language |
+| `download-reports/` | One report for each session, with the date and time of its start in the name: tracks included, missing languages and errors |
+| `.ytsd-video.txt` | Videos and fragments already downloaded to this folder |
+| `.ytsd-audio.txt` | Audio already downloaded to this folder with **Audio only**, by language and quality |
+| `.ytsd-subtitles.txt` | Subtitles already downloaded to this folder with **Subtitles only**, by language |
 | `.ytsd-work/` | Partial work, deleted when each video finishes |
 
-With **Create a subfolder for the source**, the results go to a folder with the name of the video, playlist or TXT file.
+With **Create a subfolder for the source**, the results go to a folder with the name of the video, playlist or TXT file. The reports stay in `download-reports`, in the destination folder that you chose.
+
+Version 0.4.1 and earlier ones saved the reports in `.ytsd-reports/`, with a copy of the last one in `download-report.json`. The application does not use, change or delete those files any more; you can delete them if you do not need them.
+
+Version 0.4.1 and earlier ones recorded the videos in `.ytsd-archive.txt` and the fragments in `.ytsd-clips.txt`. Those records are still valid. The next time that a video or fragment is downloaded to the folder, they are joined in `.ytsd-video.txt` and the old files are deleted. If you go back to one of those versions, it does not read the new file.
 
 ### Download something again
 
-A video recorded in the archive is not downloaded again to the same folder, even if you deleted the file or changed the languages, quality or format. For another version, use a different folder. To repeat it in the same one, remove its line from the archive. Whole videos and fragments are recorded separately, and so is the audio, with one line for each language.
+What is recorded in an archive is not downloaded again to the same folder, even if you deleted the file. For a video, changing the languages, the quality or the format makes no difference either. For another version, use a different folder. To repeat it in the same one, move or delete its file and remove its line from the archive:
+
+| Archive | Lines |
+| --- | --- |
+| `.ytsd-video.txt` | One for each whole video (`youtube abcdefghijk`) and one for each fragment, with its start and end in seconds (`youtube abcdefghijk 90-180`). Without an end, it is `inf` (`youtube abcdefghijk 90-inf`) |
+| `.ytsd-audio.txt`, `.ytsd-subtitles.txt` | The same, plus the language that you requested (`youtube abcdefghijk es`), with one line for each language. The audio downloaded with **Best quality** has `best` at the end (`youtube abcdefghijk es best`) |
+
+If the folder still has `.ytsd-archive.txt` or `.ytsd-clips.txt`, remove the line from them too, because they are also read.
 
 ## Tools
 

@@ -116,3 +116,42 @@ def test_waits_round_trip(config: Path) -> None:
     settings.save({"retry_wait_seconds": 3600, "video_pause_seconds": 600})
     data = settings.load()
     assert (data["retry_wait_seconds"], data["video_pause_seconds"]) == (3600, 600)
+
+
+def test_settings_of_an_earlier_version_get_the_default_audio_qualities(config: Path) -> None:
+    earlier = {
+        "destination": "C:/Videos",
+        "audio_languages": ["fr", "es"],
+        "subtitle_languages": ["fr"],
+        "default_audio": "es",
+        "automatic_subtitles": True,
+        "container": "mp4",
+        "impersonation": "chrome",
+        "missing": "fallback",
+        "retry_wait_seconds": 90,
+        "video_pause_seconds": 0,
+        "quality": "720",
+        "playlist_subfolder": False,
+        "managed_tools_offered": True,
+    }
+    config.write_text(json.dumps(earlier), encoding="utf-8")
+    data = settings.load()
+    assert (data["audio_quality"], data["video_audio_quality"]) == ("compatible", "best")
+    assert all(data[key] == value for key, value in earlier.items())
+
+
+@pytest.mark.parametrize("quality", ["opus", "", 1, None, ["best"]])
+def test_unknown_audio_quality_is_replaced_alone(config: Path, quality: object) -> None:
+    config.write_text(
+        json.dumps({"audio_quality": quality, "video_audio_quality": "compatible"}),
+        encoding="utf-8",
+    )
+    data = settings.load()
+    assert (data["audio_quality"], data["video_audio_quality"]) == ("compatible", "compatible")
+
+
+def test_audio_qualities_round_trip(config: Path) -> None:
+    settings.save({"audio_quality": "best", "video_audio_quality": "compatible", "quality": "480"})
+    data = settings.load()
+    assert (data["audio_quality"], data["video_audio_quality"]) == ("best", "compatible")
+    assert data["quality"] == "480"

@@ -12,11 +12,15 @@ import pytest
 
 from youtube_smart_downloader.core import (
     AUDIO,
+    BEST_AUDIO,
+    COMPATIBLE_AUDIO,
     FALLBACK_LABEL,
     NO_AUDIO_TRACKS,
+    SUBTITLES,
     Preferences,
     audio_file_format,
     missing_audio_reason,
+    resolve_tracks,
     select_audio,
 )
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
@@ -24,10 +28,9 @@ from youtube_smart_downloader.languages import container_language
 from youtube_smart_downloader.media_parts import PartLost
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
 from youtube_smart_downloader.storage import (
-    archive_audio,
-    archive_clip,
+    archive_languages,
     archive_video,
-    archived_audio,
+    archived_languages,
     publish_file,
 )
 
@@ -179,12 +182,20 @@ def test_only_aac_and_opus_have_a_file(codec: str | None, expected: str | None) 
     assert audio_file_format({"acodec": codec}) == expected
 
 
-def chosen(formats: list[Any], language: str, *, only_audio: bool = True) -> str | None:
-    return select_audio(formats, language, only_audio=only_audio).format_id
+def chosen(
+    formats: list[Any],
+    language: str,
+    *,
+    only_audio: bool = True,
+    audio_quality: str = COMPATIBLE_AUDIO,
+) -> str | None:
+    return select_audio(
+        formats, language, only_audio=only_audio, audio_quality=audio_quality
+    ).format_id
 
 
 @pytest.mark.parametrize("language", ["es", "auto", "original"])
-def test_aac_is_preferred_to_a_higher_bitrate_only_without_the_video(language: str) -> None:
+def test_quality_decides_between_aac_and_a_higher_bitrate(language: str) -> None:
     formats = [
         track("low", "es", abr=48),
         track("aac", "es", abr=128),
@@ -193,7 +204,12 @@ def test_aac_is_preferred_to_a_higher_bitrate_only_without_the_video(language: s
         track("surround", "es", "ec-3", abr=384),
     ]
     assert chosen(formats, language) == "aac"
-    assert chosen(formats, language, only_audio=False) == "surround"
+    assert chosen(formats, language, audio_quality=BEST_AUDIO) == "opus"
+    assert chosen(formats[:3], language, audio_quality=BEST_AUDIO) == "aac"
+    # A video admits any codec, and a language without AAC is not missing.
+    assert chosen(formats, language, only_audio=False) == "aac"
+    assert chosen(formats, language, only_audio=False, audio_quality=BEST_AUDIO) == "surround"
+    assert chosen(formats[2:], language, only_audio=False) == "surround"
     assert chosen(formats[2:], language) == "opus"
     assert chosen(formats[4:], language) is None
 
@@ -205,6 +221,45 @@ def test_codec_goes_after_the_language_the_marker_and_the_preference() -> None:
     ]
     for language in ("es", "original", "auto"):
         assert chosen(formats, language) == "es"
+        assert chosen(formats, language, only_audio=False) == "es"
+    # Neither does a higher bitrate.
+    formats[1]["abr"] = 256
+    for language in ("es", "original", "auto"):
+        assert chosen(formats, language, audio_quality=BEST_AUDIO) == "es"
+
+
+def test_same_bitrate() -> None:
+    formats = [track("opus", "es", "opus", tbr=130), track("aac", "es", tbr=129)]
+    assert chosen(formats, "es") == "aac"
+    assert chosen(formats, "es", audio_quality=BEST_AUDIO) == "opus"
+
+
+def test_default_qualities_are_the_ones_before_the_choice() -> None:
+    assert Preferences().audio_quality == COMPATIBLE_AUDIO
+    assert Preferences().video_audio_quality == BEST_AUDIO
+    for prefs in (Preferences(audio_quality="opus"), Preferences(video_audio_quality="aac")):
+        with pytest.raises(ValueError, match="Unknown audio quality"):
+            prefs.validate()
+
+
+@pytest.mark.parametrize("only_audio_quality", [COMPATIBLE_AUDIO, BEST_AUDIO])
+def test_quality_of_the_audio_of_a_video(only_audio_quality: str) -> None:
+    formats = [
+        track("es-aac", "es"),
+        track("es-opus", "es", "opus", abr=160),
+        track("fr-opus", "fr", "opus", format_note="original"),
+        track("de", "de"),
+    ]
+    # The one of only the audio has no effect here.
+    prefs = Preferences(audio_languages=("es", "fr"), audio_quality=only_audio_quality)
+    plan = resolve_tracks({"formats": formats}, prefs)
+    assert [x.format_id for x in plan.audios] == ["es-opus", "fr-opus"]
+    prefs = replace(prefs, video_audio_quality=COMPATIBLE_AUDIO)
+    plan = resolve_tracks({"formats": formats}, prefs)
+    assert [x.format_id for x in plan.audios] == ["es-aac", "fr-opus"]
+    assert not plan.missing_audio
+    fallback = replace(prefs, audio_languages=("it",), missing="fallback")
+    assert resolve_tracks({"formats": formats}, fallback).audios[0].format_id == "fr-opus"
 
 
 @pytest.mark.parametrize("values", [{"format_note": "original"}, {"language_preference": 10}])
@@ -254,7 +309,7 @@ def test_each_language_is_a_file_without_the_video(job: Job, tmp_path: Path) -> 
         "output": str(tmp_path / f"{STEM}.es.m4a"),
     }
     assert archive(tmp_path) == [f"youtube {IDS[0]} en", f"youtube {IDS[0]} es"]
-    assert not (tmp_path / ".ytsd-archive.txt").exists()
+    assert not (tmp_path / ".ytsd-video.txt").exists()
     assert not list(tmp_path.glob(".ytsd-work/*"))
     assert json.loads(Path(report["report_path"]).read_text(encoding="utf-8")) == report
 
@@ -337,7 +392,7 @@ def test_active_live_stream_fails(job: Job, tmp_path: Path) -> None:
 
 def test_archives_of_the_video_and_of_the_audio_are_independent(job: Job, tmp_path: Path) -> None:
     archive_video(tmp_path, IDS[0])
-    archive_clip(tmp_path, IDS[0], TimeRange(0, 4))
+    archive_video(tmp_path, IDS[0], TimeRange(0, 4))
     recorded = {path: path.read_bytes() for path in tmp_path.glob(".ytsd-*.txt")}
     source = [DownloadRequest(LINKS[0]), DownloadRequest(LINKS[0], TimeRange(0, 4))]
     report = job.download(tmp_path, PREFS, source)
@@ -346,9 +401,9 @@ def test_archives_of_the_video_and_of_the_audio_are_independent(job: Job, tmp_pa
 
 
 def test_archived_entry_of_a_list_is_not_requested(job: Job, tmp_path: Path) -> None:
-    archive_audio(tmp_path, IDS[0], None, ("es", "en"))
-    archive_audio(tmp_path, IDS[1], None, ("es",))
-    archive_audio(tmp_path, IDS[2], TimeRange(1, 2), ("es", "en"))
+    archive_languages(tmp_path, AUDIO, IDS[0], None, ("es", "en"))
+    archive_languages(tmp_path, AUDIO, IDS[1], None, ("es",))
+    archive_languages(tmp_path, AUDIO, IDS[2], TimeRange(1, 2), ("es", "en"))
     report = job.download(tmp_path, replace(PREFS, video_pause_seconds=5), LINKS)
     # The first one has neither a request nor a pause.
     assert job.inspected == LINKS[1:] and job.waits == [5]
@@ -364,11 +419,11 @@ def test_individual_video_already_archived(job: Job, tmp_path: Path) -> None:
         (tmp_path / name).unlink()
     report = job.download(tmp_path)
     assert report["archived"] == ["Sample"] and not job.requested and not files(tmp_path)
-    assert archived_audio(tmp_path, IDS[0], TimeRange(1), ("es", "en")) == ()
+    assert archived_languages(tmp_path, AUDIO, IDS[0], TimeRange(1), ("es", "en")) == ()
 
 
 def test_archived_language_that_the_video_lost_is_not_missing(job: Job, tmp_path: Path) -> None:
-    archive_audio(tmp_path, IDS[0], None, ("fr",))
+    archive_languages(tmp_path, AUDIO, IDS[0], None, ("fr",))
     prefs = replace(PREFS, audio_languages=("fr", "de"), missing="fallback")
     report = job.download(tmp_path, prefs)
     assert results(report) == {"fr": "archived", "de": "unavailable"}
@@ -417,6 +472,94 @@ def test_file_that_appears_during_the_download_is_kept(
     assert results(report) == {"es": "existing", "en": "saved"}
     assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
     assert not list(tmp_path.glob(".ytsd-work/*"))
+
+
+# Archive by quality
+
+BEST = replace(PREFS, audio_quality=BEST_AUDIO)
+
+
+def add_opus(job: Job) -> None:
+    job.metadata["formats"] += [
+        track("es-opus", "es", "opus", abr=160),
+        track("en-opus", "en", "opus", abr=96),
+    ]
+
+
+@pytest.mark.parametrize("order", [(PREFS, BEST), (BEST, PREFS)])
+def test_another_quality_only_downloads_the_different_tracks(
+    job: Job, tmp_path: Path, order: tuple[Preferences, Preferences]
+) -> None:
+    add_opus(job)
+    first, second = order
+    assert set(results(job.download(tmp_path, first)).values()) == {"saved"}
+    saved = {name: (tmp_path / name).read_bytes() for name in files(tmp_path)}
+    report = job.download(tmp_path, second)
+    # The best English track is the same AAC one.
+    assert job.requested == (["es-opus"] if second is BEST else ["es"])
+    assert results(report) == {"es": "saved", "en": "archived"}
+    assert files(tmp_path) == {f"{STEM}.es.m4a", f"{STEM}.es.opus", f"{STEM}.en.m4a"}
+    assert all((tmp_path / name).read_bytes() == data for name, data in saved.items())
+    entry = f"youtube {IDS[0]}"
+    assert archive(tmp_path) == [f"{entry} {x}" for x in ("en", "en best", "es", "es best")]
+    for prefs in order:
+        assert job.download(tmp_path, prefs)["archived"] == ["Sample"] and not job.requested
+        # The entry of a list is not even inspected.
+        assert job.download(tmp_path, prefs, LINKS[:1])["archived"] and not job.inspected
+
+
+def test_same_track_with_both_qualities_is_only_recorded(job: Job, tmp_path: Path) -> None:
+    fragment = TimeRange(1, 4)
+    archive_languages(tmp_path, AUDIO, IDS[0], fragment, ("es", "en"))
+    source = [DownloadRequest(LINKS[0], fragment)]
+    report = job.download(tmp_path, BEST, source)
+    assert report["archived"] and job.inspected and not job.requested and not files(tmp_path)
+    assert results(report) == {"es": "archived", "en": "archived"}
+    assert f"youtube {IDS[0]} 1-4 es best" in archive(tmp_path)
+    assert job.download(tmp_path, BEST, source)["archived"] and not job.inspected
+    # The whole audio is another content.
+    assert job.download(tmp_path, BEST)["downloaded"] and job.requested == ["es", "en"]
+
+
+def test_entries_without_quality_are_the_compatible_ones(job: Job, tmp_path: Path) -> None:
+    add_opus(job)
+    recorded = "".join(f"youtube {IDS[0]} {x}\n" for x in ("en", "es"))
+    (tmp_path / ".ytsd-audio.txt").write_text(recorded, encoding="utf-8")
+    assert job.download(tmp_path, PREFS, LINKS[:1])["archived"] and not job.inspected
+    assert (tmp_path / ".ytsd-audio.txt").read_text(encoding="utf-8") == recorded
+    assert job.download(tmp_path, BEST, LINKS[:1])["downloaded"] and job.requested == ["es-opus"]
+
+
+def test_fallback_is_archived_by_quality(job: Job, tmp_path: Path) -> None:
+    add_opus(job)
+    for audio in job.metadata["formats"]:
+        if audio["language"] == "es":
+            audio["format_note"] = "original"
+    prefs = replace(PREFS, audio_languages=("fr",), missing="fallback")
+    best = replace(prefs, audio_quality=BEST_AUDIO)
+    assert job.download(tmp_path, prefs)["downloaded"] and job.requested == ["es"]
+    assert job.download(tmp_path, best)["downloaded"] and job.requested == ["es-opus"]
+    assert archive(tmp_path) == [f"youtube {IDS[0]} {x}" for x in ("original", "original best")]
+    assert job.download(tmp_path, best)["archived"] and not job.requested
+
+
+def test_language_that_the_video_lost_is_missing_for_the_other_quality(
+    job: Job, tmp_path: Path
+) -> None:
+    archive_languages(tmp_path, AUDIO, IDS[0], None, ("fr",))
+    report = job.download(tmp_path, replace(BEST, audio_languages=("fr", "es")))
+    assert results(report) == {"fr": "unavailable", "es": "saved"}
+    assert f"youtube {IDS[0]} fr best" not in archive(tmp_path)
+
+
+def test_quality_does_not_change_the_archive_of_subtitles(tmp_path: Path) -> None:
+    archive_languages(tmp_path, SUBTITLES, IDS[0], None, ("es",), audio_quality=BEST_AUDIO)
+    path = tmp_path / ".ytsd-subtitles.txt"
+    assert path.read_text(encoding="utf-8") == f"youtube {IDS[0]} es\n"
+    for quality in (COMPATIBLE_AUDIO, BEST_AUDIO):
+        assert archived_languages(
+            tmp_path, SUBTITLES, IDS[0], None, ("es",), audio_quality=quality
+        ) == ("es",)
 
 
 # Failures
@@ -482,7 +625,7 @@ def test_archive_and_cleaning_failures_keep_the_saved_files(
     job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     failure = Mock(side_effect=PermissionError(13, "Permission denied"))
-    monkeypatch.setattr("youtube_smart_downloader.engine.archive_audio", failure)
+    monkeypatch.setattr("youtube_smart_downloader.engine.archive_languages", failure)
     monkeypatch.setattr(shutil, "rmtree", failure)
     report = job.download(tmp_path)
     assert report["downloaded"] and not report["failed"] and len(files(tmp_path)) == 2

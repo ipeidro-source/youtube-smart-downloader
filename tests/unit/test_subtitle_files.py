@@ -18,7 +18,7 @@ from youtube_smart_downloader.core import (
 )
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
-from youtube_smart_downloader.storage import archive_clip, archive_video, publish_file
+from youtube_smart_downloader.storage import archive_languages, archive_video, publish_file
 
 IDS = ("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
 LINKS = [f"https://www.youtube.com/watch?v={video_id}" for video_id in IDS]
@@ -97,6 +97,10 @@ def results(item: dict[str, Any]) -> dict[str, str]:
     return {x["language"]: x["status"] for x in item["subtitle_files"]}
 
 
+def archive(folder: Path) -> list[str]:
+    return (folder / ".ytsd-subtitles.txt").read_text(encoding="utf-8").splitlines()
+
+
 def assert_no_temporary_data(folder: Path) -> None:
     assert not list(folder.glob(".ytsd-work/*"))
 
@@ -109,7 +113,7 @@ def test_each_language_is_saved_without_the_video(job: Job, tmp_path: Path) -> N
     for language in ("es", "en"):
         assert (tmp_path / f"{STEM}.{language}.srt").read_text(encoding="utf-8") == CUES
     assert results(report["items"][0]) == {"es": "saved", "en": "saved"}
-    assert not (tmp_path / ".ytsd-archive.txt").exists()
+    assert not (tmp_path / ".ytsd-video.txt").exists()
     assert_no_temporary_data(tmp_path)
     assert json.loads(Path(report["report_path"]).read_text(encoding="utf-8")) == report
 
@@ -127,6 +131,7 @@ def test_automatic_subtitle_is_reported_as_automatic(job: Job, tmp_path: Path) -
     report = job.engine.download(LINKS[0], tmp_path, False, prefs)
     assert report["items"][0]["subtitle_files"][0]["source"] == "automatic_captions"
     assert "Subtitles: fr (automatic)" in job.messages()
+    assert archive(tmp_path) == [f"youtube {IDS[0]} fr"]
 
 
 def test_existing_file_is_kept_and_not_requested(job: Job, tmp_path: Path) -> None:
@@ -143,10 +148,14 @@ def test_existing_file_is_kept_and_not_requested(job: Job, tmp_path: Path) -> No
     assert not job.requested
     assert report["existing"] == ["Sample"] and report["state"] == "completed"
     assert not report["downloaded"] and not report["archived"]
+    assert results(report["items"][0]) == {"es": "existing", "en": "archived"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
 
+    # Without a record, a deleted file is downloaded once and recorded.
     existing.unlink()
     report = job.engine.download(LINKS[0], tmp_path, False, PREFS)
     assert job.requested == ["es"] and report["downloaded"]
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en", f"youtube {IDS[0]} es"]
 
 
 def test_file_that_appears_during_the_download_is_kept(
@@ -163,23 +172,89 @@ def test_file_that_appears_during_the_download_is_kept(
     report = job.engine.download(LINKS[0], tmp_path, False, PREFS)
     assert existing.read_text(encoding="utf-8") == "user file"
     assert results(report["items"][0]) == {"es": "existing", "en": "saved"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
     assert_no_temporary_data(tmp_path)
+
+
+def test_deleted_file_is_not_downloaded_again(job: Job, tmp_path: Path) -> None:
+    job.engine.download(LINKS[0], tmp_path, False, PREFS)
+    for path in tmp_path.glob("*.srt"):
+        path.unlink()
+    job.requested.clear()
+    report = job.engine.download(LINKS[0], tmp_path, False, PREFS)
+    assert report["archived"] == ["Sample"] and not report["existing"]
+    assert results(report["items"][0]) == {"es": "archived", "en": "archived"}
+    assert not job.requested and not list(tmp_path.glob("*.srt"))
+
+
+def test_archived_entry_of_a_list_is_not_requested(job: Job, tmp_path: Path) -> None:
+    archive_languages(tmp_path, SUBTITLES, IDS[0], None, ("es", "en"))
+    archive_languages(tmp_path, SUBTITLES, IDS[1], None, ("es",))
+    archive_languages(tmp_path, SUBTITLES, IDS[2], TimeRange(1, 2), ("es", "en"))
+    prefs = replace(PREFS, video_pause_seconds=5)
+    report = job.engine.download(LINKS, tmp_path, False, prefs)
+    # The first one has neither a request nor a pause.
+    assert job.inspected == LINKS[1:] and job.waits == [5]
+    assert job.requested == ["en", "es", "en"]
+    assert [results(x) for x in report["items"]] == [
+        {"es": "archived", "en": "archived"},
+        {"es": "archived", "en": "saved"},
+        {"es": "saved", "en": "saved"},
+    ]
+    assert len(report["archived"]) == 1 and len(report["downloaded"]) == 2
+
+
+def test_whole_video_and_fragments_are_archived_independently(job: Job, tmp_path: Path) -> None:
+    requests = [DownloadRequest(LINKS[0], x) for x in (TimeRange(0, 4), None, TimeRange(0, 6))]
+    for request in requests:
+        assert job.engine.download(request, tmp_path, False, PREFS)["downloaded"]
+    assert len(archive(tmp_path)) == 6
+    for request in requests:
+        assert job.engine.download(request, tmp_path, False, PREFS)["archived"]
+
+
+def test_two_requests_with_one_file_are_both_archived(job: Job, tmp_path: Path) -> None:
+    job.metadata["subtitles"] = {"es-419": job.metadata["subtitles"]["es"]}
+    prefs = replace(PREFS, subtitle_languages=("es", "es-419"))
+    report = job.engine.download(LINKS[0], tmp_path, False, prefs)
+    assert results(report["items"][0]) == {"es-419": "saved"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} es", f"youtube {IDS[0]} es-419"]
+
+
+def test_archived_language_that_the_video_lost_is_not_missing(job: Job, tmp_path: Path) -> None:
+    archive_languages(tmp_path, SUBTITLES, IDS[0], None, ("fr",))
+    prefs = replace(PREFS, subtitle_languages=("fr", "de"))
+    report = job.engine.download(LINKS[0], tmp_path, False, prefs)
+    item = report["items"][0]
+    assert results(item) == {"fr": "archived", "de": "unavailable"}
+    assert item["missing_subtitles"] == ["de"]
+    assert report["archived"] and not report["omitted"] and not job.requested
+
+
+def test_archive_that_cannot_be_written_is_a_warning(
+    job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failure = Mock(side_effect=PermissionError(13, "Permission denied", str(tmp_path)))
+    monkeypatch.setattr("youtube_smart_downloader.engine.archive_languages", failure)
+    report = job.engine.download(LINKS[0], tmp_path, False, PREFS)
+    assert report["downloaded"] and not report["incomplete"]
+    assert "could not record the subtitles as downloaded: Permission denied" in job.messages()
 
 
 @pytest.mark.parametrize("queue", [True, False])
 @pytest.mark.parametrize("time_range", [None, TimeRange(0, 4)])
-def test_archive_neither_prevents_the_download_nor_changes(
+def test_archive_of_videos_neither_prevents_the_download_nor_changes(
     job: Job, tmp_path: Path, queue: bool, time_range: TimeRange | None
 ) -> None:
     if time_range:
-        archive_clip(tmp_path, IDS[0], time_range)
+        archive_video(tmp_path, IDS[0], time_range)
     else:
         archive_video(tmp_path, IDS[0])
     archives = {path: path.read_bytes() for path in tmp_path.iterdir()}
     request = DownloadRequest(LINKS[0], time_range)
     report = job.engine.download([request] if queue else request, tmp_path, False, PREFS)
     assert report["downloaded"] and not report["archived"]
-    assert {path: path.read_bytes() for path in tmp_path.glob(".ytsd-*.txt")} == archives
+    assert archives and all(path.read_bytes() == data for path, data in archives.items())
 
 
 def test_one_failed_language_does_not_lose_the_others(job: Job, tmp_path: Path) -> None:
@@ -191,6 +266,7 @@ def test_one_failed_language_does_not_lose_the_others(job: Job, tmp_path: Path) 
     item = report["items"][0]
     assert results(item) == {"es": "failed", "en": "saved", "fr": "unavailable"}
     assert item["missing_subtitles"] == ["fr"]
+    assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
     assert "es not saved: HTTP error 404" in job.messages()
     assert "unavailable subtitles: fr" in job.messages()
 
@@ -302,11 +378,9 @@ def test_limit_on_one_language_does_not_stop_the_list(
 
 
 def test_limit_on_every_language_stops_the_list(job: Job, tmp_path: Path) -> None:
-    job.engine.download(LINKS[0], tmp_path, False, PREFS)
-    for path in tmp_path.glob("*.srt"):
-        path.rename(tmp_path / f"001 - {path.name}")
-    job.inspected.clear()
-    job.requested.clear()
+    for language in PREFS.subtitle_languages:
+        # Without a record, so the video is inspected.
+        (tmp_path / f"001 - {STEM}.{language}.srt").write_text(CUES, encoding="utf-8")
     job.errors = {"es": [TOO_MANY] * 2, "en": [TOO_MANY]}
     report = job.engine.download(LINKS, tmp_path, False, PREFS)
     assert job.requested == ["es", "es", "en"] and len(job.waits) == 1
@@ -315,16 +389,26 @@ def test_limit_on_every_language_stops_the_list(job: Job, tmp_path: Path) -> Non
     assert "Try again later" in report["error"]
     assert "es (too many requests, HTTP 429), en (too many requests" in report["error"]
 
-    # Every video is inspected again, but only what is missing is requested.
+    # Only what is neither archived nor in the folder is requested.
     job.inspected.clear()
     job.requested.clear()
     report = job.engine.download(LINKS, tmp_path, False, PREFS)
     assert job.inspected == LINKS and job.requested == ["es", "en"] * 2
     assert report["state"] == "completed"
 
+    job.inspected.clear()
+    report = job.engine.download(LINKS, tmp_path, False, PREFS)
+    assert job.inspected == LINKS[:1] and len(report["archived"]) == 2
 
-def test_limit_with_the_other_file_in_the_folder_stops_the_list(job: Job, tmp_path: Path) -> None:
-    (tmp_path / f"001 - {STEM}.en.srt").write_text(CUES, encoding="utf-8")
+
+@pytest.mark.parametrize("archived", [True, False])
+def test_limit_with_the_other_language_obtained_before_stops_the_list(
+    job: Job, tmp_path: Path, archived: bool
+) -> None:
+    if archived:
+        archive_languages(tmp_path, SUBTITLES, IDS[0], None, ("en",))
+    else:
+        (tmp_path / f"001 - {STEM}.en.srt").write_text(CUES, encoding="utf-8")
     job.errors["es"] = [TOO_MANY] * 2
     report = job.engine.download(LINKS[:2], tmp_path, False, PREFS)
     assert report["state"] == "stopped" and len(job.inspected) == 1
@@ -344,6 +428,7 @@ def test_cancellation_keeps_the_saved_files(job: Job, tmp_path: Path) -> None:
     assert report and report["state"] == "cancelled"
     assert report["items"][0]["status"] == "cancelled"
     assert results(report["items"][0]) == {"es": "saved", "en": "not_processed"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} es"]
     assert_no_temporary_data(tmp_path)
 
 
