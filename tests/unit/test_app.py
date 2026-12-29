@@ -38,6 +38,11 @@ def test_close_waits_for_worker_and_requests_cancellation(monkeypatch: pytest.Mo
         after=Mock(),
         check_event=threading.Event(),
         check_worker=None,
+        clean_event=threading.Event(),
+        clean_worker=None,
+        release_event=threading.Event(),
+        release_worker=None,
+        _replacing=False,
         import_button=Mock(),
     )
     app.worker.is_alive.return_value = True
@@ -79,6 +84,7 @@ def test_preference_write_error_is_shown_without_aborting_callback(
     app.audio_languages = ["es"]
     app.subtitle_languages = []
     app.managed_tools_offered = False
+    app.check_for_updates = True
     app.retry_wait_seconds = 60
     app.video_pause_seconds = 10
     App._save(app)
@@ -102,6 +108,7 @@ def tools_ui() -> Any:
         managed_tools_offered=True,
         _notice_shown=False,
         _refresh_tools_window=Mock(),
+        _refresh_about=Mock(),
     )
     app._set_busy = lambda busy: App._set_busy(app, busy)
     app._set_tool_statuses = lambda *args: App._set_tool_statuses(app, *args)

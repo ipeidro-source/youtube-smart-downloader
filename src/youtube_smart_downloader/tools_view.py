@@ -379,7 +379,7 @@ class ToolsWindow(ctk.CTkToplevel):
             self.advanced_button.configure(text="Hide advanced")
 
 
-class _ModalWindow(ctk.CTkToplevel):
+class ModalWindow(ctk.CTkToplevel):
     """A window that takes the input as soon as it is on screen; Escape closes it."""
 
     def __init__(self, master: ctk.CTk, title: str, width: int, height: int) -> None:
@@ -408,7 +408,7 @@ class _ModalWindow(ctk.CTkToplevel):
         super().destroy()
 
 
-class UpdateNotice(_ModalWindow):
+class UpdateNotice(ModalWindow):
     """Modal notice. Choosing "Update now" confirms exactly the updates it lists."""
 
     def __init__(
@@ -498,7 +498,7 @@ def repair_options(
     return options
 
 
-class DamagedCopyDialog(_ModalWindow):
+class DamagedCopyDialog(ModalWindow):
     """Let the user choose what replaces a damaged copy; closing it changes nothing."""
 
     def __init__(self, master: ctk.CTk, status: ToolStatus, options: list[RepairOption]) -> None:

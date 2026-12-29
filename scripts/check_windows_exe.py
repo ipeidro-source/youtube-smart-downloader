@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 
+from youtube_smart_downloader.app_update import ORIGIN_FILE
 from youtube_smart_downloader.release_metadata import load_release_metadata
 
 
@@ -39,6 +40,8 @@ def main() -> None:
             ):
                 raise SystemExit(f"Invalid fixed {prefix} version")
     archive = CArchiveReader(str(executable))
+    if any(Path(key.replace("\\", "/")).name == ORIGIN_FILE for key in archive.toc):
+        raise SystemExit("This executable is only for tests: it does not update from GitHub")
     for name in (
         "LICENSE.txt",
         "THIRD_PARTY_NOTICES.txt",

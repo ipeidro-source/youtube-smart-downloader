@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import queue
 import threading
+import time
 import tkinter as tk
+import webbrowser
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,23 @@ import customtkinter as ctk
 from . import APP_NAME, __version__
 from .about import AboutWindow
 from .advanced_view import AdvancedSettings, AdvancedWindow
+from .app_update import (
+    AFTER_UPDATE_OPTION,
+    SMOKE_TEST_OPTION,
+    Instances,
+    RestoreError,
+    StartError,
+    UpdateError,
+    Updater,
+    clean,
+    current_executable,
+    find_update,
+    release_client,
+    release_page,
+    supported,
+    write_result,
+)
+from .app_update_view import ApplicationNotice, ApplicationProgress
 from .core import (
     ADVANCED_SETTINGS_LABEL,
     AUDIO,
@@ -38,6 +56,7 @@ from .inputs import classify_url, parse_text_links
 from .language_picker import LanguagePicker
 from .languages import LANGUAGE_NAMES
 from .managed_tools import ManagedTool, ToolChanges, install_releases, recovery_options
+from .processes import ProcessRunner
 from .requests import DownloadRequest, parse_time_range
 from .settings import load, save
 from .storage import DownloadReport
@@ -96,6 +115,8 @@ AUDIO_QUALITY_LABELS = {
 POLL_MILLISECONDS = 100
 # Delay of the first tool check after opening the window.
 TOOL_CHECK_DELAY_MILLISECONDS = 200
+# How long the notices of the tools wait for the check of the application, which goes first.
+APPLICATION_CHECK_WAIT_SECONDS = 20.0
 # Delay of the startup check of the executable (--smoke-test).
 SMOKE_TEST_DELAY_MILLISECONDS = 300
 
@@ -155,8 +176,39 @@ def size_text(release: Release) -> str:
 class App(ctk.CTk):
     """Main window. Workers run in threads and report to it through a queue."""
 
-    def __init__(self, *, hidden: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        hidden: bool = False,
+        instances: Instances | None = None,
+        update_result: Path | None = None,
+    ) -> None:
+        """Create the window.
+
+        Args:
+            hidden: Only to check the startup, without looking for tools or versions.
+            instances: The place of this window; None if the application cannot update itself.
+            update_result: File where the version that opened this one expects a confirmation.
+        """
         super().__init__()
+        # Only the Windows executable has a place, and only it looks for newer versions.
+        self.instances = instances
+        self.update_result = update_result
+        self.clean_event = threading.Event()
+        self.clean_worker: threading.Thread | None = None
+        self.release_event = threading.Event()
+        self.release_worker: threading.Thread | None = None
+        # The newer version to announce as soon as nothing else needs the user.
+        self._new_release: Release | None = None
+        self._application_notice: ApplicationNotice | None = None
+        self._application_progress: ApplicationProgress | None = None
+        self._application_wait_until = 0.0
+        # The check requested in the About window: whether it is running, and its last result.
+        self._checking_release = False
+        self._release_result = ""
+        self._update_page = ""
+        # From the replacement of the executable until the new version opens or it is restored.
+        self._replacing = False
         if hidden:
             self.withdraw()
         self.closing = False
@@ -215,6 +267,7 @@ class App(ctk.CTk):
         self.video_audio_quality = tk.StringVar(value=data["video_audio_quality"])
         self.subfolder = tk.BooleanVar(value=bool(data.get("playlist_subfolder", True)))
         self.managed_tools_offered = bool(data["managed_tools_offered"])
+        self.check_for_updates = bool(data["check_for_updates"])
         self._build()
         self.url.trace_add("write", self._input_changed)
         self.after(POLL_MILLISECONDS, self._poll)
@@ -222,6 +275,25 @@ class App(ctk.CTk):
         self.start_button.configure(state="disabled")
         if not hidden:
             self.after(TOOL_CHECK_DELAY_MILLISECONDS, self._begin_tool_check)
+            self.after(TOOL_CHECK_DELAY_MILLISECONDS, self._begin_startup_release_check)
+            self.after(POLL_MILLISECONDS, self._window_opened)
+
+    def _window_opened(self) -> None:
+        """Once the window is on screen, confirm an update and delete the earlier version."""
+        if self.closing or self.instances is None:
+            return
+        if not self.winfo_viewable() and self.state() != "iconic":
+            self.after(POLL_MILLISECONDS, self._window_opened)
+            return
+        if self.update_result is not None:
+            try:
+                write_result(self.update_result)
+            except OSError as exc:
+                self._log(f"The update could not be confirmed: {exc.strerror}")
+        self.clean_worker = threading.Thread(
+            target=clean, args=(current_executable(), self.instances, self.clean_event)
+        )
+        self.clean_worker.start()
 
     def _build(self) -> None:
         main = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
@@ -426,7 +498,10 @@ class App(ctk.CTk):
             self._about_window.lift()
             self._about_window.focus_set()
             return
-        self._about_window = AboutWindow(self)
+        self._about_window = AboutWindow(
+            self, None if self.instances is None else self._begin_manual_release_check
+        )
+        self._refresh_about()
 
     def _show_advanced(self) -> None:
         if self.closing:
@@ -443,6 +518,7 @@ class App(ctk.CTk):
                 self.retry_wait_seconds,
                 self.video_pause_seconds,
                 self.video_audio_quality.get(),
+                self.check_for_updates,
             ),
             self.impersonation_profiles,
             self._save_advanced,
@@ -455,6 +531,7 @@ class App(ctk.CTk):
         self.retry_wait_seconds = settings.retry_wait_seconds
         self.video_pause_seconds = settings.video_pause_seconds
         self.video_audio_quality.set(settings.video_audio_quality)
+        self.check_for_updates = settings.check_for_updates
         self._save()
 
     def _set_impersonation_profiles(self, profiles: list[str]) -> None:
@@ -505,10 +582,19 @@ class App(ctk.CTk):
         )
 
     def _show_pending_notice(self) -> None:
-        """Show the startup notice or offer once nothing else needs the user or the tools."""
-        if (
+        """Show the next startup notice or offer once nothing else needs the user or the tools."""
+        # The dialog about missing or damaged tools goes first, so their check has to finish.
+        application = self._new_release is not None and (
+            bool(self.tool_statuses) or not (self.check_worker and self.check_worker.is_alive())
+        )
+        tools = (
             (self._notice_pending or self._offer_pending)
             and self.tools_ready
+            and time.monotonic() >= self._application_wait_until
+        )
+        if (
+            (application or tools)
+            and not self.closing
             and not dialog_open()
             # The language lists take the input while they are open.
             and self.grab_current() is None
@@ -516,9 +602,15 @@ class App(ctk.CTk):
             # A finished job may still have its result waiting to be shown.
             and self.events.empty()
             # A notice that is still opening does not take the input yet.
-            and not (self._update_notice is not None and self._update_notice.winfo_exists())
+            and not self._updating_application()
+            and not any(
+                window is not None and window.winfo_exists()
+                for window in (self._update_notice, self._damage_dialog)
+            )
         ):
-            if self._notice_pending:
+            if application:
+                self._show_application_notice()
+            elif self._notice_pending:
                 self._show_update_notice()
             else:
                 self._offer_managed_tools()
@@ -541,6 +633,85 @@ class App(ctk.CTk):
             "If you choose No, this is not asked again. You can do it later in Tools.",
         ):
             self._request_install(external)
+
+    def _begin_startup_release_check(self) -> None:
+        """Look for a newer version of the application, unless the user turned it off."""
+        if self.instances is not None and self.check_for_updates:
+            self._application_wait_until = time.monotonic() + APPLICATION_CHECK_WAIT_SECONDS
+            self._begin_release_check(manual=False)
+
+    def _begin_manual_release_check(self) -> None:
+        """Answer "Check for updates" with what GitHub says now."""
+        if self._busy:
+            return
+        self._checking_release = True
+        self._release_result = "Checking..."
+        self._begin_release_check(manual=True)
+        self._refresh_about()
+
+    def _begin_release_check(self, *, manual: bool) -> None:
+        if self.closing:
+            return
+        # A new check replaces the startup one, and both write the same cache.
+        self.release_event.set()
+        earlier = self.release_worker
+        event = self.release_event = threading.Event()
+
+        def check() -> None:
+            if earlier is not None:
+                earlier.join()
+            try:
+                client = release_client(ProcessRunner(event).check_cancelled)
+                self.events.put(("release", find_update(client, refresh=manual), manual))
+            except Cancelled:
+                pass
+            except Exception as exc:
+                self.events.put(("release_error", str(exc), manual))
+
+        self.release_worker = threading.Thread(target=check)
+        self.release_worker.start()
+
+    def _release_checked(self, release: Release | None, manual: bool) -> None:
+        self._application_wait_until = 0.0
+        if release is not None:
+            if not self._updating_application():
+                self._new_release = release
+            self._log(f"A new version of the application is available: {release.version}")
+        if manual:
+            self._checking_release = False
+            self._release_result = (
+                "The application is up to date."
+                if release is None
+                else f"Version {release.version} is available."
+            )
+            self._refresh_about()
+
+    def _release_unknown(self, reason: str, manual: bool) -> None:
+        self._application_wait_until = 0.0
+        self._log(f"It is unknown whether there is a new version of the application: {reason}")
+        if manual:
+            self._checking_release = False
+            self._release_result = f"Could not check for updates: {reason}"
+            self._refresh_about()
+
+    def _refresh_about(self) -> None:
+        if self._about_window is not None and self._about_window.winfo_exists():
+            available = not self._busy and not self._checking_release
+            self._about_window.show_check(self._release_result, available)
+
+    def _updating_application(self) -> bool:
+        """Tell whether the notice of a newer version or the progress of its update is open."""
+        return any(
+            window is not None and window.winfo_exists()
+            for window in (self._application_notice, self._application_progress)
+        )
+
+    def _show_application_notice(self) -> None:
+        release, self._new_release = self._new_release, None
+        if release is not None:
+            self._application_notice = ApplicationNotice(
+                self, release, size_text(release), lambda: self._update_application(release)
+            )
 
     def _begin_tool_check(self) -> None:
         if self.closing:
@@ -859,6 +1030,7 @@ class App(ctk.CTk):
                     "video_audio_quality": self.video_audio_quality.get(),
                     "playlist_subfolder": self.subfolder.get(),
                     "managed_tools_offered": self.managed_tools_offered,
+                    "check_for_updates": self.check_for_updates,
                 }
             )
         except OSError as exc:
@@ -870,6 +1042,7 @@ class App(ctk.CTk):
         if self.closing:
             return
         self._refresh_tools_window()
+        self._refresh_about()
         self.start_button.configure(state="normal" if not busy and self.tools_ready else "disabled")
         self.cancel_button.configure(state="normal" if busy else "disabled")
         self.install_button.configure(state="disabled" if busy else "normal")
@@ -1183,6 +1356,131 @@ class App(ctk.CTk):
         self.worker = threading.Thread(target=work)
         self.worker.start()
 
+    def _update_application(self, release: Release) -> None:
+        """Replace the executable with the version that the user confirmed in the notice."""
+        if self.instances is None or (self.worker and self.worker.is_alive()):
+            return
+        self._update_page = release_page(release)
+        self._set_busy(True)
+        engine = DownloadEngine(lambda _text: None, lambda *_: None)
+        self.engine = engine
+        self._application_progress = ApplicationProgress(
+            self, release.version, self._cancel_application_update
+        )
+        self.clean_event.set()
+        cleaning, instances = self.clean_worker, self.instances
+        runner = ProcessRunner(engine.cancel_event)
+
+        def log(text: str) -> None:
+            self.events.put(("update_status", text))
+
+        def work() -> None:
+            checks_stopped = False
+            try:
+                if cleaning is not None:
+                    cleaning.join()
+                updater = Updater(instances, runner, release_client(runner.check_cancelled), log)
+                staged = updater.prepare(
+                    release, lambda percentage: self.events.put(("update_progress", percentage))
+                )
+                try:
+                    # They could import modules, which is not possible during the replacement.
+                    checks_stopped = True
+                    self._stop_checks(runner.check_cancelled)
+                    instances.reserve()
+                    try:
+                        self._wait_for_window(runner.check_cancelled)
+                    except BaseException:
+                        instances.open_gate()
+                        raise
+                except BaseException:
+                    updater.discard(staged)
+                    raise
+                updater.replace(staged, release.version)
+                self.events.put(("update_opened",))
+            except Cancelled:
+                self.events.put(("update_failed", None, checks_stopped))
+            except Exception as exc:
+                self.events.put(("update_failed", exc, checks_stopped))
+
+        self.worker = threading.Thread(target=work)
+        self.worker.start()
+
+    def _stop_checks(self, check_cancelled: Callable[[], None]) -> None:
+        """Cancel the background checks and wait for them, from the thread of the update."""
+        self.check_event.set()
+        self.release_event.set()
+        for worker in (self.check_worker, self.release_worker):
+            while worker is not None and worker.is_alive():
+                check_cancelled()
+                worker.join(POLL_MILLISECONDS / 1000)
+
+    def _wait_for_window(self, check_cancelled: Callable[[], None]) -> None:
+        """Wait until the window has saved the preferences and accepts nothing else."""
+        ready = threading.Event()
+        self.events.put(("update_replacing", ready))
+        ready.wait()
+        if not self._replacing:
+            check_cancelled()
+
+    def _begin_replacement(self, ready: threading.Event) -> None:
+        """Stop accepting actions, unless the user has just cancelled."""
+        if dialog_open():
+            # The question about closing the window has to be answered before.
+            self.after(POLL_MILLISECONDS, lambda: self._begin_replacement(ready))
+            return
+        try:
+            if self.engine and not self.engine.cancel_event.is_set():
+                self._replacing = True
+                if self._application_progress is not None:
+                    self._application_progress.lock()
+                self._save()
+        finally:
+            ready.set()  # The worker waits for it without a limit.
+
+    def _cancel_application_update(self) -> None:
+        if self.engine and self._application_progress is not None:
+            self.engine.cancel()
+            self._application_progress.lock()
+            self._application_progress.show_status("Cancelling...")
+
+    def _application_update_failed(self, error: Exception | None, checks_stopped: bool) -> None:
+        """Explain a failure or a cancellation and let the current version continue."""
+        if isinstance(error, RestoreError) and self._application_progress is not None:
+            # Nothing can be imported any more, so the window can only be closed.
+            self._log(str(error))
+            self._application_progress.show_fatal(str(error), self._end)
+            self.protocol("WM_DELETE_WINDOW", self._end)
+            return
+        self._replacing = False
+        if self._application_progress is not None:
+            self._application_progress.destroy()
+        self._set_busy(False)
+        text = "The update was cancelled." if error is None else f"Not updated. {error}"
+        self._log(text)
+        self.status_label.configure(text=text.partition("\n")[0][:160])
+        if self.closing:
+            return
+        if checks_stopped:
+            self._begin_tool_check()
+            if self._checking_release:
+                self._checking_release = False
+                self._release_result = ""
+                self._refresh_about()
+        if isinstance(error, UpdateError) and error.offer_page:
+            if messagebox.askyesno(
+                "Update",
+                f"{error}\n\nOpen the page of the new version to download it yourself?",
+            ):
+                webbrowser.open_new_tab(self._update_page)
+        elif error is not None:
+            messagebox.showerror("Update", text[:700])
+
+    def _end(self) -> None:
+        """End without saving the preferences, which the new version may have changed."""
+        self.closing = True
+        self.destroy()
+
     def _poll(self) -> None:
         try:
             while True:
@@ -1196,6 +1494,24 @@ class App(ctk.CTk):
                 elif kind == "tools_updates":
                     if not self.closing:
                         self._tools_updates(event[1], event[2])
+                elif kind == "release":
+                    self._release_checked(event[1], event[2])
+                elif kind == "release_error":
+                    self._release_unknown(event[1], event[2])
+                elif kind == "update_status":
+                    self._log(event[1])
+                    if self._application_progress is not None:
+                        self._application_progress.show_status(event[1])
+                elif kind == "update_progress":
+                    if self._application_progress is not None:
+                        self._application_progress.show_download(event[1])
+                elif kind == "update_replacing":
+                    self._begin_replacement(event[1])
+                elif kind == "update_opened":
+                    self._end()
+                    return
+                elif kind == "update_failed":
+                    self._application_update_failed(event[1], event[2])
                 elif kind == "tools_check_error":
                     self._log("Tool check failed: " + event[1])
                     if self.tools_ready and not (self.worker and self.worker.is_alive()):
@@ -1271,7 +1587,7 @@ class App(ctk.CTk):
         self.after(POLL_MILLISECONDS, self._poll)
 
     def _close(self) -> None:
-        if self.closing:
+        if self.closing or self._replacing:
             return
         if self.worker and self.worker.is_alive():
             if not messagebox.askyesno("Close", "An operation is running. Cancel it and close?"):
@@ -1283,26 +1599,42 @@ class App(ctk.CTk):
         self.cancel_button.configure(state="disabled")
         self.import_button.configure(state="disabled")
         self.check_event.set()
+        self.release_event.set()
+        self.clean_event.set()
         if self.engine:
             self.engine.cancel()
         self.status_label.configure(text="Closing; waiting for child processes…")
         self._finish_close()
 
     def _finish_close(self) -> None:
-        if (self.worker and self.worker.is_alive()) or (
-            self.check_worker and self.check_worker.is_alive()
-        ):
+        workers = (self.worker, self.check_worker, self.release_worker, self.clean_worker)
+        if any(worker is not None and worker.is_alive() for worker in workers):
             self.after(POLL_MILLISECONDS, self._finish_close)
             return
         self.destroy()
 
 
 def main() -> None:
-    """Start the application, or only check its startup with --smoke-test."""
+    """Start the application, or only check its startup with --smoke-test.
+
+    An installed version opens the one that replaces it with --after-update.
+    """
     parser = argparse.ArgumentParser(description="YouTube Smart Downloader")
-    parser.add_argument("--smoke-test", type=Path, metavar="RESULT_JSON", help=argparse.SUPPRESS)
+    # Installed versions start newer ones with these two options, so they cannot change.
+    for option in (SMOKE_TEST_OPTION, AFTER_UPDATE_OPTION):
+        parser.add_argument(option, type=Path, metavar="RESULT_JSON", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    app = App(hidden=args.smoke_test is not None)
+    instances = None
+    if supported() and args.smoke_test is None:
+        instances = Instances()
+        try:
+            instances.enter(use_gate=args.after_update is None)
+        except StartError as exc:
+            messagebox.showinfo(APP_NAME, str(exc))
+            return
+    app = App(
+        hidden=args.smoke_test is not None, instances=instances, update_result=args.after_update
+    )
     if args.smoke_test is not None:
         # Exercise real Tk/CTk initialization and the event loop in the frozen executable.
         def finish_smoke() -> None:
@@ -1353,6 +1685,8 @@ def main() -> None:
             about.withdraw()
             assert about.version_label.cget("text") == f"Version {__version__}"
             assert "Copyright (c) 2026 ipeidro" in about.notices.get("1.0", "end")
+            # The window does not offer it from here, because this run has no place.
+            assert not about.check_button.winfo_manager()
             about.destroy()
             app._show_tools()
             tools = app._tools_window
@@ -1389,9 +1723,7 @@ def main() -> None:
             assert dialog.buttons[0].cget("text") == "Use the winget copy (version test)"
             dialog.destroy()
             assert app.worker is None
-            args.smoke_test.write_text(
-                json.dumps({"status": "ok", "title": app.title()}), encoding="utf-8"
-            )
+            write_result(args.smoke_test)
             app.destroy()
 
         app.after(SMOKE_TEST_DELAY_MILLISECONDS, finish_smoke)

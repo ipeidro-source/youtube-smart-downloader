@@ -9,6 +9,7 @@ from pathlib import Path
 
 import customtkinter as ctk
 
+from .app_update_view import CHECK_LABEL
 from .core import (
     ADVANCED_SETTINGS_LABEL,
     AUDIO,
@@ -35,13 +36,14 @@ VIDEO_AUDIO_QUALITY_LABELS = {
 
 @dataclass(frozen=True)
 class AdvancedSettings:
-    """Values of the window. The defaults are the ones of a download."""
+    """Values of the window. The defaults of a download are the ones of Preferences."""
 
     missing: str = Preferences.missing
     impersonation: str = Preferences.impersonation
     retry_wait_seconds: int = Preferences.retry_wait_seconds
     video_pause_seconds: int = Preferences.video_pause_seconds
     video_audio_quality: str = Preferences.video_audio_quality
+    check_for_updates: bool = True
 
 
 def parse_wait(text: str, label: str, setting: WaitSetting) -> int:
@@ -76,8 +78,8 @@ class AdvancedWindow(ctk.CTkToplevel):
         self.title(ADVANCED_SETTINGS_LABEL)
         if os.name == "nt":
             self.iconbitmap(str(Path(__file__).with_name("assets") / "app-icon.ico"))
-        self.geometry("540x425")
-        self.minsize(520, 415)
+        self.geometry("540x500")
+        self.minsize(520, 490)
         self.transient(master)
         buttons = ctk.CTkFrame(self, fg_color="transparent")
         buttons.pack(side="bottom", fill="x", padx=16, pady=12)
@@ -129,6 +131,9 @@ class AdvancedWindow(ctk.CTkToplevel):
         self.video_pause = self._seconds(
             10, VIDEO_PAUSE_LABEL, "Only in playlists and imported lists", VIDEO_PAUSE
         )
+        self._heading(12, "Application")
+        self.check_switch = ctk.CTkSwitch(self.form, text="", width=40)
+        self._row(13, CHECK_LABEL, "It asks GitHub. Nothing is downloaded", self.check_switch)
         self.set_profiles(profiles)
         self.show(current)
 
@@ -175,6 +180,10 @@ class AdvancedWindow(ctk.CTkToplevel):
         ):
             entry.delete(0, "end")
             entry.insert(0, str(value))
+        if settings.check_for_updates:
+            self.check_switch.select()
+        else:
+            self.check_switch.deselect()
         self.error.configure(text="")
 
     def save(self) -> None:
@@ -194,6 +203,7 @@ class AdvancedWindow(ctk.CTkToplevel):
                 retry_wait,
                 video_pause,
                 next(k for k, label in VIDEO_AUDIO_QUALITY_LABELS.items() if label == video_audio),
+                bool(self.check_switch.get()),
             )
         )
         self.destroy()
