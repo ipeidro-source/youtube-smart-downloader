@@ -20,7 +20,15 @@ import customtkinter as ctk
 from . import APP_NAME, __version__
 from .about import AboutWindow
 from .advanced_view import AdvancedSettings, AdvancedWindow
-from .core import ADVANCED_SETTINGS_LABEL, LANGUAGES, Preferences
+from .core import (
+    ADVANCED_SETTINGS_LABEL,
+    AUTOMATIC_SUBTITLES_LABEL,
+    CONTENT_LABELS,
+    LANGUAGES,
+    SUBTITLES,
+    VIDEO,
+    Preferences,
+)
 from .dialogs import dialog_open, filedialog, messagebox
 from .engine import Cancelled, DownloadEngine
 from .inputs import classify_url, parse_text_links
@@ -102,10 +110,16 @@ def age_text(age: timedelta) -> str:
 
 def session_summary(report: DownloadReport) -> str:
     """Count the results of a session and explain the ones that are not complete."""
+    # The archive only has videos; the subtitles are looked for in the folder.
+    skipped = (
+        f"{len(report['existing'])} already in the folder"
+        if report["content"] == SUBTITLES
+        else f"{len(report['archived'])} already archived"
+    )
     lines = [
         f"{'Stopped' if report['not_processed'] else 'Completed'}: "
         f"{len(report['downloaded'])} downloaded; "
-        f"{len(report['archived'])} already archived; "
+        f"{skipped}; "
         f"{len(report['omitted'])} skipped; {len(report['failed'])} errors."
     ]
     if report["incomplete"]:
@@ -171,6 +185,8 @@ class App(ctk.CTk):
         )
         self.imported_links: list[DownloadRequest] = []
         self.imported_name: str | None = None
+        # It is not a preference: it could go unnoticed the next time.
+        self.content = tk.StringVar(value=VIDEO)
         self.audio_languages = list(data["audio_languages"])
         self.subtitle_languages = list(data["subtitle_languages"])
         self.default_audio = tk.StringVar(value=data["default_audio"])
@@ -216,6 +232,14 @@ class App(ctk.CTk):
             main, text="Paste a video or playlist link, or import a TXT file.", height=22
         )
         self.input_label.pack(anchor="w")
+        content_row = ctk.CTkFrame(main, fg_color="transparent")
+        content_row.pack(fill="x", pady=(0, 6))
+        ctk.CTkLabel(content_row, text="What to download").pack(side="left", padx=(0, 8))
+        self.content_menu = ctk.CTkSegmentedButton(
+            content_row, values=list(CONTENT_LABELS.values()), command=self._content_changed
+        )
+        self.content_menu.pack(side="left")
+        self.content_menu.set(CONTENT_LABELS[self.content.get()])
         times = ctk.CTkFrame(main, fg_color="transparent")
         times.pack(fill="x", pady=(0, 6))
         ctk.CTkLabel(times, text="Start").pack(side="left")
@@ -237,6 +261,9 @@ class App(ctk.CTk):
         ctk.CTkCheckBox(
             main, text="Create a subfolder for the source", variable=self.subfolder, height=24
         ).pack(anchor="w", pady=6)
+        disabled_text = ctk.ThemeManager.theme["CTkCheckBox"]["text_color_disabled"]
+        # Controls, with their labels, that only apply when the video is downloaded.
+        self.video_controls: list[Any] = []
         tracks = ctk.CTkFrame(main, fg_color="transparent")
         tracks.pack(fill="x", pady=(0, 6))
         tracks.grid_columnconfigure((0, 1), weight=1, uniform="tracks")
@@ -246,9 +273,14 @@ class App(ctk.CTk):
         ):
             panel = ctk.CTkFrame(tracks)
             panel.grid(row=0, column=column, sticky="nsew", padx=(0, 5) if audio else (5, 0))
-            ctk.CTkLabel(panel, text=title, font=ctk.CTkFont(weight="bold"), height=24).pack(
-                anchor="w", padx=8
+            heading = ctk.CTkLabel(
+                panel,
+                text=title,
+                font=ctk.CTkFont(weight="bold"),
+                height=24,
+                text_color_disabled=disabled_text,
             )
+            heading.pack(anchor="w", padx=8)
             picker = LanguagePicker(
                 panel,
                 options=language_options(audio),
@@ -270,10 +302,13 @@ class App(ctk.CTk):
                 foreground=self._apply_appearance_mode(
                     ctk.ThemeManager.theme["CTkLabel"]["text_color"]
                 ),
+                disabledforeground=self._apply_appearance_mode(disabled_text),
                 selectbackground="#1f6aa5",
                 selectforeground="white",
             )
             listing.pack(fill="x", padx=8)
+            if audio:
+                self.video_controls += [heading, picker, listing]
             actions = ctk.CTkFrame(panel, fg_color="transparent")
             actions.pack(fill="x", padx=8, pady=5)
             for label, callback, width in (
@@ -281,28 +316,34 @@ class App(ctk.CTk):
                 ("Down", lambda is_audio=audio: self._move_selected_track(is_audio, 1), 50),
                 ("Remove", lambda is_audio=audio: self._remove_selected_track(is_audio), 65),
             ):
-                ctk.CTkButton(actions, text=label, command=callback, width=width, height=25).pack(
-                    side="left", padx=(0, 5)
+                button = ctk.CTkButton(
+                    actions, text=label, command=callback, width=width, height=25
                 )
+                button.pack(side="left", padx=(0, 5))
+                if audio:
+                    self.video_controls.append(button)
             if audio:
                 self.language_menu = picker
                 self.audio_list = listing
-                ctk.CTkButton(
+                set_default = ctk.CTkButton(
                     actions,
                     text="Set default",
                     width=85,
                     height=25,
                     command=self._make_default_audio,
-                ).pack(side="right")
-                ctk.CTkLabel(panel, text="* Playback default", height=24).pack(
-                    anchor="w", padx=8, pady=(0, 2)
                 )
+                set_default.pack(side="right")
+                note = ctk.CTkLabel(
+                    panel, text="* Playback default", height=24, text_color_disabled=disabled_text
+                )
+                note.pack(anchor="w", padx=8, pady=(0, 2))
+                self.video_controls += [set_default, note]
             else:
                 self.subtitle_menu = picker
                 self.subtitle_list = listing
                 ctk.CTkCheckBox(
                     panel,
-                    text="Allow automatic subtitles",
+                    text=AUTOMATIC_SUBTITLES_LABEL,
                     variable=self.automatic_subtitles,
                     height=24,
                 ).pack(anchor="w", padx=8, pady=(0, 2))
@@ -311,9 +352,11 @@ class App(ctk.CTk):
         options.pack(fill="x", pady=(0, 8))
         options.grid_columnconfigure((0, 1, 2), weight=1, uniform="options")
         for column, title in enumerate(("Maximum quality", "Format")):
-            ctk.CTkLabel(options, text=title, height=22, anchor="w").grid(
-                row=0, column=column, sticky="ew", padx=(0, 8)
+            option_label = ctk.CTkLabel(
+                options, text=title, height=22, anchor="w", text_color_disabled=disabled_text
             )
+            option_label.grid(row=0, column=column, sticky="ew", padx=(0, 8))
+            self.video_controls.append(option_label)
         self.quality_menu = ctk.CTkOptionMenu(
             options,
             values=["Best available", "1080p", "720p", "480p"],
@@ -325,9 +368,11 @@ class App(ctk.CTk):
                 self.quality.get()
             ]
         )
-        ctk.CTkOptionMenu(options, values=["mkv", "mp4"], variable=self.output_container).grid(
-            row=1, column=1, sticky="ew", padx=(0, 8)
+        self.container_menu = ctk.CTkOptionMenu(
+            options, values=["mkv", "mp4"], variable=self.output_container
         )
+        self.container_menu.grid(row=1, column=1, sticky="ew", padx=(0, 8))
+        self.video_controls += [self.quality_menu, self.container_menu]
         ctk.CTkButton(
             options, text=f"{ADVANCED_SETTINGS_LABEL}...", command=self._show_advanced
         ).grid(row=1, column=2, sticky="ew")
@@ -725,6 +770,25 @@ class App(ctk.CTk):
             {"Best available": "best", "1080p": "1080", "720p": "720", "480p": "480"}[value]
         )
 
+    def _content_changed(self, label: str) -> None:
+        """Apply what to download to the next one, and disable what does not affect it."""
+        content = next(key for key, name in CONTENT_LABELS.items() if name == label)
+        self.content.set(content)
+        enabled = content == VIDEO
+        theme = ctk.ThemeManager.theme
+        # CustomTkinter only dims the text, so a disabled button would look like the others.
+        gray = theme["CTkSegmentedButton"]["fg_color"]
+        for control in self.video_controls:
+            control.configure(state="normal" if enabled else "disabled")
+            if isinstance(control, ctk.CTkButton):
+                control.configure(fg_color=theme["CTkButton"]["fg_color"] if enabled else gray)
+            elif isinstance(control, ctk.CTkOptionMenu):
+                colors = theme["CTkOptionMenu"]
+                control.configure(
+                    fg_color=colors["fg_color"] if enabled else gray,
+                    button_color=colors["button_color"] if enabled else gray,
+                )
+
     def _browse(self) -> None:
         path = filedialog.askdirectory(initialdir=self.destination.get())
         if path:
@@ -825,6 +889,7 @@ class App(ctk.CTk):
             impersonation=self.impersonation.get(),
             retry_wait_seconds=self.retry_wait_seconds,
             video_pause_seconds=self.video_pause_seconds,
+            content=self.content.get(),
         )
         try:
             prefs.validate()
@@ -1218,6 +1283,18 @@ def main() -> None:
             assert app.range_start.get() == app.range_end.get() == ""
             app.url.set("TXT: clips.txt")
             assert app.start_entry.cget("state") == "disabled"
+            shown = (app.audio_list.get(0, "end"), app.quality_menu.get(), app.container_menu.get())
+            assert app.content.get() == VIDEO and shown[0]
+            for content, control_state in ((SUBTITLES, "disabled"), (VIDEO, "normal")):
+                app._content_changed(CONTENT_LABELS[content])
+                assert app.content.get() == content
+                assert all(str(x.cget("state")) == control_state for x in app.video_controls)
+                assert app.subtitle_menu.cget("state") == "normal"
+                assert shown == (
+                    app.audio_list.get(0, "end"),
+                    app.quality_menu.get(),
+                    app.container_menu.get(),
+                )
             assert app._app_icon.width() == 256
             assert (Path(__file__).with_name("assets") / "app-icon.ico").is_file()
             app._show_about()

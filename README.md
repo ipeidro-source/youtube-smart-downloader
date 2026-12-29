@@ -21,8 +21,8 @@ A free, open-source Windows desktop application powered by yt-dlp, FFmpeg and Cu
 ## Features
 - **Sources:** videos, playlists and your own lists in TXT files.
 - **Audio:** several languages in one file, with regional variants (Spanish from Spain or Latin America, for example), order and playback default. Missing languages are reported, never replaced silently.
-- **Subtitles:** several embedded languages, published or, if you allow it, automatic.
-- **Quality and format:** best available, 1080p, 720p or 480p, in MKV or MP4. The output always includes video.
+- **Subtitles:** several embedded languages, published or, if you allow it, automatic. You can also download only the subtitles, as SRT files.
+- **Quality and format:** best available, 1080p, 720p or 480p, in MKV or MP4. The output always includes video, except when you download only the subtitles.
 - **Fragments:** optional start and end for a video or for each line of a TXT list.
 - **Browser impersonation:** imitates the network characteristics of a browser, to reduce rejected requests. It does not hide your IP address.
 - **Safe and repeatable:** validates each file, never overwrites yours, resumes compatible work and skips what is already downloaded.

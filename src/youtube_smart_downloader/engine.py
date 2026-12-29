@@ -18,17 +18,22 @@ from typing import Any, TypeVar
 
 from .core import (
     ADVANCED_SETTINGS_LABEL,
+    CONTENT_LABELS,
     FRAGMENT_RETRY_ARGS,
     IMPERSONATION_LABEL,
     PLAYER_CHALLENGE_HINT,
     SUBTITLE_FORMATS,
+    SUBTITLES,
+    VIDEO,
     AudioChoice,
     Preferences,
     TrackPlan,
     describe_format,
     download_args,
     missing_audio_reason,
+    missing_subtitles_reason,
     player_challenge_failed,
+    resolve_subtitles,
     resolve_tracks,
     safe_name,
     select_audio,
@@ -60,7 +65,7 @@ from .storage import (
     publish_file,
     write_report,
 )
-from .subtitles import clip_subrip
+from .subtitles import clip_subrip, has_text
 from .tools import ToolManager, ToolPaths
 
 T = TypeVar("T")
@@ -93,6 +98,20 @@ class _PartRejected(RuntimeError):
             f"yt-dlp failed: {error} (part {part} of the media could not be downloaded)"
         )
         self.part = part
+
+
+class _ConversionFailed(RuntimeError):
+    """A subtitle was downloaded, but it could not be converted to SubRip."""
+
+
+def _media_snapshot(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Return the inspected metadata without the fields that a download must not receive."""
+    return {key: value for key, value in metadata.items() if key not in _EXCLUDED_METADATA}
+
+
+def _subtitle_origin(subtitle: dict[str, Any]) -> str:
+    origin = "automatic" if subtitle["source"] == "automatic_captions" else "published"
+    return f"Subtitles: {subtitle['language']} ({origin})"
 
 
 def _partial_file(workdir: Path, video_id: str, part: int | None) -> Path | None:
@@ -351,11 +370,15 @@ class DownloadEngine:
                 raise RuntimeError(error) from exc
             raise
 
-    def _metadata(self, url: str, flat: bool = False) -> dict[str, Any]:
+    def _metadata(
+        self, url: str, flat: bool = False, *, check_formats: bool = True
+    ) -> dict[str, Any]:
         args = [
             "--dump-single-json",
             "--skip-download",
             "--flat-playlist" if flat else "--no-playlist",
+            # yt-dlp tests some formats, such as the HLS ones of recent videos, by requesting them.
+            *([] if check_formats else ["--no-check-formats"]),
             url,
         ]
         try:
@@ -505,7 +528,9 @@ class DownloadEngine:
         total: int,
         time_range: TimeRange | None = None,
     ) -> None:
-        metadata = self._retry_blocked(lambda: self._metadata(video_url))
+        only_subtitles = prefs.content == SUBTITLES
+        inspection = {"check_formats": False} if only_subtitles else {}
+        metadata = self._retry_blocked(lambda: self._metadata(video_url, **inspection))
         video_id = str(metadata.get("id") or "")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id):
             raise ValueError("Invalid video identifier")
@@ -523,6 +548,13 @@ class DownloadEngine:
         duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else None
         if time_range:
             duration = time_range.duration(duration)
+        if only_subtitles:
+            prefix = f"{index:03d} - " if index is not None else ""
+            stem = f"{prefix}{file_title} [{video_id}]"
+            self._download_subtitle_files(
+                metadata, title, directory, stem, prefs, report, item, time_range, duration
+            )
+            return
         if is_archived(directory, video_id, time_range):
             self._report_archived(report, item, title)
             return
@@ -661,16 +693,11 @@ class DownloadEngine:
             f"{plan.container.upper()}"
         )
         for subtitle in plan.subtitles:
-            self.status(
-                f"Subtitles: {subtitle['language']} "
-                f"({'automatic' if subtitle['source'] == 'automatic_captions' else 'published'})"
-            )
+            self.status(_subtitle_origin(subtitle))
         if not ready:
             # Download exactly the metadata whose language we inspected, without a second
             # extraction that could assign different suffixes to multilingual format IDs.
-            snapshot = {
-                key: value for key, value in metadata.items() if key not in _EXCLUDED_METADATA
-            }
+            snapshot = _media_snapshot(metadata)
             snapshot["formats"] = [
                 f
                 for f in formats
@@ -743,7 +770,8 @@ class DownloadEngine:
             report["incomplete"].append(f"{title}: {details}")
             self.status(
                 f"WARNING: {title}: published without subtitles that could not be downloaded: "
-                f"{details}. To try them again, download the video to another folder"
+                f"{details}. To try them again, repeat the same source later with the same folder "
+                f'and "{CONTENT_LABELS[SUBTITLES]}"'
             )
         try:
             shutil.rmtree(workdir)
@@ -761,22 +789,167 @@ class DownloadEngine:
         for index, subtitle in enumerate(subtitles):
             language = str(subtitle["language"])
             ready = workdir / f"subtitle-{index}.ready.srt"
-            reason = self._download_subtitle(metadata, workdir, subtitle, index, ready)
-            for _attempt in range(0 if limited else LIMIT_RETRIES):
-                if reason != TOO_MANY_REQUESTS:
-                    break
-                self._wait(
-                    self.retry_wait_seconds,
-                    f"YouTube is limiting the subtitles ({reason}). "
-                    f"Trying {language} again in {self.retry_wait_seconds} seconds…",
-                )
-                reason = self._download_subtitle(metadata, workdir, subtitle, index, ready)
+            reason = self._request_subtitle(
+                metadata, workdir, subtitle, index, ready, wait=not limited
+            )
             limited = limited or reason == TOO_MANY_REQUESTS
             if reason:
                 failed.append({"language": language, "reason": reason})
             else:
                 downloaded.append((subtitle, ready))
         return downloaded, failed
+
+    def _request_subtitle(
+        self,
+        metadata: dict[str, Any],
+        workdir: Path,
+        subtitle: dict[str, Any],
+        index: int,
+        ready: Path,
+        *,
+        wait: bool,
+    ) -> str:
+        """Download one subtitle and, if YouTube limits it, repeat it after the wait.
+
+        Without the wait it is requested once. Return why it could not be downloaded, if so.
+        """
+        reason = self._download_subtitle(metadata, workdir, subtitle, index, ready)
+        for _attempt in range(LIMIT_RETRIES if wait else 0):
+            if reason != TOO_MANY_REQUESTS:
+                break
+            self._wait(
+                self.retry_wait_seconds,
+                f"YouTube is limiting the subtitles ({reason}). "
+                f"Trying {subtitle['language']} again in {self.retry_wait_seconds} seconds…",
+            )
+            reason = self._download_subtitle(metadata, workdir, subtitle, index, ready)
+        return reason
+
+    def _download_subtitle_files(
+        self,
+        metadata: dict[str, Any],
+        title: str,
+        directory: Path,
+        stem: str,
+        prefs: Preferences,
+        report: DownloadReport,
+        item: dict[str, Any],
+        time_range: TimeRange | None,
+        duration: float | None,
+    ) -> None:
+        """Save each selected subtitle of a video as a file, without its video or audio."""
+        subtitles, missing = resolve_subtitles(metadata, prefs)
+        results: list[dict[str, str]] = [
+            {"language": x["language"], "source": x["source"], "status": "not_processed"}
+            for x in subtitles
+        ]
+        item.update(
+            requested_subtitles=list(prefs.subtitle_languages),
+            missing_subtitles=list(missing),
+            # The same dictionaries, so the report also has the results of a cancelled video.
+            subtitle_files=[
+                *results,
+                *({"language": language, "status": "unavailable"} for language in missing),
+            ],
+        )
+        if metadata.get("is_live"):
+            raise ValueError("Wait for the live stream to finish before downloading")
+        if not subtitles:
+            reason = missing_subtitles_reason(metadata, prefs)
+            item.update(status="omitted", reason=reason)
+            report["omitted"].append(f"{title}: {reason}")
+            self.status(f"Skipped: {title}: {reason}")
+            return
+        if missing:
+            self.status(f"WARNING: {title}: unavailable subtitles: {', '.join(missing)}")
+        self.status(f"Downloading only the subtitles: {title}")
+        # Nothing here is resumed, and a new name never finds the data of another attempt.
+        workdir = directory / ".ytsd-work" / f"{item['id']}-{uuid.uuid4().hex[:12]}"
+        limited = delivered = False
+        try:
+            for index, (subtitle, result) in enumerate(zip(subtitles, results, strict=True)):
+                language = str(subtitle["language"])
+                destination = directory / f"{stem}.{language}.srt"
+                if destination.exists():
+                    self._report_existing_file(result, destination)
+                    continue
+                self.status(_subtitle_origin(subtitle))
+                workdir.mkdir(parents=True, exist_ok=True)
+                try:
+                    ready = workdir / f"subtitle-{index}.ready.srt"
+                    reason = self._request_subtitle(
+                        _media_snapshot(metadata),
+                        workdir,
+                        subtitle,
+                        index,
+                        ready,
+                        wait=not limited,
+                    )
+                    limited = limited or reason == TOO_MANY_REQUESTS
+                    if not reason:
+                        delivered = True
+                        reason = self._publish_subtitle(ready, destination, time_range, duration)
+                except FileExistsError:
+                    # It appeared after the check.
+                    self._report_existing_file(result, destination)
+                    continue
+                except (_ConversionFailed, ValueError):
+                    delivered = True
+                    reason = "it could not be converted to SRT"
+                except OSError as exc:
+                    # Its message would include a private path.
+                    reason = f"file error: {exc.strerror or 'unknown'}"
+                if reason:
+                    result.update(status="failed", reason=reason)
+                    self.status(f"WARNING: {title}: {language} not saved: {reason}")
+                else:
+                    result.update(status="saved", output=str(destination))
+                    self.status(f"Saved: {destination.name}")
+        finally:
+            if workdir.exists():
+                try:
+                    shutil.rmtree(workdir)
+                except OSError as exc:
+                    self.status(f"WARNING: could not delete temporary files: {exc}")
+        saved = [x["language"] for x in results if x["status"] == "saved"]
+        failures = ", ".join(
+            f"{x['language']} ({x['reason']})" for x in results if x["status"] == "failed"
+        )
+        if limited and not delivered:
+            # Every other request of a list would be of the same kind.
+            raise YouTubeBlocked(failures)
+        if saved:
+            item["status"] = "downloaded"
+            report["downloaded"].append(f"{title}: {', '.join(saved)} (SRT)")
+            if failures:
+                report["incomplete"].append(f"{title}: {failures}")
+        elif failures:
+            raise RuntimeError(f"No subtitles were saved: {failures}")
+        else:
+            item["status"] = "existing"
+            report["existing"].append(title)
+
+    def _report_existing_file(self, result: dict[str, str], destination: Path) -> None:
+        result.update(status="existing", output=str(destination))
+        self.status(f"Already in the folder, not changed: {destination.name}")
+
+    @staticmethod
+    def _publish_subtitle(
+        ready: Path, destination: Path, time_range: TimeRange | None, duration: float | None
+    ) -> str:
+        """Publish a converted subtitle, clipped to its range. Return why not, if so.
+
+        Raise ValueError if it is not valid SubRip, and FileExistsError if the file exists.
+        """
+        text = ready.read_text(encoding="utf-8-sig")
+        start = time_range.start if time_range else 0
+        clipped = clip_subrip(text, start, start + duration if time_range and duration else None)
+        if not has_text(clipped):
+            return "it has no text in the range" if time_range else "it has no text"
+        staged = ready.with_suffix(".final")
+        staged.write_text(clipped, encoding="utf-8")
+        publish_file(staged, destination)
+        return ""
 
     def _download_subtitle(
         self,
@@ -807,6 +980,8 @@ class DownloadEngine:
                     "--load-info-json",
                     str(info),
                     "--skip-download",
+                    # Otherwise, yt-dlp could request a part of the media to test its format.
+                    "--no-check-formats",
                     # Without it, yt-dlp does not say why a subtitle failed.
                     "--ignore-errors",
                     # Otherwise, a subtitle in fragments could lose some of them silently.
@@ -839,7 +1014,7 @@ class DownloadEngine:
             and path.suffix.removeprefix(".") in SUBTITLE_FORMATS
         ]
         if received and (error or not converted.is_file()):
-            raise RuntimeError(f"Subtitle conversion failed: {language}") from error
+            raise _ConversionFailed(f"Subtitle conversion failed: {language}") from error
         if not received:
             return subtitle_failure(output)
         # Only a complete conversion gets this name, so a later attempt can trust it.
@@ -999,8 +1174,10 @@ class DownloadEngine:
         report: DownloadReport = {
             "schema_version": 3,
             "impersonation": prefs.impersonation,
+            "content": prefs.content,
             "downloaded": [],
             "archived": [],
+            "existing": [],
             "omitted": [],
             "failed": [],
             "incomplete": [],
@@ -1056,8 +1233,11 @@ class DownloadEngine:
                 )
                 try:
                     video_url = self._video_url(entry)
-                    if index is None or not self._skip_archived(
-                        entry, video_url, directory, report, time_range
+                    # The archive is only about videos.
+                    if (
+                        index is None
+                        or prefs.content != VIDEO
+                        or not self._skip_archived(entry, video_url, directory, report, time_range)
                     ):
                         if requested and prefs.video_pause_seconds:
                             self._wait(
