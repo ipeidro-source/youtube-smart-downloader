@@ -38,6 +38,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 - **FR-05:** Request one or more audio languages and choose their order and the playback default.
 - **FR-06:** Distinguish regional variants, such as Spanish from Spain and from Latin America. Never replace a requested variant with another one silently. Offer an "any region" option.
 - **FR-07:** Let the user decide what happens when none of the requested audio languages exists: skip the video or use the original audio. Report every missing language.
+- **FR-27:** Ignore the audio tracks with a narrator that describes what happens on screen, unless the user turns off this option. If a requested language only has tracks of that kind, count it as missing and say why.
 - **FR-08:** Request zero or more subtitle languages. Prefer published subtitles and use automatic ones only with permission. If one cannot be downloaded, produce the video without it and say so.
 - **FR-09:** Select the best video within the chosen limit: best available, 1080p, 720p or 480p. Never exceed it. Use the audio track with the highest bitrate of each language, or the most compatible one if the user prefers it. Use a track with a compressed dynamic range only if there is no other one.
 
@@ -105,6 +106,8 @@ Active live streams, channels and searches as a source, several downloads at onc
 | AC-31 | Newer version published | Start the application and choose "Update now" | It opens in the new version, with the same name, folder and preferences |
 | AC-32 | New version that does not start | Choose "Update now" | The previous version continues to work under its original name, with an explanation |
 | AC-33 | Newer version published | Choose "Later" | Nothing is downloaded or changed |
+| AC-34 | Video with a normal English track and a narrator one with a higher bitrate | Request English with the default settings, and then with "Ignore narrator tracks" off and another folder | The normal track, and then the narrator one |
+| AC-35 | Video whose only Spanish audio has a narrator | Request Spanish (any region) with the default settings, policy "Skip video" | Skipped; the reason says that Spanish is only available with a narrator and which option to turn off |
 
 Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows.
 
