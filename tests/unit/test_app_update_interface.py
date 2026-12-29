@@ -412,6 +412,89 @@ def test_replacement_waits_for_an_open_question(app: Any, monkeypatch: pytest.Mo
     assert ready.is_set() and app._replacing
 
 
+def test_event_loop_shows_the_progress_and_ends_after_the_new_version_opens(app: Any) -> None:
+    app._show_pending_notice = Mock()
+    app._poll = Mock()
+    app._release_checked, app._release_unknown = Mock(), Mock()
+    app._application_update_failed, app._begin_replacement = Mock(), Mock()
+    # Without the progress window, the late events of an update are harmless.
+    ready = threading.Event()
+    app.events.put(("update_status", "Late"))
+    app.events.put(("update_progress", 1))
+    App._poll(app)
+    app._application_progress = Mock()
+    for event in (
+        ("release", NEW, False),
+        ("release_error", "HTTP 403", True),
+        ("update_status", "Testing the new version..."),
+        ("update_progress", 40),
+        ("update_replacing", ready),
+        ("update_failed", None, True),
+    ):
+        app.events.put(event)
+    App._poll(app)
+    app._release_checked.assert_called_once_with(NEW, False)
+    app._release_unknown.assert_called_once_with("HTTP 403", True)
+    app._application_progress.show_status.assert_called_once_with("Testing the new version...")
+    app._application_progress.show_download.assert_called_once_with(40)
+    app._begin_replacement.assert_called_once_with(ready)
+    app._application_update_failed.assert_called_once_with(None, True)
+    app.destroy.assert_not_called()
+    # Nothing else runs once the new version is open.
+    app.after.reset_mock()
+    app.events.put(("update_opened",))
+    app.events.put(("release", NEW, False))
+    App._poll(app)
+    app.destroy.assert_called_once_with()
+    app.after.assert_not_called()
+    app._release_checked.assert_called_once()
+
+
+@pytest.mark.parametrize("executable", [True, False])
+def test_about_only_offers_the_check_in_the_executable(
+    app: Any, monkeypatch: pytest.MonkeyPatch, executable: bool
+) -> None:
+    create = Mock()
+    monkeypatch.setattr(module, "AboutWindow", create)
+    app.instances = Mock() if executable else None
+    app._begin_manual_release_check = Mock()
+    App._show_about(app)
+    create.assert_called_once_with(app, app._begin_manual_release_check if executable else None)
+    App._show_about(app)
+    create.assert_called_once()
+    app.closing, app._about_window = True, None
+    App._show_about(app)
+    create.assert_called_once()
+
+
+def test_closing_window_starts_nothing(app: Any) -> None:
+    app.closing = True
+    App._begin_startup_release_check(app)
+    App._window_opened(app)
+    app._new_release = NEW
+    App._show_pending_notice(app)
+    assert app.release_worker is None and app.clean_worker is None
+    app._show_application_notice.assert_not_called()
+
+
+def test_update_needs_a_free_window_and_an_executable(app: Any) -> None:
+    app.worker = alive()
+    App._update_application(app, NEW)
+    app.worker, app.instances = None, None
+    App._update_application(app, NEW)
+    assert app.worker is None
+    app._set_busy.assert_not_called()
+
+
+def test_cancellation_waits_for_the_checks_no_longer(app: Any, updater: type[FakeUpdater]) -> None:
+    # The user cancels while a check does not end.
+    app.check_worker = SimpleNamespace(
+        is_alive=lambda: True, join=lambda _seconds: app.engine.cancel()
+    )
+    assert run_update(app) == ("update_failed", None, True)
+    assert updater.calls == ["prepare", "discard staged"]
+
+
 def test_progress_accepts_a_cancellation_until_it_is_locked() -> None:
     view: Any = SimpleNamespace(button=Mock(), heading=Mock(), on_cancel=Mock())
     view.show_status = Mock()
