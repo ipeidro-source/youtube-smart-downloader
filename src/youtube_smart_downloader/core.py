@@ -44,7 +44,7 @@ SUBTITLES = "subtitles"
 CONTENT_LABELS = {VIDEO: "Video", AUDIO: "Audio only", SUBTITLES: "Subtitles only"}
 QUALITY = {"best": None, "1080": 1080, "720": 720, "480": 480}
 
-# How to choose between the audio tracks of a language.
+# How to choose between the audio tracks of a language, after avoiding a compressed dynamic range.
 COMPATIBLE_AUDIO = "compatible"  # AAC first, and then the highest bitrate.
 BEST_AUDIO = "best"  # Only the highest bitrate.
 AUDIO_QUALITIES = (COMPATIBLE_AUDIO, BEST_AUDIO)
@@ -289,10 +289,29 @@ def audio_file_format(track: dict[str, Any]) -> str | None:
     return "opus" if codec.lower() == "opus" else None
 
 
-def _audio_quality_key(track: dict[str, Any], audio_quality: str) -> tuple[bool, float, float]:
-    """Return the key that orders the tracks that satisfy one request, the best one last."""
+def _compressed_dynamic_range(track: dict[str, Any]) -> bool:
+    # yt-dlp writes both marks. Either one is enough, in case the other one changes.
+    # It can add a number to the identifier, as in "251-drc-1".
+    identifier = str(track.get("format_id") or "").lower().split("-")
+    notes = str(track.get("format_note") or "").lower().split(",")
+    return "drc" in identifier or "drc" in (note.strip() for note in notes)
+
+
+def _audio_quality_key(
+    track: dict[str, Any], audio_quality: str
+) -> tuple[bool, bool, float, float]:
+    """Return the key that orders the tracks that satisfy one request, the best one last.
+
+    A track with a compressed dynamic range (DRC) goes after any other one, because it does not
+    sound like the original.
+    """
     preferred = audio_quality == COMPATIBLE_AUDIO and audio_file_format(track) == "m4a"
-    return preferred, track.get("abr") or 0, track.get("tbr") or 0
+    return (
+        not _compressed_dynamic_range(track),
+        preferred,
+        track.get("abr") or 0,
+        track.get("tbr") or 0,
+    )
 
 
 def _language_label(language: str) -> str:
@@ -375,7 +394,7 @@ def select_audio(
     def eligible(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [f for f in candidates if not only_audio or audio_file_format(f)]
 
-    def quality(track: dict[str, Any]) -> tuple[bool, float, float]:
+    def quality(track: dict[str, Any]) -> tuple[bool, bool, float, float]:
         return _audio_quality_key(track, audio_quality)
 
     unsupported = AudioChoice(None, "?", f"Not available {IN_A_SUPPORTED_FORMAT}", False)
