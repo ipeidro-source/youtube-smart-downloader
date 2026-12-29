@@ -5,7 +5,15 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .core import LANGUAGES, QUALITY, normalize_language, valid_impersonation, valid_language
+from .core import (
+    AUDIO_QUALITIES,
+    LANGUAGES,
+    QUALITY,
+    Preferences,
+    normalize_language,
+    valid_impersonation,
+    valid_language,
+)
 from .limits import RETRY_WAIT, VIDEO_PAUSE
 from .storage import atomic_text
 
@@ -23,6 +31,8 @@ def normalize(data: dict[str, Any]) -> dict[str, Any]:
     for key, values, default in (
         ("language", LANGUAGES, "es-ES"),
         ("quality", QUALITY, "best"),
+        ("audio_quality", AUDIO_QUALITIES, Preferences.audio_quality),
+        ("video_audio_quality", AUDIO_QUALITIES, Preferences.video_audio_quality),
         ("missing", {"skip": None, "fallback": None}, "skip"),
     ):
         if not isinstance(result.get(key), str) or result[key] not in values:

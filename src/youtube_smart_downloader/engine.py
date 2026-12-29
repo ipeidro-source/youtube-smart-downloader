@@ -19,6 +19,8 @@ from typing import Any, TypeVar
 from .core import (
     ADVANCED_SETTINGS_LABEL,
     AUDIO,
+    AUDIO_QUALITIES,
+    COMPATIBLE_AUDIO,
     CONTENT_LABELS,
     FRAGMENT_RETRY_ARGS,
     IMPERSONATION_LABEL,
@@ -40,6 +42,7 @@ from .core import (
     resolve_subtitles,
     resolve_tracks,
     safe_name,
+    same_audio_with_any_quality,
     select_audio,
     select_video,
     valid_youtube_url,
@@ -569,7 +572,12 @@ class DownloadEngine:
             archived = is_video_archived(directory, video_id, time_range)
         else:
             archived = requested == archived_languages(
-                directory, prefs.content, video_id, time_range, requested
+                directory,
+                prefs.content,
+                video_id,
+                time_range,
+                requested,
+                audio_quality=prefs.audio_quality,
             )
         if not archived:
             return False
@@ -660,7 +668,7 @@ class DownloadEngine:
             )
         )
         fallback = plan.fallback
-        original = select_audio(formats, "original")
+        original = select_audio(formats, "original", audio_quality=prefs.video_audio_quality)
         item.update(
             requested_language=prefs.requested_audio[0],
             requested_audio=list(prefs.requested_audio),
@@ -866,10 +874,14 @@ class DownloadEngine:
         video_id: str,
         time_range: TimeRange | None,
         requests: tuple[str, ...],
+        *,
+        audio_quality: str = COMPATIBLE_AUDIO,
     ) -> None:
         """Archive a file already published. A failure must not present it as not saved."""
         try:
-            archive_languages(directory, content, video_id, time_range, requests)
+            archive_languages(
+                directory, content, video_id, time_range, requests, audio_quality=audio_quality
+            )
         except (OSError, ValueError) as exc:
             self._warn_not_recorded(content, exc)
 
@@ -889,6 +901,39 @@ class DownloadEngine:
         )
         self._report_archived(report, item, title, f"audio: {', '.join(requested)}")
 
+    def _archived_audio(
+        self,
+        formats: list[dict[str, Any]],
+        directory: Path,
+        video_id: str,
+        time_range: TimeRange | None,
+        requested: tuple[str, ...],
+        audio_quality: str,
+    ) -> tuple[str, ...]:
+        """Return the requests already obtained, also with another quality that gives the same.
+
+        The second ones are recorded, so the next time the video is not inspected for them.
+        """
+        by_quality = {
+            quality: archived_languages(
+                directory, AUDIO, video_id, time_range, requested, audio_quality=quality
+            )
+            for quality in AUDIO_QUALITIES
+        }
+        archived = by_quality[audio_quality]
+        same = tuple(
+            x
+            for x in requested
+            if x not in archived
+            and any(x in languages for languages in by_quality.values())
+            and same_audio_with_any_quality(formats, x)
+        )
+        if same:
+            self._record_languages(
+                directory, AUDIO, video_id, time_range, same, audio_quality=audio_quality
+            )
+        return tuple(x for x in requested if x in archived or x in same)
+
     def _download_audio_files(
         self,
         metadata: dict[str, Any],
@@ -906,22 +951,27 @@ class DownloadEngine:
         """Save each selected audio language of a video as a file, without its video."""
         video_id = str(item["id"])
         requested = prefs.requested_audio
-        archived = archived_languages(directory, AUDIO, video_id, time_range, requested)
+        quality = prefs.audio_quality
+        formats = metadata.get("formats") or []
+        archived = self._archived_audio(
+            formats, directory, video_id, time_range, requested, quality
+        )
         if archived == requested:
             self._report_archived_audio(report, item, title, requested)
             return
         if metadata.get("is_live"):
             raise ValueError("Wait for the live stream to finish before downloading")
-        formats = metadata.get("formats") or []
-        files, missing = resolve_audio_files(formats, requested)
+        files, missing = resolve_audio_files(formats, requested, quality)
         # The audio that was already obtained is not missing, although the video lost it.
         unavailable = {x: reason for x, reason in missing.items() if x not in archived}
-        original = select_audio(formats, "original", only_audio=True)
+        original = select_audio(formats, "original", only_audio=True, audio_quality=quality)
         fallback = not files and not archived and prefs.missing == "fallback"
         if fallback:
-            files, _missing = resolve_audio_files(formats, ("original",))
+            files, _missing = resolve_audio_files(formats, ("original",), quality)
             fallback = bool(files)
-            archived = archived_languages(directory, AUDIO, video_id, time_range, ("original",))
+            archived = self._archived_audio(
+                formats, directory, video_id, time_range, ("original",), quality
+            )
         results: list[dict[str, Any]] = []
         for file in files:
             details = describe_format(file.track, audio=True)
@@ -989,7 +1039,16 @@ class DownloadEngine:
                     f"{result['bitrate_kbps'] or 'unknown'} kbps)"
                 )
                 self._save_audio(
-                    metadata, file, destination, title, result, step, steps, time_range, duration
+                    metadata,
+                    file,
+                    destination,
+                    title,
+                    result,
+                    step,
+                    steps,
+                    time_range,
+                    duration,
+                    quality,
                 )
             self.progress(step, steps, "100%")
         self._report_audio_result(report, item, title, results)
@@ -1005,6 +1064,7 @@ class DownloadEngine:
         steps: int,
         time_range: TimeRange | None,
         duration: float | None,
+        audio_quality: str,
     ) -> None:
         """Download, publish and archive one audio file, and write what happened in its result.
 
@@ -1042,7 +1102,14 @@ class DownloadEngine:
             return
         else:
             result.update(status="saved", output=str(destination))
-            self._record_languages(destination.parent, AUDIO, video_id, time_range, file.requests)
+            self._record_languages(
+                destination.parent,
+                AUDIO,
+                video_id,
+                time_range,
+                file.requests,
+                audio_quality=audio_quality,
+            )
             self.status(f"Saved: {destination.name}")
         try:
             shutil.rmtree(workdir)

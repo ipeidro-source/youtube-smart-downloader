@@ -10,7 +10,14 @@ from unittest.mock import Mock
 import customtkinter as ctk
 import pytest
 
-from youtube_smart_downloader.app import App, language_options
+from youtube_smart_downloader.advanced_view import VIDEO_AUDIO_QUALITY_LABELS
+from youtube_smart_downloader.app import (
+    AUDIO_QUALITY_LABELS,
+    VIDEO_QUALITY_LABELS,
+    App,
+    language_options,
+)
+from youtube_smart_downloader.core import AUDIO_QUALITIES, QUALITY
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
 from youtube_smart_downloader.tool_updates import PinState, UpdateState
 from youtube_smart_downloader.tools import SPECS, ToolPaths, ToolStatus
@@ -62,6 +69,8 @@ def test_preference_write_error_is_shown_without_aborting_callback(
                 "impersonation",
                 "missing",
                 "quality",
+                "audio_quality",
+                "video_audio_quality",
                 "subfolder",
                 "_log",
             )
@@ -177,6 +186,8 @@ def test_ambiguous_link_requires_scope_choice(
         retry_wait_seconds=90,
         video_pause_seconds=0,
         quality=value("best"),
+        audio_quality=value("compatible"),
+        video_audio_quality=value("best"),
         content=value("video"),
         subfolder=value(True),
         _save=Mock(),
@@ -254,6 +265,8 @@ def test_txt_name_is_forwarded_to_the_download_job(
         retry_wait_seconds=90,
         video_pause_seconds=0,
         quality=value("best"),
+        audio_quality=value("best"),
+        video_audio_quality=value("compatible"),
         content=value("video"),
         subfolder=value(True),
         _save=Mock(),
@@ -268,6 +281,7 @@ def test_txt_name_is_forwarded_to_the_download_job(
     prefs = engine.download.call_args.args[3]
     assert prefs.playlist_subfolder
     assert (prefs.retry_wait_seconds, prefs.video_pause_seconds) == (90, 0)
+    assert (prefs.audio_quality, prefs.video_audio_quality) == ("best", "compatible")
 
 
 def test_editing_the_input_clears_the_previous_txt_name() -> None:
@@ -397,6 +411,7 @@ def test_only_subtitles_disables_the_controls_of_the_video_and_keeps_their_value
         content=Mock(),
         content_controls=((controls, {"video"}),),
         _enable_controls=App._enable_controls,
+        _show_quality=Mock(),
     )
     App._content_changed(app, "Subtitles only")
     app.content.set.assert_called_once_with("subtitles")
@@ -429,6 +444,7 @@ def test_each_choice_enables_the_controls_that_apply(label: str, enabled: set[st
             ([subtitles], {"video", "subtitles"}),
         ),
         _enable_controls=App._enable_controls,
+        _show_quality=Mock(),
     )
     App._content_changed(app, label)
     for name, control in (("video", video), ("audio", audio), ("subtitles", subtitles)):
@@ -469,6 +485,8 @@ def test_what_to_download_reaches_the_job_and_needs_a_subtitle_language(
         retry_wait_seconds=90,
         video_pause_seconds=0,
         quality=value("best"),
+        audio_quality=value("compatible"),
+        video_audio_quality=value("best"),
         content=value("subtitles"),
         subfolder=value(True),
         _save=Mock(),
@@ -490,4 +508,45 @@ def test_what_to_download_is_not_a_saved_preference(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("youtube_smart_downloader.app.save", save)
     App._save(Mock(audio_languages=["es"], subtitle_languages=[]))
     assert "content" not in save.call_args.args[0]
-    assert {"audio_languages", "quality", "container"} <= set(save.call_args.args[0])
+    saved = save.call_args.args[0]
+    assert {"audio_languages", "quality", "container"} <= set(saved)
+    assert {"audio_quality", "video_audio_quality"} <= set(saved)
+
+
+def variable(initial: str) -> Any:
+    state = {"value": initial}
+    return SimpleNamespace(get=lambda: state["value"], set=lambda x: state.update(value=x))
+
+
+def test_quality_has_its_own_values_and_choice_for_only_the_audio() -> None:
+    menu = Mock()
+    app: Any = SimpleNamespace(
+        content=variable("video"),
+        quality=variable("720"),
+        audio_quality=variable("compatible"),
+        quality_menu=menu,
+        content_controls=(),
+    )
+    app._quality_option = lambda: App._quality_option(app)
+    app._show_quality = lambda: App._show_quality(app)
+    video = ["Best available", "1080p", "720p", "480p"]
+    audio = ["Most compatible (M4A)", "Best quality"]
+
+    def shown_after(label: str) -> tuple[list[str], str]:
+        App._content_changed(app, label)
+        return menu.configure.call_args.kwargs["values"], menu.set.call_args.args[0]
+
+    assert shown_after("Audio only") == (audio, "Most compatible (M4A)")
+    App._quality_changed(app, "Best quality")
+    assert (app.quality.get(), app.audio_quality.get()) == ("720", "best")
+    assert shown_after("Subtitles only") == (video, "720p")
+    assert shown_after("Video") == (video, "720p")
+    App._quality_changed(app, "480p")
+    assert (app.quality.get(), app.audio_quality.get()) == ("480", "best")
+    assert shown_after("Audio only") == (audio, "Best quality")
+    assert shown_after("Video") == (video, "480p")
+
+
+def test_every_quality_has_a_label() -> None:
+    assert set(VIDEO_QUALITY_LABELS) == set(QUALITY)
+    assert set(AUDIO_QUALITY_LABELS) == set(VIDEO_AUDIO_QUALITY_LABELS) == set(AUDIO_QUALITIES)
