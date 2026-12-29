@@ -24,6 +24,8 @@ from .core import (
     ADVANCED_SETTINGS_LABEL,
     AUDIO,
     AUTOMATIC_SUBTITLES_LABEL,
+    BEST_AUDIO,
+    COMPATIBLE_AUDIO,
     CONTENT_LABELS,
     LANGUAGES,
     SUBTITLES,
@@ -82,6 +84,13 @@ from .tools_view import (
     shadow_notice,
 )
 from .winget import WINGET_MAINTENANCE, WingetMaintenance
+
+# Values of "Quality" in the main window. Only the audio has its own ones.
+VIDEO_QUALITY_LABELS = {"best": "Best available", "1080": "1080p", "720": "720p", "480": "480p"}
+AUDIO_QUALITY_LABELS = {
+    COMPATIBLE_AUDIO: "Most compatible (M4A)",
+    BEST_AUDIO: "Best quality",
+}
 
 # Interval to check the background work: its events, a previous tool check and its end on closing.
 POLL_MILLISECONDS = 100
@@ -202,6 +211,8 @@ class App(ctk.CTk):
         self.retry_wait_seconds = int(data["retry_wait_seconds"])
         self.video_pause_seconds = int(data["video_pause_seconds"])
         self.quality = tk.StringVar(value=str(data.get("quality") or "best"))
+        self.audio_quality = tk.StringVar(value=data["audio_quality"])
+        self.video_audio_quality = tk.StringVar(value=data["video_audio_quality"])
         self.subfolder = tk.BooleanVar(value=bool(data.get("playlist_subfolder", True)))
         self.managed_tools_offered = bool(data["managed_tools_offered"])
         self._build()
@@ -271,10 +282,12 @@ class App(ctk.CTk):
         self.video_controls: list[Any] = []
         self.audio_controls: list[Any] = []
         self.subtitle_controls: list[Any] = []
+        self.quality_controls: list[Any] = []
         self.content_controls = (
             (self.video_controls, {VIDEO}),
             (self.audio_controls, {VIDEO, AUDIO}),
             (self.subtitle_controls, {VIDEO, SUBTITLES}),
+            (self.quality_controls, {VIDEO, AUDIO}),
         )
         tracks = ctk.CTkFrame(main, fg_color="transparent")
         tracks.pack(fill="x", pady=(0, 6))
@@ -364,28 +377,23 @@ class App(ctk.CTk):
         options = ctk.CTkFrame(main, fg_color="transparent")
         options.pack(fill="x", pady=(0, 8))
         options.grid_columnconfigure((0, 1, 2), weight=1, uniform="options")
-        for column, title in enumerate(("Maximum quality", "Format")):
+        for column, (title, controls) in enumerate(
+            (("Quality", self.quality_controls), ("Format", self.video_controls))
+        ):
             option_label = ctk.CTkLabel(
                 options, text=title, height=22, anchor="w", text_color_disabled=disabled_text
             )
             option_label.grid(row=0, column=column, sticky="ew", padx=(0, 8))
-            self.video_controls.append(option_label)
-        self.quality_menu = ctk.CTkOptionMenu(
-            options,
-            values=["Best available", "1080p", "720p", "480p"],
-            command=self._quality_changed,
-        )
+            controls.append(option_label)
+        self.quality_menu = ctk.CTkOptionMenu(options, command=self._quality_changed)
         self.quality_menu.grid(row=1, column=0, sticky="ew", padx=(0, 8))
-        self.quality_menu.set(
-            {"best": "Best available", "1080": "1080p", "720": "720p", "480": "480p"}[
-                self.quality.get()
-            ]
-        )
+        self._show_quality()
         self.container_menu = ctk.CTkOptionMenu(
             options, values=["mkv", "mp4"], variable=self.output_container
         )
         self.container_menu.grid(row=1, column=1, sticky="ew", padx=(0, 8))
-        self.video_controls += [self.quality_menu, self.container_menu]
+        self.quality_controls.append(self.quality_menu)
+        self.video_controls.append(self.container_menu)
         ctk.CTkButton(
             options, text=f"{ADVANCED_SETTINGS_LABEL}...", command=self._show_advanced
         ).grid(row=1, column=2, sticky="ew")
@@ -434,6 +442,7 @@ class App(ctk.CTk):
                 self.impersonation.get(),
                 self.retry_wait_seconds,
                 self.video_pause_seconds,
+                self.video_audio_quality.get(),
             ),
             self.impersonation_profiles,
             self._save_advanced,
@@ -445,6 +454,7 @@ class App(ctk.CTk):
         self.impersonation.set(settings.impersonation)
         self.retry_wait_seconds = settings.retry_wait_seconds
         self.video_pause_seconds = settings.video_pause_seconds
+        self.video_audio_quality.set(settings.video_audio_quality)
         self._save()
 
     def _set_impersonation_profiles(self, profiles: list[str]) -> None:
@@ -778,15 +788,26 @@ class App(ctk.CTk):
             if values:
                 listing.selection_set(min(selected_index, len(values) - 1))
 
-    def _quality_changed(self, value: str) -> None:
-        self.quality.set(
-            {"Best available": "best", "1080p": "1080", "720p": "720", "480p": "480"}[value]
-        )
+    def _quality_option(self) -> tuple[tk.StringVar, dict[str, str]]:
+        """Return the value that "Quality" edits for what to download, and its labels."""
+        if self.content.get() == AUDIO:
+            return self.audio_quality, AUDIO_QUALITY_LABELS
+        return self.quality, VIDEO_QUALITY_LABELS
+
+    def _show_quality(self) -> None:
+        value, labels = self._quality_option()
+        self.quality_menu.configure(values=list(labels.values()))
+        self.quality_menu.set(labels[value.get()])
+
+    def _quality_changed(self, label: str) -> None:
+        value, labels = self._quality_option()
+        value.set(next(key for key, name in labels.items() if name == label))
 
     def _content_changed(self, label: str) -> None:
         """Apply what to download to the next one, and disable what does not affect it."""
         content = next(key for key, name in CONTENT_LABELS.items() if name == label)
         self.content.set(content)
+        self._show_quality()
         for controls, contents in self.content_controls:
             self._enable_controls(controls, content in contents)
 
@@ -834,6 +855,8 @@ class App(ctk.CTk):
                     "retry_wait_seconds": self.retry_wait_seconds,
                     "video_pause_seconds": self.video_pause_seconds,
                     "quality": self.quality.get(),
+                    "audio_quality": self.audio_quality.get(),
+                    "video_audio_quality": self.video_audio_quality.get(),
                     "playlist_subfolder": self.subfolder.get(),
                     "managed_tools_offered": self.managed_tools_offered,
                 }
@@ -909,6 +932,8 @@ class App(ctk.CTk):
             retry_wait_seconds=self.retry_wait_seconds,
             video_pause_seconds=self.video_pause_seconds,
             content=self.content.get(),
+            audio_quality=self.audio_quality.get(),
+            video_audio_quality=self.video_audio_quality.get(),
         )
         try:
             prefs.validate()
@@ -1302,8 +1327,15 @@ def main() -> None:
             assert app.range_start.get() == app.range_end.get() == ""
             app.url.set("TXT: clips.txt")
             assert app.start_entry.cget("state") == "disabled"
-            shown = (app.audio_list.get(0, "end"), app.quality_menu.get(), app.container_menu.get())
+            shown = (app.audio_list.get(0, "end"), app.container_menu.get())
             assert app.content.get() == VIDEO and shown[0]
+            qualities = {
+                content: AUDIO_QUALITY_LABELS[app.audio_quality.get()]
+                if content == AUDIO
+                else VIDEO_QUALITY_LABELS[app.quality.get()]
+                for content in CONTENT_LABELS
+            }
+            assert app.quality_menu.get() == qualities[VIDEO]
             for content in (SUBTITLES, AUDIO, VIDEO):
                 app._content_changed(CONTENT_LABELS[content])
                 assert app.content.get() == content
@@ -1311,11 +1343,8 @@ def main() -> None:
                     control_state = "normal" if content in contents else "disabled"
                     assert controls
                     assert all(str(x.cget("state")) == control_state for x in controls)
-                assert shown == (
-                    app.audio_list.get(0, "end"),
-                    app.quality_menu.get(),
-                    app.container_menu.get(),
-                )
+                assert shown == (app.audio_list.get(0, "end"), app.container_menu.get())
+                assert app.quality_menu.get() == qualities[content]
             assert app._app_icon.width() == 256
             assert (Path(__file__).with_name("assets") / "app-icon.ico").is_file()
             app._show_about()

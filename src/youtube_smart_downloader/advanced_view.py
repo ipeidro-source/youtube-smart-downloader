@@ -11,6 +11,10 @@ import customtkinter as ctk
 
 from .core import (
     ADVANCED_SETTINGS_LABEL,
+    AUDIO,
+    BEST_AUDIO,
+    COMPATIBLE_AUDIO,
+    CONTENT_LABELS,
     FALLBACK_LABEL,
     IMPERSONATION_LABEL,
     MISSING_AUDIO_LABEL,
@@ -22,6 +26,11 @@ RETRY_WAIT_LABEL = "Wait before trying again"
 VIDEO_PAUSE_LABEL = "Pause between videos"
 SKIP_LABEL = "Skip video"
 AUTOMATIC_LABEL = "Automatic"
+VIDEO_AUDIO_LABEL = "Audio in videos"
+VIDEO_AUDIO_QUALITY_LABELS = {
+    BEST_AUDIO: "Best quality",
+    COMPATIBLE_AUDIO: "Most compatible (AAC)",
+}
 
 
 @dataclass(frozen=True)
@@ -32,6 +41,7 @@ class AdvancedSettings:
     impersonation: str = Preferences.impersonation
     retry_wait_seconds: int = Preferences.retry_wait_seconds
     video_pause_seconds: int = Preferences.video_pause_seconds
+    video_audio_quality: str = Preferences.video_audio_quality
 
 
 def parse_wait(text: str, label: str, setting: WaitSetting) -> int:
@@ -66,8 +76,8 @@ class AdvancedWindow(ctk.CTkToplevel):
         self.title(ADVANCED_SETTINGS_LABEL)
         if os.name == "nt":
             self.iconbitmap(str(Path(__file__).with_name("assets") / "app-icon.ico"))
-        self.geometry("540x380")
-        self.minsize(520, 370)
+        self.geometry("540x425")
+        self.minsize(520, 415)
         self.transient(master)
         buttons = ctk.CTkFrame(self, fg_color="transparent")
         buttons.pack(side="bottom", fill="x", padx=16, pady=12)
@@ -99,16 +109,25 @@ class AdvancedWindow(ctk.CTkToplevel):
             "When a video has none of your audio languages",
             self.missing_menu,
         )
+        self.video_audio_menu = ctk.CTkOptionMenu(
+            self.form, values=list(VIDEO_AUDIO_QUALITY_LABELS.values()), width=180
+        )
+        self._row(
+            3,
+            VIDEO_AUDIO_LABEL,
+            f'It does not affect "{CONTENT_LABELS[AUDIO]}"',
+            self.video_audio_menu,
+        )
         self.impersonation_menu = ctk.CTkOptionMenu(self.form, width=180)
         self._row(
-            3, IMPERSONATION_LABEL, "Browser that the requests imitate", self.impersonation_menu
+            5, IMPERSONATION_LABEL, "Browser that the requests imitate", self.impersonation_menu
         )
-        self._heading(5, "YouTube limits")
+        self._heading(7, "YouTube limits")
         self.retry_wait = self._seconds(
-            6, RETRY_WAIT_LABEL, "One retry, after a limit or a bot check", RETRY_WAIT
+            8, RETRY_WAIT_LABEL, "One retry, after a limit or a bot check", RETRY_WAIT
         )
         self.video_pause = self._seconds(
-            8, VIDEO_PAUSE_LABEL, "Only in playlists and imported lists", VIDEO_PAUSE
+            10, VIDEO_PAUSE_LABEL, "Only in playlists and imported lists", VIDEO_PAUSE
         )
         self.set_profiles(profiles)
         self.show(current)
@@ -148,6 +167,7 @@ class AdvancedWindow(ctk.CTkToplevel):
     def show(self, settings: AdvancedSettings) -> None:
         """Fill in the fields."""
         self.missing_menu.set(SKIP_LABEL if settings.missing == "skip" else FALLBACK_LABEL)
+        self.video_audio_menu.set(VIDEO_AUDIO_QUALITY_LABELS[settings.video_audio_quality])
         self.impersonation_menu.set(impersonation_label(settings.impersonation))
         for entry, value in (
             (self.retry_wait, settings.retry_wait_seconds),
@@ -166,12 +186,14 @@ class AdvancedWindow(ctk.CTkToplevel):
             self.error.configure(text=str(exc))
             return
         profile = self.impersonation_menu.get()
+        video_audio = self.video_audio_menu.get()
         self.on_save(
             AdvancedSettings(
                 "skip" if self.missing_menu.get() == SKIP_LABEL else "fallback",
                 Preferences.impersonation if profile == AUTOMATIC_LABEL else profile.lower(),
                 retry_wait,
                 video_pause,
+                next(k for k, label in VIDEO_AUDIO_QUALITY_LABELS.items() if label == video_audio),
             )
         )
         self.destroy()

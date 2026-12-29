@@ -16,11 +16,11 @@ A free, open-source Windows desktop application powered by yt-dlp, FFmpeg and Cu
 1. Download and extract the Windows x64 portable ZIP, or use the standalone EXE. No Python installation is needed for the executable. It is unsigned; SmartScreen may prompt you to verify its origin.
 2. Launch the application. It needs yt-dlp, FFmpeg/ffprobe and Deno, which are external tools: if they are missing, it offers to download them from their GitHub releases, after showing versions and sizes, and keeps them in `%LOCALAPPDATA%\YouTubeSmartDownloader\tools`. If you already have them installed, it uses your copies and offers once to replace them with its own, which it can update. If updates are available, a notice lists them once per session and nothing changes unless you choose **Update now**. Only stable versions that have been public for at least three days are offered. **Tools** shows the copies in use: **Try latest** downloads the newest version of a tool without waiting those days, for example if YouTube downloads stop working, and **Go back** returns to the previous one. Nightly versions of yt-dlp are under **Show advanced**.
 3. Paste a YouTube video/playlist URL or import a TXT file. Resolve ambiguous video/playlist links when prompted.
-4. Choose audio languages and their order, preferred playback audio, optional subtitles, video quality, MKV or MP4, destination and optional subfolder. Click Download.
+4. Choose audio languages and their order, preferred playback audio, optional subtitles, quality, MKV or MP4, destination and optional subfolder. Click Download.
 
 ## Features
 - **Sources:** videos, playlists and your own lists in TXT files.
-- **Audio:** several languages in one file, with regional variants (Spanish from Spain or Latin America, for example), order and playback default. Missing languages are reported, never replaced silently. You can also download only the audio, as one M4A or Opus file for each language, without converting it.
+- **Audio:** several languages in one file, with regional variants (Spanish from Spain or Latin America, for example), order and playback default. Missing languages are reported, never replaced silently. You can also download only the audio, as one M4A or Opus file for each language, without converting it: the most compatible one or the one with the best quality.
 - **Subtitles:** several embedded languages, published or, if you allow it, automatic. You can also download only the subtitles, as SRT files.
 - **Quality and format:** best available, 1080p, 720p or 480p, in MKV or MP4. The output always includes video, except when you download only the audio or only the subtitles.
 - **Fragments:** optional start and end for a video or for each line of a TXT list.

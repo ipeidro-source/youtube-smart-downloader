@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
-from .core import AUDIO, SUBTITLES, VIDEO
+from .core import AUDIO, BEST_AUDIO, COMPATIBLE_AUDIO, SUBTITLES, VIDEO
 from .requests import TimeRange
 
 _REPORTS_FOLDER = "download-reports"
@@ -137,17 +137,33 @@ def archive_video(
     return remaining
 
 
+def _language_entry(identity: str, content: str, language: str, audio_quality: str) -> str:
+    """Return the archive entry of one requested language.
+
+    An audio entry without quality is a compatible one, as before the user could choose it.
+    """
+    best = content == AUDIO and audio_quality == BEST_AUDIO
+    return f"{identity} {language}" + (f" {BEST_AUDIO}" if best else "")
+
+
 def archived_languages(
     directory: Path,
     content: str,
     video_id: str,
     time_range: TimeRange | None,
     languages: tuple[str, ...],
+    *,
+    audio_quality: str = COMPATIBLE_AUDIO,
 ) -> tuple[str, ...]:
-    """Return the requested languages whose audio or subtitles the directory already got."""
+    """Return the requested languages whose audio or subtitles the directory already got.
+
+    The quality only distinguishes the audio.
+    """
     entries = _read_entries(directory / _ARCHIVES[content])
     identity = _identity(video_id, time_range)
-    return tuple(x for x in languages if f"{identity} {x}" in entries)
+    return tuple(
+        x for x in languages if _language_entry(identity, content, x, audio_quality) in entries
+    )
 
 
 def archive_languages(
@@ -156,8 +172,14 @@ def archive_languages(
     video_id: str,
     time_range: TimeRange | None,
     languages: tuple[str, ...],
+    *,
+    audio_quality: str = COMPATIBLE_AUDIO,
 ) -> None:
-    """Record the audio or the subtitles of a video, or of a part of it, as requested."""
+    """Record the audio or the subtitles of a video, or of a part of it, as requested.
+
+    The quality only distinguishes the audio.
+    """
     path = directory / _ARCHIVES[content]
     identity = _identity(video_id, time_range)
-    _write_entries(path, _read_entries(path) | {f"{identity} {x}" for x in languages})
+    entries = {_language_entry(identity, content, x, audio_quality) for x in languages}
+    _write_entries(path, _read_entries(path) | entries)

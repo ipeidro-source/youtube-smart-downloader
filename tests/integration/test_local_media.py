@@ -17,7 +17,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader.core import AUDIO, SUBTITLES, VIDEO, Preferences
+from youtube_smart_downloader.core import (
+    AUDIO,
+    BEST_AUDIO,
+    COMPATIBLE_AUDIO,
+    SUBTITLES,
+    VIDEO,
+    Preferences,
+)
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
 from youtube_smart_downloader.media_parts import PartLost
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
@@ -1662,6 +1669,58 @@ def test_real_audio_and_video_do_not_prevent_each_other(
     for prefs in order:
         report = local_engine(monkeypatch, media).download(URL, tmp_path / "both", False, prefs)
         assert report["archived"] and not media[2]
+
+
+def test_real_both_audio_qualities_of_one_source_in_one_folder(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    add_opus(media, tmp_path)
+    # Only the best Spanish track is an Opus one.
+    media[0]["formats"][-1]["abr"] = 96
+    folder = tmp_path / "both"
+    compatible = replace(ONLY_AUDIO, playlist_subfolder=False, video_pause_seconds=0)
+    best = replace(compatible, audio_quality=BEST_AUDIO)
+    source = [DownloadRequest(URL), DownloadRequest(URL, CLIP)]
+    assert not local_engine(monkeypatch, media).download(source, folder, False, compatible)[
+        "failed"
+    ]
+    first = {path: path.read_bytes() for path in folder.glob("*.m4a")}
+    assert len(first) == 4 and not list(folder.glob("*.opus"))
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(source, folder, False, best)
+    assert len(report["downloaded"]) == 2, report["failed"]
+    assert {name for name, _start in media[2]} == {"es.webm"}
+    assert {path: path.read_bytes() for path in folder.glob("*.m4a")} == first
+    assert len(list(folder.glob("*.opus"))) == 2
+    assert_audio(folder / "001 - Local sample [abcdefghijk].es.opus", "es", "opus", 3)
+    media[2].clear()
+    for prefs in (compatible, best):
+        engine = local_engine(monkeypatch, media)
+        inspect = Mock()
+        monkeypatch.setattr(engine, "_metadata", inspect)
+        report = engine.download(source, folder, False, prefs)
+        assert len(report["archived"]) == 2 and not inspect.called and not media[2]
+
+
+@pytest.mark.parametrize("quality,codec", [(BEST_AUDIO, "opus"), (COMPATIBLE_AUDIO, "aac")])
+def test_real_audio_quality_of_a_video(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, quality: str, codec: str
+) -> None:
+    add_opus(media, tmp_path)
+    # English only has Opus, so it does not depend on the quality.
+    del media[0]["formats"][2]
+    prefs = Preferences(audio_languages=("es", "en"), video_audio_quality=quality)
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "video", False, prefs)
+    assert report["downloaded"] and not report["items"][0]["missing_audio"], report
+    streams = probe(Path(report["items"][0]["output"]))["streams"]
+    audio = [x["codec_name"] for x in streams if x["codec_type"] == "audio"]
+    assert audio == [codec, "opus"]
+    # Another quality does not download an archived video again.
+    media[2].clear()
+    changed = COMPATIBLE_AUDIO if quality == BEST_AUDIO else BEST_AUDIO
+    other = replace(prefs, video_audio_quality=changed)
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "video", False, other)
+    assert report["archived"] and not media[2]
 
 
 def test_real_only_audio_keeps_the_others_and_continues_the_partial_one(

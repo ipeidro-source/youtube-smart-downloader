@@ -44,6 +44,11 @@ SUBTITLES = "subtitles"
 CONTENT_LABELS = {VIDEO: "Video", AUDIO: "Audio only", SUBTITLES: "Subtitles only"}
 QUALITY = {"best": None, "1080": 1080, "720": 720, "480": 480}
 
+# How to choose between the audio tracks of a language.
+COMPATIBLE_AUDIO = "compatible"  # AAC first, and then the highest bitrate.
+BEST_AUDIO = "best"  # Only the highest bitrate.
+AUDIO_QUALITIES = (COMPATIBLE_AUDIO, BEST_AUDIO)
+
 
 def describe_format(track: dict[str, Any], *, audio: bool) -> dict[str, Any]:
     """Keep technical metadata and add a description without guessing from format IDs."""
@@ -118,6 +123,8 @@ class Preferences:
     retry_wait_seconds: int = RETRY_WAIT.default
     video_pause_seconds: int = VIDEO_PAUSE.default
     content: str = VIDEO  # A key of CONTENT_LABELS. The settings file does not store it.
+    audio_quality: str = COMPATIBLE_AUDIO  # Only for AUDIO.
+    video_audio_quality: str = BEST_AUDIO  # Only for VIDEO.
 
     @property
     def requested_audio(self) -> tuple[str, ...]:
@@ -152,6 +159,8 @@ class Preferences:
             raise ValueError("Unknown missing-language policy")
         if self.quality not in QUALITY:
             raise ValueError("Unknown quality")
+        if not {self.audio_quality, self.video_audio_quality} <= set(AUDIO_QUALITIES):
+            raise ValueError("Unknown audio quality")
 
 
 @dataclass(frozen=True)
@@ -331,15 +340,19 @@ def missing_audio_reason(
 
 
 def select_audio(
-    formats: list[dict[str, Any]], language: str, *, only_audio: bool = False
+    formats: list[dict[str, Any]],
+    language: str,
+    *,
+    only_audio: bool = False,
+    audio_quality: str = BEST_AUDIO,
 ) -> AudioChoice:
     """Select ONE audio-only format. No silent fallback for a specified language.
 
     Generic 'es' cannot establish Spain vs LatAm; reject it for the Spain-specific
     selection unless no region is requested. Missing language metadata is not proof.
 
-    When only the audio is requested, it must fit in a file without converting it, and AAC is
-    preferred to any bitrate, because more devices play it.
+    When only the audio is requested, it must fit in a file without converting it. The quality
+    only decides between the tracks that satisfy the request.
     """
     tracks = _audio_tracks(formats)
     if not tracks:
@@ -349,7 +362,7 @@ def select_audio(
         return [f for f in candidates if not only_audio or audio_file_format(f)]
 
     def quality(track: dict[str, Any]) -> tuple[bool, float, float]:
-        preferred = only_audio and audio_file_format(track) == "m4a"
+        preferred = audio_quality == COMPATIBLE_AUDIO and audio_file_format(track) == "m4a"
         return preferred, track.get("abr") or 0, track.get("tbr") or 0
 
     unsupported = AudioChoice(None, "?", f"Not available {IN_A_SUPPORTED_FORMAT}", False)
@@ -580,7 +593,9 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
     indices: dict[str, int] = {}
     missing: list[str] = []
     for language in prefs.requested_audio:
-        choice = select_audio(metadata.get("formats") or [], language)
+        choice = select_audio(
+            metadata.get("formats") or [], language, audio_quality=prefs.video_audio_quality
+        )
         if not choice.format_id:
             missing.append(language)
             continue
@@ -590,7 +605,9 @@ def resolve_tracks(metadata: dict[str, Any], prefs: Preferences) -> TrackPlan:
             audios.append(choice)
     fallback = not audios and prefs.missing == "fallback"
     if fallback:
-        choice = select_audio(metadata.get("formats") or [], "original")
+        choice = select_audio(
+            metadata.get("formats") or [], "original", audio_quality=prefs.video_audio_quality
+        )
         if choice.format_id:
             audios.append(choice)
     subtitles, missing_subtitles = resolve_subtitles(metadata, prefs)
@@ -625,13 +642,13 @@ class AudioFile:
 
 
 def resolve_audio_files(
-    formats: list[dict[str, Any]], requested: tuple[str, ...]
+    formats: list[dict[str, Any]], requested: tuple[str, ...], audio_quality: str
 ) -> tuple[tuple[AudioFile, ...], dict[str, str]]:
     """Return one file for each language label, and why the other requests have none."""
     files: dict[str, AudioFile] = {}
     missing: dict[str, str] = {}
     for request in requested:
-        choice = select_audio(formats, request, only_audio=True)
+        choice = select_audio(formats, request, only_audio=True, audio_quality=audio_quality)
         if not choice.format_id:
             missing[request] = choice.reason
             continue
@@ -644,6 +661,15 @@ def resolve_audio_files(
             else AudioFile((request,), choice, track)
         )
     return tuple(files.values()), missing
+
+
+def same_audio_with_any_quality(formats: list[dict[str, Any]], request: str) -> bool:
+    """Tell whether every quality gives the same track when only the audio is requested."""
+    tracks = {
+        select_audio(formats, request, only_audio=True, audio_quality=quality).format_id
+        for quality in AUDIO_QUALITIES
+    }
+    return len(tracks) == 1 and None not in tracks
 
 
 def valid_impersonation(value: object) -> bool:
