@@ -111,9 +111,9 @@ def test_taskkill_error_matters_only_if_the_process_does_not_finish(
     monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     monkeypatch.setattr(subprocess, "run", Mock(return_value=Mock(returncode=128, stderr=b"x")))
     if exits:
-        ProcessRunner._stop(process)
+        ProcessRunner.stop_tree(process)
         process.kill.assert_not_called()
     else:
         with pytest.raises(RuntimeError, match="Could not confirm"):
-            ProcessRunner._stop(process)
+            ProcessRunner.stop_tree(process)
         process.kill.assert_called_once()

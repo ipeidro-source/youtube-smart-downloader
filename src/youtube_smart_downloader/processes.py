@@ -12,6 +12,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 _EXIT_SECONDS = 1
 """Time for a process that was already finishing when taskkill could not stop it."""
@@ -30,7 +31,7 @@ class Cancelled(Exception):
     """The operation was cancelled and its child processes have been stopped."""
 
 
-def _exits(process: subprocess.Popen[str]) -> bool:
+def _exits(process: subprocess.Popen[Any]) -> bool:
     try:
         process.wait(timeout=_EXIT_SECONDS)
     except subprocess.TimeoutExpired:
@@ -50,7 +51,8 @@ class ProcessRunner:
             raise Cancelled()
 
     @staticmethod
-    def _stop(process: subprocess.Popen[str]) -> None:
+    def stop_tree(process: subprocess.Popen[Any]) -> None:
+        """Stop a process and its children. Raise RuntimeError if it cannot be confirmed."""
         if process.poll() is not None:
             return
         if sys.platform == "win32":
@@ -162,7 +164,7 @@ class ProcessRunner:
         finally:
             reader_stop.set()
             try:
-                self._stop(process)
+                self.stop_tree(process)
             finally:
                 reader.join(timeout=_READER_TIMEOUT_SECONDS)
                 if not reader.is_alive() and process.stdout is not None:

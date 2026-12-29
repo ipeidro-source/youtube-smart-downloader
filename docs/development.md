@@ -61,10 +61,22 @@ python scripts/validate_openspec.py
 uv run --locked python scripts/build_windows.py
 uv run --locked python scripts/check_windows_exe.py
 uv run --locked python scripts/smoke_windows.py
+uv run --locked python scripts/check_update_windows.py
 uv run --locked python scripts/package_release.py
 ```
 
-These commands do not publish anything.
+These commands do not publish anything. `check_update_windows.py` builds small temporary executables that replace themselves, correctly and with each failure, and checks that the packaged application can take the place of an earlier version.
+
+### Test the update by hand
+
+An executable built with `--update-origin` looks for new versions in a local server instead of GitHub. `check_windows_exe.py` rejects it, so it cannot be published. Change the version in `pyproject.toml` only in a temporary copy, and run `uv sync` in it before each build:
+
+```powershell
+uv run python scripts/build_windows.py --update-origin http://127.0.0.1:8765 --dist-dir <folder>
+uv run --locked python scripts/serve_update.py <new executable> <its version> --download-seconds 20
+```
+
+Start the older executable while the server runs. Set `APPDATA` and `LOCALAPPDATA` to temporary folders first, so that the test uses neither your preferences nor your cache of releases.
 
 ## Releases
 
@@ -81,7 +93,7 @@ The release workflow then:
 
 Do not merge anything into `main` until it finishes. GitHub can refuse to create the tag if the commit is no longer the last one of `main` and it changes a workflow.
 
-Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv). Installed versions will depend on these names, on the `vX.Y.Z` tag and on immutable releases, a setting of the repository.
+Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv). Installed versions update themselves from the releases, so they depend on these names, on the `vX.Y.Z` tag and on immutable releases, a setting of the repository.
 
 **With a tag.** Pushing a `vX.Y.Z` tag on a commit of `main` starts the same workflow. Use it if "Run workflow" cannot create the tag. Do not create the release by hand from **Releases**: the workflow stops if it exists.
 

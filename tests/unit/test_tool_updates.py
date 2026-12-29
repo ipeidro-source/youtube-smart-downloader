@@ -366,6 +366,7 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Any:
         tool_statuses=[],
         update_state=UpdateState(),
         _update_notice=None,
+        _damage_dialog=None,
         _refresh_tools_window=Mock(),
         _notice_pending=False,
         _notice_shown=False,
@@ -373,6 +374,9 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Any:
         # The offer of managed tools has its own tests.
         managed_tools_offered=True,
         grab_current=lambda: None,
+        _new_release=None,
+        _application_wait_until=0.0,
+        _updating_application=lambda: False,
         _log=Mock(),
         _set_busy=Mock(),
         _update_tools=Mock(),

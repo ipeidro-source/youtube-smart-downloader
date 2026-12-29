@@ -10,6 +10,7 @@ from pathlib import Path
 
 import PyInstaller.__main__
 
+from youtube_smart_downloader.app_update import ORIGIN_FILE
 from youtube_smart_downloader.release_metadata import load_release_metadata
 
 
@@ -97,7 +98,15 @@ def main() -> None:
     os.chdir(root)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist-dir", type=Path, default=root / "dist")
+    parser.add_argument(
+        "--update-origin",
+        metavar="URL",
+        help="only to test the update: look for new versions in this local server "
+        "(see scripts/serve_update.py). Never publish that executable",
+    )
     args = parser.parse_args()
+    if args.update_origin and not args.update_origin.startswith("http://127.0.0.1:"):
+        parser.error("--update-origin only accepts a local server, such as http://127.0.0.1:8765")
     metadata = load_release_metadata(root)
     resources = root / "build/release-resources"
     resources.mkdir(parents=True, exist_ok=True)
@@ -105,8 +114,14 @@ def main() -> None:
     version_file.write_text(metadata.version_resource(), encoding="utf-8")
     notices = resources / "release-docs"
     prepare_notices(root, notices)
+    origin = []
+    if args.update_origin:
+        origin_file = resources / ORIGIN_FILE
+        origin_file.write_text(args.update_origin.rstrip("/"), encoding="utf-8")
+        origin = ["--add-data", f"{origin_file}{os.pathsep}."]
     PyInstaller.__main__.run(
         [
+            *origin,
             "--noconfirm",
             "--clean",
             "--onefile",

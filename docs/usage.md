@@ -120,6 +120,7 @@ The quality of the audio inside the videos is **Audio in videos**, in the [advan
 | Impersonation | Automatic | See below |
 | Wait before trying again | 60 seconds | From 10 to 3600. Used when YouTube limits the requests or asks for a bot check |
 | Pause between videos | 10 seconds | From 0 to 600. Used in playlists and imported lists; 0 disables it |
+| Look for new versions at startup | On | See [Update the application](#update-the-application) |
 
 ### Limits of YouTube
 
@@ -183,6 +184,25 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 - **Let this app manage them...:** replaces the copies that you installed with its own, which it can update.
 - **Show advanced:** versions, origins and paths, and the nightly channel of yt-dlp.
 
+## Update the application
+
+At startup, the application asks GitHub whether there is a newer version. If so, a notice shows both versions and the size. **What is new** opens its page.
+
+- **Update now** downloads the new version, checks it, starts it once to test it and puts it in the place of the current one, with the same name and folder. The application closes and opens again in the new version, with your preferences. You can cancel until the replacement begins.
+- **Later** changes nothing. The notice appears again at the next start.
+
+To check at any time, use **About > Check for updates**. To stop the check at startup, turn off **Look for new versions at startup** in the [advanced settings](#advanced-settings).
+
+If something fails, the version that you have continues to work. If the new version does not open, the previous one is restored. Things to know:
+
+- **Other windows:** close the other windows of the application before updating, also the ones of copies in other folders. The application does not detect the ones that another Windows user has open from a shared folder; close them too.
+- **Protected folder:** if the application cannot write in its own folder, it explains it and offers to open the page of the version. It never asks for administrator permission.
+- **Windows or the antivirus** can block the new version, because it is not signed. In that case nothing is replaced.
+- **Extracted documents:** the ones that came in the ZIP are not updated. **About** has the current license and links.
+- **Interrupted update:** if the computer turned off during the replacement, the previous version may be next to the executable, as `YouTubeSmartDownloader.ytsd-previous.exe`. See [how to recover it](UNINSTALL.md#recover-the-previous-version-after-an-interrupted-update).
+
+Version 0.4.2 and earlier ones do not have this function: download the new version yourself once.
+
 ## Common problems
 
 | Problem | What to do |
@@ -199,4 +219,6 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 | "Already archived" | See [Download something again](#download-something-again) |
 | "Impersonation profile unavailable" | Choose **Automatic** in **Advanced settings > Impersonation**, or update yt-dlp |
 | "YouTube is rejecting requests" | Wait, from some minutes to some hours, and repeat the download. See [Limits of YouTube](#limits-of-youtube) |
+| "Another window ... is open" when updating | Close every other window of the application and try again |
+| "The new version does not start" | Windows or the antivirus may be blocking it. Your version has not changed. Download the new one from its page and check the message of Windows |
 | The video needs to sign in, such as a private one | Not supported |
