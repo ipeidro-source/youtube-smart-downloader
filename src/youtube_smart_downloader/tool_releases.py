@@ -1,4 +1,4 @@
-"""Releases of the external tools on GitHub: which ones exist, their files and checksums."""
+"""Releases on GitHub of the external tools and of this application, with their checksums."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path, PureWindowsPath
 from typing import IO, Any
 
+from . import APP_NAME, PROJECT_URL
 from .settings import config_file
 from .storage import atomic_text
 from .tool_source import (
@@ -29,6 +30,13 @@ REPOSITORIES: dict[Channel, str] = {
     "stable": "yt-dlp/yt-dlp",
     "nightly": "yt-dlp/yt-dlp-nightly-builds",
 }
+# Not one of the tools: it is only discovered and downloaded with the same rules.
+APPLICATION_DISTRIBUTION = Distribution(
+    "application",
+    APP_NAME,
+    re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"),
+    ("YouTubeSmartDownloader.exe",),
+)
 GITHUB = "https://github.com"
 GITHUB_API = "https://api.github.com"
 # GitHub redirects the files of a release to the last origin.
@@ -73,12 +81,14 @@ class Release:
             return "denoland/deno"
         if self.distribution is FFMPEG_DISTRIBUTION:
             return "BtbN/FFmpeg-Builds"
+        if self.distribution is APPLICATION_DISTRIBUTION:
+            return PROJECT_URL.removeprefix(f"{GITHUB}/")
         return REPOSITORIES[self.channel]
 
     @property
     def tag(self) -> str:
         """Tag of the release on GitHub."""
-        if self.distribution is DENO_DISTRIBUTION:
+        if self.distribution in (DENO_DISTRIBUTION, APPLICATION_DISTRIBUTION):
             return f"v{self.version}"
         return self.build_tag or self.version
 
@@ -90,7 +100,7 @@ class Release:
         if self.distribution is FFMPEG_DISTRIBUTION:
             branch = ".".join(self.version.removeprefix("n").split("-")[0].split(".")[:2])
             return f"ffmpeg-{self.version}-win64-gpl-shared-{branch}.zip"
-        return "yt-dlp.exe"
+        return self.distribution.executables[0]
 
     @property
     def checksums(self) -> str:
@@ -99,6 +109,8 @@ class Release:
             return self.file + ".sha256sum"
         if self.distribution is FFMPEG_DISTRIBUTION:
             return "checksums.sha256"
+        if self.distribution is APPLICATION_DISTRIBUTION:
+            return "SHA256SUMS.txt"
         return "SHA2-256SUMS"
 
     @property
@@ -272,10 +284,15 @@ def _parse_release(
     if entry["draft"] or (entry["prerelease"] and channel == "stable"):
         return None
     tag = entry["tag_name"]
+    if distribution is APPLICATION_DISTRIBUTION and (
+        # An immutable release cannot be changed after it is published.
+        entry.get("immutable") is not True or not tag.startswith("v")
+    ):
+        return None
     published = datetime.fromisoformat(entry["published_at"])
     sizes = {asset["name"]: int(asset["size"]) for asset in entry["assets"]}
     versions = [tag]
-    if distribution is DENO_DISTRIBUTION:
+    if distribution in (DENO_DISTRIBUTION, APPLICATION_DISTRIBUTION):
         versions = [tag.removeprefix("v")]
     elif distribution is FFMPEG_DISTRIBUTION:
         # The rolling "latest" tag does not identify a build, and its files change.
@@ -308,12 +325,18 @@ class ReleaseCatalog:
 
     def eligible(self, distribution: Distribution, channel: Channel) -> Release | None:
         """Return the newest release that has passed the waiting period."""
+        return newest(self.releases(distribution, channel), datetime.now(UTC), WAITING_PERIOD)
+
+    def releases(
+        self, distribution: Distribution, channel: Channel, *, refresh: bool = False
+    ) -> list[Release]:
+        """Return the latest releases, from the cache unless a new answer is requested."""
         key = f"{distribution.name}/{channel}"
-        releases = self._cached(key, distribution, channel)
+        releases = None if refresh else self._cached(key, distribution, channel)
         if releases is None:
             releases = self.client.releases(distribution, channel)
             self._store(key, releases)
-        return newest(releases, datetime.now(UTC), WAITING_PERIOD)
+        return releases
 
     def required(self, distribution: Distribution) -> Release:
         """Return the stable release to install, or explain that there is none."""

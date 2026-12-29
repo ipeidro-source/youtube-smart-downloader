@@ -38,6 +38,8 @@ def test_close_waits_for_worker_and_requests_cancellation(monkeypatch: pytest.Mo
         after=Mock(),
         check_event=threading.Event(),
         check_worker=None,
+        clean_event=threading.Event(),
+        clean_worker=None,
         import_button=Mock(),
     )
     app.worker.is_alive.return_value = True

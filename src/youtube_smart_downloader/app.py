@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import queue
 import threading
@@ -20,6 +19,16 @@ import customtkinter as ctk
 from . import APP_NAME, __version__
 from .about import AboutWindow
 from .advanced_view import AdvancedSettings, AdvancedWindow
+from .app_update import (
+    AFTER_UPDATE_OPTION,
+    SMOKE_TEST_OPTION,
+    Instances,
+    StartError,
+    clean,
+    current_executable,
+    supported,
+    write_result,
+)
 from .core import (
     ADVANCED_SETTINGS_LABEL,
     AUDIO,
@@ -155,8 +164,25 @@ def size_text(release: Release) -> str:
 class App(ctk.CTk):
     """Main window. Workers run in threads and report to it through a queue."""
 
-    def __init__(self, *, hidden: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        hidden: bool = False,
+        instances: Instances | None = None,
+        update_result: Path | None = None,
+    ) -> None:
+        """Create the window.
+
+        Args:
+            hidden: Only to check the startup, without looking for tools or versions.
+            instances: The place of this window; None if the application cannot update itself.
+            update_result: File where the version that opened this one expects a confirmation.
+        """
         super().__init__()
+        self.instances = instances
+        self.update_result = update_result
+        self.clean_event = threading.Event()
+        self.clean_worker: threading.Thread | None = None
         if hidden:
             self.withdraw()
         self.closing = False
@@ -222,6 +248,24 @@ class App(ctk.CTk):
         self.start_button.configure(state="disabled")
         if not hidden:
             self.after(TOOL_CHECK_DELAY_MILLISECONDS, self._begin_tool_check)
+            self.after(POLL_MILLISECONDS, self._window_opened)
+
+    def _window_opened(self) -> None:
+        """Once the window is on screen, confirm an update and delete the earlier version."""
+        if self.closing or self.instances is None:
+            return
+        if not self.winfo_viewable() and self.state() != "iconic":
+            self.after(POLL_MILLISECONDS, self._window_opened)
+            return
+        if self.update_result is not None:
+            try:
+                write_result(self.update_result)
+            except OSError as exc:
+                self._log(f"The update could not be confirmed: {exc.strerror}")
+        self.clean_worker = threading.Thread(
+            target=clean, args=(current_executable(), self.instances, self.clean_event)
+        )
+        self.clean_worker.start()
 
     def _build(self) -> None:
         main = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
@@ -1283,26 +1327,41 @@ class App(ctk.CTk):
         self.cancel_button.configure(state="disabled")
         self.import_button.configure(state="disabled")
         self.check_event.set()
+        self.clean_event.set()
         if self.engine:
             self.engine.cancel()
         self.status_label.configure(text="Closing; waiting for child processes…")
         self._finish_close()
 
     def _finish_close(self) -> None:
-        if (self.worker and self.worker.is_alive()) or (
-            self.check_worker and self.check_worker.is_alive()
-        ):
+        workers = (self.worker, self.check_worker, self.clean_worker)
+        if any(worker is not None and worker.is_alive() for worker in workers):
             self.after(POLL_MILLISECONDS, self._finish_close)
             return
         self.destroy()
 
 
 def main() -> None:
-    """Start the application, or only check its startup with --smoke-test."""
+    """Start the application, or only check its startup with --smoke-test.
+
+    An installed version opens the one that replaces it with --after-update.
+    """
     parser = argparse.ArgumentParser(description="YouTube Smart Downloader")
-    parser.add_argument("--smoke-test", type=Path, metavar="RESULT_JSON", help=argparse.SUPPRESS)
+    # Installed versions start newer ones with these two options, so they cannot change.
+    for option in (SMOKE_TEST_OPTION, AFTER_UPDATE_OPTION):
+        parser.add_argument(option, type=Path, metavar="RESULT_JSON", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    app = App(hidden=args.smoke_test is not None)
+    instances = None
+    if supported() and args.smoke_test is None:
+        instances = Instances()
+        try:
+            instances.enter(use_gate=args.after_update is None)
+        except StartError as exc:
+            messagebox.showinfo(APP_NAME, str(exc))
+            return
+    app = App(
+        hidden=args.smoke_test is not None, instances=instances, update_result=args.after_update
+    )
     if args.smoke_test is not None:
         # Exercise real Tk/CTk initialization and the event loop in the frozen executable.
         def finish_smoke() -> None:
@@ -1389,9 +1448,7 @@ def main() -> None:
             assert dialog.buttons[0].cget("text") == "Use the winget copy (version test)"
             dialog.destroy()
             assert app.worker is None
-            args.smoke_test.write_text(
-                json.dumps({"status": "ok", "title": app.title()}), encoding="utf-8"
-            )
+            write_result(args.smoke_test)
             app.destroy()
 
         app.after(SMOKE_TEST_DELAY_MILLISECONDS, finish_smoke)
