@@ -80,6 +80,21 @@ The system SHALL require at least one requested audio language and select matchi
 - **WHEN** only the audio is requested, for a language, Original or Automatic
 - **THEN** only the tracks in a supported format are eligible, and the quality selected for only the audio decides between them, as `audio-files` describes.
 
+### Requirement: Language evidence
+The system SHALL use source metadata for language evidence; original-audio verification requires an explicit source marker.
+
+#### Scenario: Unverified original
+- **WHEN** no explicit original-audio marker is available
+- **THEN** the original/default choice is not presented as verified original audio.
+
+#### Scenario: Original marker
+- **WHEN** Original is requested and explicitly marked original tracks exist
+- **THEN** selection is restricted to those tracks and the selected original marker is reported as verified metadata evidence.
+
+#### Scenario: Automatic audio
+- **WHEN** Automatic is requested
+- **THEN** the selected independent track follows the extractor's reported language preference, then the rule of compressed dynamic range, then the configured audio quality, and is not reported as verified original audio.
+
 ### Requirement: Audio quality of the videos
 When the video is downloaded, the system SHALL choose between the tracks that satisfy a request with the audio quality of the advanced settings: "Best quality", by default, prefers the highest bitrate; "Most compatible (AAC)" prefers AAC first and then the highest bitrate. This choice is made only between the tracks that the rule of compressed dynamic range admits, also in the scenarios below.
 

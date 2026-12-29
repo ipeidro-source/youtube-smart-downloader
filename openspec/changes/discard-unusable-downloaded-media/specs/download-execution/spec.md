@@ -84,7 +84,7 @@ The system SHALL try a request that YouTube blocks once more after the configure
 
 #### Scenario: Limit while downloading
 - **WHEN** downloading the video or audio is answered with HTTP 429
-- **THEN** it is handled like the bot check, and the second attempt uses the metadata already inspected and keeps the partial download, except for a range or for a track that FFmpeg was downloading, which are acquired again from the beginning.
+- **THEN** it is handled like the bot check, and the second attempt uses the metadata already inspected and keeps the partial download, except for a range, or for a track that FFmpeg downloads, which are acquired again from the beginning.
 
 #### Scenario: Blocked individual video
 - **WHEN** an individual video is still blocked after its retry
