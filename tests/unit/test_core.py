@@ -237,6 +237,13 @@ def test_original_requires_an_explicit_marker(note: str, verified: bool) -> None
     assert result.verified is verified
 
 
+@pytest.mark.parametrize("preference,verified", [(10, True), (5, False), (0, False), (None, False)])
+def test_preference_of_original_tracks_is_a_marker(preference: int | None, verified: bool) -> None:
+    result = select_audio([{**FORMATS[2], "language_preference": preference}], "original")
+    assert result.verified is verified
+    assert result.reason.startswith("Track marked as original") is verified
+
+
 def test_unknown_video_height_cannot_bypass_quality_cap() -> None:
     assert select_video([dict(FORMATS[0], height=None)], "720") is None
 

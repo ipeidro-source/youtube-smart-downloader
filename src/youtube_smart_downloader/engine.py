@@ -128,6 +128,16 @@ def _audio_identity(track: dict[str, Any]) -> dict[str, Any]:
     return {key: track.get(key) for key in keys}
 
 
+def _audio_track_name(result: dict[str, Any]) -> str:
+    """Return the language of an audio file, with the ending of its name if it has one."""
+    return " ".join(x for x in (result["language"], result["ending"]) if x)
+
+
+def _audio_name(result: dict[str, Any]) -> str:
+    """Identify an audio file: another one of the video can have the same language."""
+    return f"{_audio_track_name(result)} ({result['codec_name']})"
+
+
 def _check_duration(duration: float, expected: float | None, *, clip: bool) -> None:
     """Raise RuntimeError if a file is too short or, in a fragment, also too long."""
     if not expected:
@@ -979,6 +989,7 @@ class DownloadEngine:
                 {
                     "requested": list(file.requests),
                     "language": file.language or "unknown",
+                    "ending": file.ending,
                     "verified": file.choice.verified and not fallback,
                     "evidence": file.choice.reason,
                     "status": "not_processed",
@@ -1025,17 +1036,17 @@ class DownloadEngine:
         for step, (file, result) in enumerate(
             zip(files, results, strict=True), (number - 1) * len(files) + 1
         ):
-            language = result["language"]
             # The archive has the requests, not the tracks: another one could have given this file
             # for the first time, because the video can offer new tracks.
             if set(file.requests) <= set(archived):
                 result["status"] = "archived"
-                self.status(f"Already archived: {title}: {language}")
+                self.status(f"Already archived: {title}: {_audio_name(result)}")
             else:
                 label = f".{safe_name(file.language)}" if file.language else ""
-                destination = directory / f"{stem}{label}.{file.extension}"
+                ending = f".{file.ending}" if file.ending else ""
+                destination = directory / f"{stem}{label}{ending}.{file.extension}"
                 self.status(
-                    f"Audio: {language} ({result['codec_name']}, "
+                    f"Audio: {_audio_track_name(result)} ({result['codec_name']}, "
                     f"{result['bitrate_kbps'] or 'unknown'} kbps)"
                 )
                 self._save_audio(
@@ -1098,7 +1109,7 @@ class DownloadEngine:
             else:
                 reason = str(exc)
             result.update(status="failed", reason=reason)
-            self.status(f"WARNING: {title}: {result['language']} not saved: {reason}")
+            self.status(f"WARNING: {title}: {_audio_name(result)} not saved: {reason}")
             return
         else:
             result.update(status="saved", output=str(destination))
@@ -1185,9 +1196,9 @@ class DownloadEngine:
         report: DownloadReport, item: dict[str, Any], title: str, results: list[dict[str, Any]]
     ) -> None:
         """Count the video according to the results of its files."""
-        saved = [f"{x['language']} ({x['codec_name']})" for x in results if x["status"] == "saved"]
-        failures = ", ".join(
-            f"{x['language']} ({x['reason']})" for x in results if x["status"] == "failed"
+        saved = [_audio_name(x) for x in results if x["status"] == "saved"]
+        failures = "; ".join(
+            f"{_audio_name(x)}: {x['reason']}" for x in results if x["status"] == "failed"
         )
         if saved:
             item["status"] = "downloaded"

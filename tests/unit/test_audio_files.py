@@ -4,6 +4,7 @@ import json
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import permutations, product
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -20,6 +21,7 @@ from youtube_smart_downloader.core import (
     Preferences,
     audio_file_format,
     missing_audio_reason,
+    resolve_audio_files,
     resolve_tracks,
     select_audio,
 )
@@ -42,6 +44,7 @@ FORBIDDEN = "ERROR: HTTP Error 403: Forbidden"
 PREFS = Preferences(
     content=AUDIO, audio_languages=("es", "en"), playlist_subfolder=False, video_pause_seconds=0
 )
+BEST = replace(PREFS, audio_quality=BEST_AUDIO)
 
 
 def track(name: str, language: str | None, codec: str = "mp4a.40.2", **values: Any) -> Any:
@@ -300,6 +303,7 @@ def test_each_language_is_a_file_without_the_video(job: Job, tmp_path: Path) -> 
     assert saved == {
         "requested": ["es"],
         "language": "es",
+        "ending": "",
         "verified": True,
         "evidence": "Language matched by metadata",
         "status": "saved",
@@ -331,16 +335,191 @@ def test_unknown_language_is_not_in_the_name(job: Job, tmp_path: Path) -> None:
     assert "Audio: unknown" in job.messages()
 
 
-def test_requests_with_the_same_label_give_one_file(job: Job, tmp_path: Path) -> None:
+def test_requests_with_the_same_track_give_one_file(job: Job, tmp_path: Path) -> None:
     job.metadata["formats"] = [
-        track("aac", "es-419"),
-        track("opus", "es-419", "opus", format_note="original"),
+        track("low", "es-419", abr=64),
+        track("aac", "es-419", format_note="original"),
     ]
     prefs = replace(PREFS, audio_languages=("original", "es", "es-419"))
     report = job.download(tmp_path, prefs)
-    assert job.requested == ["opus"] and files(tmp_path) == {f"{STEM}.es-419.opus"}
+    assert job.requested == ["aac"] and files(tmp_path) == {f"{STEM}.es-419.m4a"}
     assert set(results(report).values()) == {"saved"} and len(archive(tmp_path)) == 3
     assert job.download(tmp_path, prefs)["archived"] == ["Sample"] and not job.requested
+
+
+# Several tracks with the same language and format
+
+
+def three_tracks(language: str | None = "es", codec: str = "mp4a.40.2") -> list[Any]:
+    """Offer one track for Spanish, another one for Original and another one for Automatic."""
+    return [
+        track("auto", language, codec, abr=96, language_preference=20),
+        track("best", language, codec, abr=192),
+        track("original", language, codec, abr=128, language_preference=10),
+    ]
+
+
+NAMES = {"es": "es.m4a", "original": "es.original.m4a", "auto": "es.automatic.m4a"}
+
+
+@pytest.mark.parametrize("quality", [COMPATIBLE_AUDIO, BEST_AUDIO])
+@pytest.mark.parametrize(
+    "requests", [x for size in (1, 2, 3) for x in permutations(("es", "original", "auto"), size)]
+)
+def test_each_different_track_has_its_file_in_any_order(
+    job: Job, tmp_path: Path, requests: tuple[str, ...], quality: str
+) -> None:
+    job.metadata["formats"] = three_tracks()
+    prefs = replace(PREFS, audio_languages=requests, audio_quality=quality)
+    report = job.download(tmp_path, prefs)
+    tracks = {"es": "best"}
+    assert job.requested == [tracks.get(x, x) for x in requests]
+    saved = {x["requested"][0]: x["output"] for x in report["items"][0]["audio_files"]}
+    assert saved == {x: str(tmp_path / f"{STEM}.{NAMES[x]}") for x in requests}
+    assert files(tmp_path) == {f"{STEM}.{NAMES[x]}" for x in requests}
+    assert set(results(report)) == set(requests) and len(archive(tmp_path)) == len(requests)
+    assert job.download(tmp_path, prefs)["archived"] and not job.requested
+
+
+def test_names_do_not_depend_on_the_session(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = three_tracks()
+    for request in ("original", "auto", "es"):
+        report = job.download(tmp_path, replace(PREFS, audio_languages=(request,)))
+        assert report["downloaded"] and len(job.requested) == 1
+    assert files(tmp_path) == {f"{STEM}.{name}" for name in NAMES.values()}
+
+
+def test_log_and_report_identify_each_file(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = three_tracks()
+    prefs = replace(PREFS, audio_languages=("es", "original"))
+    report = job.download(tmp_path, prefs)
+    assert report["downloaded"] == ["Sample: es (AAC), es original (AAC)"]
+    assert [x["ending"] for x in report["items"][0]["audio_files"]] == ["", "original"]
+    assert [x["verified"] for x in report["items"][0]["audio_files"]] == [True, True]
+    assert "Audio: es (AAC, 192 kbps)" in job.messages()
+    assert "Audio: es original (AAC, 128 kbps)" in job.messages()
+
+
+def test_original_and_automatic_with_the_same_track(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = three_tracks()[1:]
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("auto",)))
+    assert report["downloaded"] and files(tmp_path) == {f"{STEM}.es.original.m4a"}
+    folder = tmp_path / "both"
+    report = job.download(folder, replace(PREFS, audio_languages=("auto", "original")))
+    assert job.requested == ["original"] and files(folder) == {f"{STEM}.es.original.m4a"}
+    assert results(report) == {"auto": "saved", "original": "saved"}
+    assert archive(folder) == [f"youtube {IDS[0]} auto", f"youtube {IDS[0]} original"]
+
+
+def test_different_formats_have_no_ending(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = [
+        track("aac", "es", format_note="original"),
+        track("opus", "es", "opus", abr=160),
+    ]
+    prefs = replace(BEST, audio_languages=("es", "original"))
+    report = job.download(tmp_path, prefs)
+    assert job.requested == ["opus", "aac"]
+    assert files(tmp_path) == {f"{STEM}.es.opus", f"{STEM}.es.m4a"}
+    assert report["downloaded"] == ["Sample: es (Opus), es (AAC)"]
+
+
+def test_ending_without_a_language(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = three_tracks(None)
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("original", "auto")))
+    assert files(tmp_path) == {f"{STEM}.original.m4a", f"{STEM}.automatic.m4a"}
+    assert report["downloaded"] == ["Sample: unknown original (AAC), unknown automatic (AAC)"]
+
+
+def test_fallback_has_the_ending(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = three_tracks()
+    prefs = replace(PREFS, audio_languages=("fr",), missing="fallback")
+    assert job.download(tmp_path, prefs)["items"][0]["fallback"]
+    assert files(tmp_path) == {f"{STEM}.es.original.m4a"}
+
+
+@pytest.mark.parametrize(
+    "first,second,ending",
+    [
+        # The last one is the best one if they are equal.
+        ({}, {}, "original"),
+        ({"abr": None}, {"abr": None}, "original"),
+        ({"tbr": 130}, {"tbr": 129}, ""),
+        ({"abr": None, "tbr": 130}, {"abr": None}, ""),
+        ({"abr": None}, {"abr": 1}, "original"),
+        ({"abr": 1}, {"abr": None}, ""),
+    ],
+)
+def test_equal_and_unknown_bitrates(first: Any, second: Any, ending: str) -> None:
+    formats = [track("a", "es", language_preference=10, **first), track("b", "es", **second)]
+    for quality in (COMPATIBLE_AUDIO, BEST_AUDIO):
+        (file,) = resolve_audio_files(formats, ("original",), quality)[0]
+        assert (file.choice.format_id, file.ending) == ("a", ending)
+        assert chosen(formats, "es", audio_quality=quality) == ("b" if ending else "a")
+
+
+def test_existing_file_with_an_ending_is_kept(job: Job, tmp_path: Path) -> None:
+    job.metadata["formats"] = three_tracks()
+    existing = tmp_path / f"{STEM}.es.original.m4a"
+    existing.write_text("user file")
+    report = job.download(tmp_path, replace(PREFS, audio_languages=("original", "es")))
+    assert results(report) == {"original": "existing", "es": "saved"}
+    assert existing.read_text() == "user file"
+    assert files(tmp_path) == {existing.name, f"{STEM}.es.m4a"}
+    assert archive(tmp_path) == [f"youtube {IDS[0]} es"]
+    assert f"Already in the folder, not changed: {existing.name}" in job.messages()
+
+
+@pytest.mark.parametrize("failed,request_failed", [("best", "es"), ("original", "original")])
+def test_failure_of_one_of_two_tracks_with_the_same_language(
+    job: Job, tmp_path: Path, failed: str, request_failed: str
+) -> None:
+    job.metadata["formats"] = three_tracks()
+    prefs = replace(PREFS, audio_languages=("es", "original"))
+    job.errors[failed] = [FORBIDDEN]
+    report = job.download(tmp_path, prefs)
+    (saved,) = {"es", "original"} - {request_failed}
+    assert results(report) == {request_failed: "failed", saved: "saved"}
+    name = "es original (AAC)" if failed == "original" else "es (AAC)"
+    assert report["incomplete"][0].startswith(f"Sample: {name}: yt-dlp failed")
+    assert f"{name} not saved" in job.messages()
+    assert archive(tmp_path) == [f"youtube {IDS[0]} {saved}"]
+    assert job.download(tmp_path, prefs)["downloaded"] and job.requested == [failed]
+    assert files(tmp_path) == {f"{STEM}.es.m4a", f"{STEM}.es.original.m4a"}
+
+
+def test_one_recording_offered_in_several_ways_gives_one_file(job: Job, tmp_path: Path) -> None:
+    # Only one of them has the text of the marker, as yt-dlp does with DASH and HLS.
+    job.metadata["formats"] = [
+        track("dash", "es", language_preference=10, format_note="medium (original)"),
+        track("direct", "es", language_preference=10, abr=130),
+        track("opus", "es", "opus", language_preference=10, abr=160),
+        track("en", "en", language_preference=-1, abr=256),
+    ]
+    prefs = replace(PREFS, audio_languages=("es", "original", "auto"))
+    for quality, selected in ((COMPATIBLE_AUDIO, "direct"), (BEST_AUDIO, "opus")):
+        report = job.download(tmp_path, replace(prefs, audio_quality=quality))
+        assert job.requested == [selected]
+        assert results(report) == dict.fromkeys(prefs.requested_audio, "saved")
+    assert files(tmp_path) == {f"{STEM}.es.m4a", f"{STEM}.es.opus"}
+
+
+def test_a_track_has_one_name_with_any_quality_and_request() -> None:
+    # Every combination of what decides the name, for three tracks.
+    kinds = [
+        track("", "es", codec, abr=abr, language_preference=preference)
+        for codec in ("mp4a.40.2", "opus")
+        for abr in (64, 128)
+        for preference in (-1, 5, 10, 20)
+    ]
+    for offered in product(kinds, repeat=3):
+        formats = [{**x, "format_id": str(i)} for i, x in enumerate(offered)]
+        names: dict[str | None, set[tuple[str, str]]] = {}
+        for quality in (COMPATIBLE_AUDIO, BEST_AUDIO):
+            for request in ("es", "original", "auto"):
+                (file,) = resolve_audio_files(formats, (request,), quality)[0]
+                names.setdefault(file.choice.format_id, set()).add((file.ending, file.extension))
+        assert all(len(x) == 1 for x in names.values()), formats
+        assert len({name for x in names.values() for name in x}) == len(names), formats
 
 
 def test_missing_language_is_reported_and_the_others_are_saved(job: Job, tmp_path: Path) -> None:
@@ -476,8 +655,6 @@ def test_file_that_appears_during_the_download_is_kept(
 
 # Archive by quality
 
-BEST = replace(PREFS, audio_quality=BEST_AUDIO)
-
 
 def add_opus(job: Job) -> None:
     job.metadata["formats"] += [
@@ -569,8 +746,8 @@ def test_one_failed_language_does_not_lose_the_others(job: Job, tmp_path: Path) 
     job.errors["es"] = [FORBIDDEN]
     report = job.download(tmp_path)
     assert results(report) == {"es": "failed", "en": "saved"}
-    assert "es (yt-dlp failed" in report["incomplete"][0] and report["downloaded"]
-    assert "es not saved" in job.messages()
+    assert "es (AAC): yt-dlp failed" in report["incomplete"][0] and report["downloaded"]
+    assert "es (AAC) not saved" in job.messages()
     assert archive(tmp_path) == [f"youtube {IDS[0]} en"]
     assert job.download(tmp_path)["downloaded"] and job.requested == ["es"]
 
@@ -579,7 +756,7 @@ def test_video_fails_if_nothing_is_saved(job: Job, tmp_path: Path) -> None:
     job.errors = {"es": [FORBIDDEN], "en": [FORBIDDEN]}
     report = job.download(tmp_path)
     assert report["state"] == "completed_with_errors" and not report["downloaded"]
-    assert "es (yt-dlp" in report["failed"][0] and "en (yt-dlp" in report["failed"][0]
+    assert "es (AAC): yt-dlp" in report["failed"][0] and "en (AAC): yt-dlp" in report["failed"][0]
 
 
 def test_lost_part_does_not_recommend_another_quality(
@@ -600,7 +777,7 @@ def test_disk_failure_has_no_private_path(
         "youtube_smart_downloader.engine.publish_file", Mock(side_effect=[failure, None])
     )
     report = job.download(tmp_path)
-    assert report["incomplete"] == ["Sample: es (file error: Permission denied)"]
+    assert report["incomplete"] == ["Sample: es (AAC): file error: Permission denied"]
 
 
 @pytest.mark.parametrize("damaged", [False, True])
