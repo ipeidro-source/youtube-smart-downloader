@@ -7,7 +7,7 @@ Produce a validated multimedia output with the selected container and expected v
 ## Requirements
 
 ### Requirement: Output container
-The system SHALL produce the requested MKV or MP4 container with one video stream and the selected audio and subtitle tracks, irrespective of track count.
+When the video is downloaded, the system SHALL produce the requested MKV or MP4 container with one video stream and the selected audio and subtitle tracks, irrespective of track count.
 
 #### Scenario: Multiple tracks
 - **WHEN** multiple audio/subtitle tracks are selected for MP4 or MKV
@@ -34,7 +34,7 @@ The system SHALL produce the requested MKV or MP4 container with one video strea
 - **THEN** video and audio are copied without conversion.
 
 ### Requirement: Output validation
-The system SHALL structurally validate nonempty media, container, expected stream counts, language metadata, default audio and positive duration before successful publication. Structural validation does not establish full decodability, spoken language or universal playback compatibility.
+When the video is downloaded, the system SHALL structurally validate nonempty media, container, expected stream counts, language metadata, default audio and positive duration before successful publication. Structural validation does not establish full decodability, spoken language or universal playback compatibility.
 
 #### Scenario: Invalid output
 - **WHEN** the staged media lacks the required video/audio tracks or has incorrect expected structure
@@ -53,7 +53,7 @@ The system SHALL structurally validate nonempty media, container, expected strea
 - **THEN** it is rejected.
 
 ### Requirement: Track labels
-The system SHALL label each audio and subtitle track with its detected language, keeping the regional variant.
+When the video is downloaded, the system SHALL label each audio and subtitle track with its detected language, keeping the regional variant.
 
 #### Scenario: Regional variant
 - **WHEN** a track is `es-419`
@@ -70,3 +70,7 @@ The system SHALL label each audio and subtitle track with its detected language,
 #### Scenario: Source metadata
 - **WHEN** the output is assembled
 - **THEN** the title, description and other global metadata of the source are not copied to the file.
+
+#### Scenario: Audio files
+- **WHEN** only the audio is requested
+- **THEN** the validation and the labels are the ones of `audio-files`, without a track title.

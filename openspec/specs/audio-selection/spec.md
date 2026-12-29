@@ -22,7 +22,7 @@ The system SHALL require at least one requested audio language and select matchi
 - **THEN** the track is included once.
 
 #### Scenario: Matching tracks with different bitrates
-- **WHEN** several independent tracks match a requested language
+- **WHEN** the video is downloaded and several independent tracks match a requested language
 - **THEN** the track with the highest reported audio bitrate, using total bitrate to break ties, is selected.
 
 #### Scenario: Generic Spanish
@@ -44,6 +44,10 @@ The system SHALL require at least one requested audio language and select matchi
 #### Scenario: Track without language
 - **WHEN** an independent audio track has no language label
 - **THEN** it does not satisfy a request for a specific language.
+
+#### Scenario: Only the audio
+- **WHEN** only the audio is requested, for a language, Original or Automatic
+- **THEN** only the tracks in a supported format are eligible, and the codec is compared before the bitrate, as `audio-files` describes.
 
 ### Requirement: Playback preference
 The system SHALL preserve requested track order and assign one default audio track, using the first available requested track if the preferred track is absent.
@@ -88,7 +92,7 @@ The system SHALL use source metadata for language evidence; original-audio verif
 
 #### Scenario: Automatic audio
 - **WHEN** Automatic is requested
-- **THEN** the selected independent track follows the extractor's reported language preference, then audio bitrate and total bitrate, and is not reported as verified original audio.
+- **THEN** the selected independent track follows the extractor's reported language preference, then audio bitrate and total bitrate (when only the audio is requested, the codec is compared before both, as `audio-files` describes), and is not reported as verified original audio.
 
 ### Requirement: Missing audio explanation
 The system SHALL explain why a video is omitted for lack of audio, distinguishing a video without independent audio tracks from one that lacks the requested languages.

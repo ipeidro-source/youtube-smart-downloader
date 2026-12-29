@@ -54,7 +54,7 @@ The system SHALL accept whole seconds, MM:SS or HH:MM:SS with valid minute/secon
 - **THEN** that entry fails and the following ones are processed.
 
 ### Requirement: Fragment output
-The system SHALL produce approximate fast-cut fragments and validate their duration within the greater of two seconds or five percent of the requested duration; selected subtitle cues SHALL be clipped and shifted to fragment-relative time.
+When video or audio is downloaded, the system SHALL produce approximate fast-cut fragments and validate their duration within the greater of two seconds or five percent of the requested duration; selected subtitle cues SHALL be clipped and shifted to fragment-relative time.
 
 #### Scenario: Fragment duration
 - **WHEN** the result differs from the requested duration beyond the stated tolerance
@@ -65,9 +65,9 @@ The system SHALL produce approximate fast-cut fragments and validate their durat
 - **THEN** its surviving interval is clipped and shifted relative to fragment start.
 
 #### Scenario: No subtitle cues in the fragment
-- **WHEN** a selected subtitle has no text inside the range
+- **WHEN** the video is downloaded and a selected subtitle has no text inside the range
 - **THEN** the fragment is still produced with that track.
 
 #### Scenario: Several fragments
 - **WHEN** several ranges of the same video are requested
-- **THEN** each one is produced and archived independently.
+- **THEN** each one is produced independently and, in a video download, archived independently.
