@@ -82,6 +82,41 @@ class WorkflowTests(unittest.TestCase):
                 workflow.count("persist-credentials: false"),
             )
 
+    def test_release_publishes_the_file_names_that_installed_versions_expect(self) -> None:
+        names = {
+            "YouTubeSmartDownloader.exe",
+            "YouTubeSmartDownloader-*-Windows-x64.zip",
+            "PROVENANCE.json",
+            "SHA256SUMS.txt",
+        }
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"^ +dist/(\S+)$", ci, re.MULTILINE)), names)
+        # All in the command that creates the release: an immutable one accepts no more files.
+        command = release.split("gh release create ")[1]
+        self.assertTrue(command.startswith('"$TAG" --target "$GITHUB_SHA" '))
+        self.assertEqual(set(command.splitlines()[-1].split()), names)
+        for change in ("gh release upload", "gh release edit", "--draft", "--prerelease"):
+            self.assertNotIn(change, release)
+
+    def test_only_the_publishing_job_can_write(self) -> None:
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        before, publish = release.split("\n  publish:\n")
+        self.assertNotRegex(ci + before, r":\s*write")
+        self.assertEqual(re.findall(r"(\S+): write", publish), ["contents"])
+        for text in (ci, before):
+            self.assertIn("\npermissions:\n  contents: read\n", text)
+        self.assertIn("needs: [validate, build]", publish)
+        self.assertNotRegex(publish, r"\n    if:|continue-on-error|always\(\)")
+
+    def test_release_never_puts_the_entered_version_in_a_command(self) -> None:
+        release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        uses = [line.strip() for line in release.splitlines() if "inputs." in line]
+        self.assertEqual(set(uses), {"RELEASE_VERSION: ${{ inputs.version }}"})
+        self.assertNotIn("event.inputs", release)
+        self.assertNotIn("GITHUB_REF_NAME", release)
+
     def test_workflows_use_the_pinned_uv(self) -> None:
         version = (ROOT / "tools/uv/version").read_text().strip()
         pins = {line.split()[0] for line in (ROOT / "tools/uv/SHA256SUMS").read_text().splitlines()}
