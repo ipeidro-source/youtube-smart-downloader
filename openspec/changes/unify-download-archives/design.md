@@ -40,6 +40,7 @@ Downloading a video does not record its subtitles. If it did, the user could not
 
 ## Notes for the implementation
 
+- If an old file could not be deleted, removing a line only from `.ytsd-video.txt` does not allow a new download. "Download something again" in `docs/usage.md` has to say it.
 - When two requested languages give the same subtitle, today only the first one is kept. Both have to be recorded.
 - Each subtitle is recorded when it is published, so a later failure or a cancellation does not lose it.
 - A subtitle already archived does not count as delivered by YouTube when deciding if a list stops because of the limit.

@@ -15,6 +15,7 @@ Because of that, a deleted video or audio is not downloaded again, but a deleted
 - **Subtitles:** `.ytsd-subtitles.txt`. A subtitle that was saved is not requested again to the same folder, also if its file was moved or deleted.
 - **Lists of subtitles:** a repeated list no longer inspects the videos whose languages are all recorded, so YouTube receives fewer requests.
 - **Audio:** `.ytsd-audio.txt` does not change.
+- **Archive that cannot be written:** a published video counts as downloaded, with a warning. Today it counts as failed, and repeating it downloads it again and fails because the file exists. Audio already works like this.
 - **Earlier records:** still valid. The two old files of videos are joined in the new one.
 
 ## Proposals for the owner
@@ -72,7 +73,7 @@ Approving this Change approves them. The alternatives are in `design.md`.
 
 ## Tests
 
-- **Unit:** entries of whole videos and fragments, each old file alone and both, interrupted joining, an old file that cannot be deleted or read, archive of subtitles by language and range, two requests with one file, automatic subtitles, existing files, cancellation, results and summary.
+- **Unit:** entries of whole videos and fragments, each old file alone and both, interrupted joining, an old file that cannot be deleted or read, an archive that cannot be written, archive of subtitles by language and range, two requests with one file, automatic subtitles, existing files, cancellation, results and summary.
 - **Integration**, with the real yt-dlp and FFmpeg and a local server: video, audio and subtitles of one source in one folder, and a repeated list of subtitles without requests.
 - Ruff, mypy, pytest and OpenSpec validation.
 - **Manual, on Windows:** a folder with the files of version 0.4.1, and an SRT file deleted and requested again, together with the check of `choose-audio-quality`.

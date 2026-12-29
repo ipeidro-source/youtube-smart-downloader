@@ -16,7 +16,7 @@ The system SHALL protect existing destination files from overwrite and, when the
 - **THEN** the entry of the whole video does not skip the fragment, nor the reverse, nor the one of another fragment.
 
 #### Scenario: Different variant
-- **WHEN** an archived identity is requested with different track or quality preferences
+- **WHEN** an archived video identity is requested with different track or quality preferences
 - **THEN** archive eligibility still depends on video identity or normalized range, not variant.
 
 #### Scenario: Archived file absent
@@ -83,6 +83,10 @@ The system SHALL keep in each folder one archive file for each kind of content, 
 #### Scenario: Old file that cannot be deleted
 - **WHEN** an old file cannot be deleted
 - **THEN** the video counts as downloaded, a warning names that file, and its entries are still recognized.
+
+#### Scenario: Archive that cannot be written
+- **WHEN** a video is published but the archive of videos cannot be written
+- **THEN** the video counts as downloaded, a warning says that it was not recorded, and the archives that already exist do not change.
 
 #### Scenario: Nothing recorded
 - **WHEN** nothing new is recorded in a session
