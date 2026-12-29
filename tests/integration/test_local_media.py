@@ -8,6 +8,7 @@ import subprocess
 import threading
 from array import array
 from collections.abc import Iterator
+from dataclasses import replace
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from itertools import pairwise
 from pathlib import Path
@@ -16,7 +17,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader.core import AUDIO, SUBTITLES, Preferences
+from youtube_smart_downloader.core import AUDIO, SUBTITLES, VIDEO, Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
 from youtube_smart_downloader.media_parts import PartLost
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
@@ -320,7 +321,7 @@ def cancel_download(
     with pytest.raises(Cancelled):
         engine.download(URL, destination, False, Preferences(container="mp4"))
     stalled_files.clear()
-    assert not (destination / "Local sample/.ytsd-archive.txt").exists()
+    assert not (destination / "Local sample/.ytsd-video.txt").exists()
     (partial,) = work.glob(f"*/{pattern}")
     return partial
 
@@ -481,7 +482,8 @@ def test_real_local_time_ranges(
     crossings = sum(a <= 0 < b for a, b in pairwise(samples))
     frequency = crossings / (len(samples) / 8000)
     assert 430 < frequency < 450, "The clip must contain Spanish 440Hz, not English 880Hz"
-    assert not (Path(report["directory"]) / ".ytsd-archive.txt").exists()
+    archive = Path(report["directory"]) / ".ytsd-video.txt"
+    assert archive.read_text() == f"youtube abcdefghijk {time_range.key}\n"
 
 
 def add_subtitles(media: Media) -> None:
@@ -693,7 +695,7 @@ def test_real_persistent_subtitle_limit_publishes_the_rest(
     )
     assert wait.call_count == 1 and requests_of(media, "es.srt") == 2
     assert not requests_of(media, "watch")
-    assert (Path(report["directory"]) / ".ytsd-archive.txt").exists()
+    assert (Path(report["directory"]) / ".ytsd-video.txt").exists()
 
 
 def test_real_retry_with_an_existing_file_requests_only_the_missing_subtitle(
@@ -741,7 +743,7 @@ def test_real_subtitle_that_cannot_be_converted_fails_and_retains_work(
     report = local_engine(monkeypatch, media).download(URL, destination, False, prefs)
     assert "Subtitle conversion failed: es" in report["failed"][0]
     folder = Path(report["directory"])
-    assert not (folder / ".ytsd-archive.txt").exists()
+    assert not (folder / ".ytsd-video.txt").exists()
     assert not list(folder.glob("*.mkv"))
     video_requests = requests_of(media, "video.mp4")
     subtitle.update(good)
@@ -978,7 +980,7 @@ def test_real_cancel_before_assembly_then_retry(
     with pytest.raises(Cancelled):
         engine.download(URL, destination, False, prefs)
     assert engine.report and engine.report["state"] == "cancelled"
-    assert not list(destination.rglob(".ytsd-archive.txt"))
+    assert not list(destination.rglob(".ytsd-video.txt"))
     assert list(destination.rglob("*.mkv"))
     video_requests = sum(name == "video.mp4" for name, _ in media[2])
     report = local_engine(monkeypatch, media).download(URL, destination, False, prefs)
@@ -1267,7 +1269,7 @@ def assert_part_lost(engine: DownloadEngine, folder: Path) -> None:
         assert str(folder) not in text
     directory = Path(report["directory"])
     assert not [*directory.glob("*.mkv"), *directory.glob("*.mp4")]
-    assert not [*directory.glob(".ytsd-archive.txt"), *directory.glob(".ytsd-clips.txt")]
+    assert not (directory / ".ytsd-video.txt").exists()
 
 
 def count_packets(path: str, kind: str) -> int:
@@ -1444,7 +1446,7 @@ def test_real_only_subtitles_of_an_archived_video(
     video = local_engine(monkeypatch, media).download(
         URL, destination, False, Preferences(audio_languages=("es",))
     )
-    archive = Path(video["directory"]) / ".ytsd-archive.txt"
+    archive = Path(video["directory"]) / ".ytsd-video.txt"
     recorded = archive.read_bytes()
     media[2].clear()
     for track in media[0]["formats"]:
@@ -1463,7 +1465,50 @@ def test_real_only_subtitles_of_an_archived_video(
 
     media[2].clear()
     report = local_engine(monkeypatch, media).download(URL, destination, False, ONLY_SUBTITLES)
-    assert report["existing"] and not media[2]
+    assert report["archived"] and not media[2]
+
+
+def test_real_repeated_list_of_subtitles_makes_no_request(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path
+) -> None:
+    add_subtitles(media)
+    destination = tmp_path / "list"
+    prefs = replace(ONLY_SUBTITLES, playlist_subfolder=False, video_pause_seconds=0)
+    source = [DownloadRequest(URL), DownloadRequest(URL, CLIP)]
+    report = local_engine(monkeypatch, media).download(source, destination, False, prefs)
+    assert len(report["downloaded"]) == 2, report["failed"]
+    saved = list(destination.glob("*.srt"))
+    assert len(saved) == 4
+    for path in saved:
+        path.unlink()
+    media[2].clear()
+    engine = local_engine(monkeypatch, media)
+    inspect = Mock()
+    monkeypatch.setattr(engine, "_metadata", inspect)
+    report = engine.download(source, destination, False, prefs)
+    assert len(report["archived"]) == 2 and not list(destination.glob("*.srt"))
+    assert not inspect.called and not media[2]
+
+
+@pytest.mark.parametrize("contents", [(VIDEO, AUDIO, SUBTITLES), (SUBTITLES, AUDIO, VIDEO)])
+def test_real_contents_of_one_source_are_independent(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, contents: tuple[str, ...]
+) -> None:
+    add_subtitles(media)
+    prefs = Preferences(
+        audio_languages=("es",), subtitle_languages=("es",), playlist_subfolder=False
+    )
+    for content in contents:
+        report = local_engine(monkeypatch, media).download(
+            URL, tmp_path / "all", False, replace(prefs, content=content)
+        )
+        assert report["downloaded"], report["failed"]
+    archives = {path.name: path.read_text() for path in (tmp_path / "all").glob(".ytsd-*.txt")}
+    assert archives == {
+        ".ytsd-video.txt": "youtube abcdefghijk\n",
+        ".ytsd-audio.txt": "youtube abcdefghijk es\n",
+        ".ytsd-subtitles.txt": "youtube abcdefghijk es\n",
+    }
 
 
 @pytest.mark.parametrize("times", [1, ALWAYS])

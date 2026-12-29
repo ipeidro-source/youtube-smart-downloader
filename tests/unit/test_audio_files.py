@@ -24,10 +24,9 @@ from youtube_smart_downloader.languages import container_language
 from youtube_smart_downloader.media_parts import PartLost
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
 from youtube_smart_downloader.storage import (
-    archive_audio,
-    archive_clip,
+    archive_languages,
     archive_video,
-    archived_audio,
+    archived_languages,
     publish_file,
 )
 
@@ -254,7 +253,7 @@ def test_each_language_is_a_file_without_the_video(job: Job, tmp_path: Path) -> 
         "output": str(tmp_path / f"{STEM}.es.m4a"),
     }
     assert archive(tmp_path) == [f"youtube {IDS[0]} en", f"youtube {IDS[0]} es"]
-    assert not (tmp_path / ".ytsd-archive.txt").exists()
+    assert not (tmp_path / ".ytsd-video.txt").exists()
     assert not list(tmp_path.glob(".ytsd-work/*"))
     assert json.loads(Path(report["report_path"]).read_text(encoding="utf-8")) == report
 
@@ -337,7 +336,7 @@ def test_active_live_stream_fails(job: Job, tmp_path: Path) -> None:
 
 def test_archives_of_the_video_and_of_the_audio_are_independent(job: Job, tmp_path: Path) -> None:
     archive_video(tmp_path, IDS[0])
-    archive_clip(tmp_path, IDS[0], TimeRange(0, 4))
+    archive_video(tmp_path, IDS[0], TimeRange(0, 4))
     recorded = {path: path.read_bytes() for path in tmp_path.glob(".ytsd-*.txt")}
     source = [DownloadRequest(LINKS[0]), DownloadRequest(LINKS[0], TimeRange(0, 4))]
     report = job.download(tmp_path, PREFS, source)
@@ -346,9 +345,9 @@ def test_archives_of_the_video_and_of_the_audio_are_independent(job: Job, tmp_pa
 
 
 def test_archived_entry_of_a_list_is_not_requested(job: Job, tmp_path: Path) -> None:
-    archive_audio(tmp_path, IDS[0], None, ("es", "en"))
-    archive_audio(tmp_path, IDS[1], None, ("es",))
-    archive_audio(tmp_path, IDS[2], TimeRange(1, 2), ("es", "en"))
+    archive_languages(tmp_path, AUDIO, IDS[0], None, ("es", "en"))
+    archive_languages(tmp_path, AUDIO, IDS[1], None, ("es",))
+    archive_languages(tmp_path, AUDIO, IDS[2], TimeRange(1, 2), ("es", "en"))
     report = job.download(tmp_path, replace(PREFS, video_pause_seconds=5), LINKS)
     # The first one has neither a request nor a pause.
     assert job.inspected == LINKS[1:] and job.waits == [5]
@@ -364,11 +363,11 @@ def test_individual_video_already_archived(job: Job, tmp_path: Path) -> None:
         (tmp_path / name).unlink()
     report = job.download(tmp_path)
     assert report["archived"] == ["Sample"] and not job.requested and not files(tmp_path)
-    assert archived_audio(tmp_path, IDS[0], TimeRange(1), ("es", "en")) == ()
+    assert archived_languages(tmp_path, AUDIO, IDS[0], TimeRange(1), ("es", "en")) == ()
 
 
 def test_archived_language_that_the_video_lost_is_not_missing(job: Job, tmp_path: Path) -> None:
-    archive_audio(tmp_path, IDS[0], None, ("fr",))
+    archive_languages(tmp_path, AUDIO, IDS[0], None, ("fr",))
     prefs = replace(PREFS, audio_languages=("fr", "de"), missing="fallback")
     report = job.download(tmp_path, prefs)
     assert results(report) == {"fr": "archived", "de": "unavailable"}
@@ -482,7 +481,7 @@ def test_archive_and_cleaning_failures_keep_the_saved_files(
     job: Job, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     failure = Mock(side_effect=PermissionError(13, "Permission denied"))
-    monkeypatch.setattr("youtube_smart_downloader.engine.archive_audio", failure)
+    monkeypatch.setattr("youtube_smart_downloader.engine.archive_languages", failure)
     monkeypatch.setattr(shutil, "rmtree", failure)
     report = job.download(tmp_path)
     assert report["downloaded"] and not report["failed"] and len(files(tmp_path)) == 2

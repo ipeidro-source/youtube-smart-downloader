@@ -19,7 +19,7 @@ from youtube_smart_downloader.limits import (
     subtitle_failure,
 )
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
-from youtube_smart_downloader.storage import archive_clip, archive_video
+from youtube_smart_downloader.storage import archive_video
 
 IDS = ("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
 LINKS = [f"https://www.youtube.com/watch?v={video_id}" for video_id in IDS]
@@ -252,7 +252,7 @@ def test_archived_entries_of_a_queue_need_no_requests(job: Job, tmp_path: Path) 
 
 
 def test_only_the_archived_fragment_is_skipped(job: Job, tmp_path: Path) -> None:
-    archive_clip(tmp_path, IDS[0], TimeRange(1, 4))
+    archive_video(tmp_path, IDS[0], TimeRange(1, 4))
     requests = [DownloadRequest(LINKS[0], TimeRange(1, 4)), DownloadRequest(LINKS[0])]
     report = job.engine.download(requests, tmp_path, False, PREFS)
     assert len(report["archived"]) == len(report["downloaded"]) == 1

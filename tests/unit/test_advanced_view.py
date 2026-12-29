@@ -165,10 +165,13 @@ def test_summary_explains_incomplete_results() -> None:
     ]
 
 
-def test_summary_of_only_subtitles_counts_the_files_already_in_the_folder() -> None:
-    text = session_summary(report(content="subtitles", existing=["b"], incomplete=["a: es"]))
+def test_summary_of_only_subtitles_counts_the_archive_and_the_folder() -> None:
+    text = session_summary(
+        report(content="subtitles", archived=["c"], existing=["b"], incomplete=["a: es"])
+    )
     assert text.splitlines()[:2] == [
-        "Completed: 1 downloaded; 1 already in the folder; 0 skipped; 0 errors.",
+        "Completed: 1 downloaded; 1 already archived; 1 already in the folder; "
+        "0 skipped; 0 errors.",
         "Downloaded without some subtitles: 1.",
     ]
 

@@ -85,9 +85,10 @@ If YouTube does not deliver a subtitle, the video is saved without it, the log a
 
 Select **Subtitles only** in **What to download** and at least one subtitle language. Each available language is saved as `Title [id].es-419.srt`: the same name as the video, plus the label of the subtitle. In a fragment, the text is clipped and starts at zero.
 
-- **A file that already exists** is not changed or requested again. To replace it, for example because it is automatic, move it first.
+- **A file that already exists** is not changed or requested again.
 - **If a language fails**, the others are saved. The log and the report say which one failed and why. Repeat the download to request only what is missing.
-- **The record of downloaded videos** is not used or changed: you can get the subtitles of a video that you already have, and download the video later. Repeating a list inspects every video again.
+- **The record of the downloaded subtitles** is separate from the ones of the videos and the audio: you can get the subtitles of a video that you already have, and download the video later. It works by language, so adding one only downloads that one, and a file that you moved or deleted is not downloaded again. Automatic subtitles are recorded too. To replace a file, see [Download something again](#download-something-again).
+- **Repeating a list** does not ask YouTube for the videos whose selected languages are all recorded. A file that was in the folder without a record, for example from an earlier version, is respected but not recorded, so its video is inspected every time.
 
 To add the files to a video, use a tool such as [MediaTrack Forge](https://github.com/ipeidro-source/media-track-forge).
 
@@ -112,7 +113,7 @@ To add the files to a video, use a tool such as [MediaTrack Forge](https://githu
 YouTube limits how much can be requested in a short time, and does not publish how much. When it rejects a request, the application waits and tries again once:
 
 - **A subtitle:** if it is rejected again, the video is saved without it. With **Subtitles only**, the list stops if YouTube does not deliver any subtitle of a video.
-- **A video, or its audio:** if it is rejected again, the list stops, because the others would fail too. Repeat the same list later, with the same folder and options: the videos already downloaded are skipped without asking YouTube again. With **Subtitles only**, each video is inspected again, but the files already saved are not requested.
+- **A video, or its audio:** if it is rejected again, the list stops, because the others would fail too. Repeat the same list later, with the same folder and options: the videos already downloaded are skipped without asking YouTube again.
 
 If it happens often, use longer waits. A block can last an hour or more.
 
@@ -129,7 +130,7 @@ It does not hide your IP address, it is not a VPN and it does not make you anony
 
 **Download** saves the preferences and starts. **Cancel** stops the work and keeps what is already finished; repeating the same download with the same folder and options continues where possible. One download runs at a time, and the videos of a list one after another. If one fails, the next ones continue, except when [YouTube is rejecting every request](#limits-of-youtube).
 
-At the end, a summary counts the downloaded, already archived, skipped and failed videos, and the ones with missing subtitles or not processed. With **Subtitles only**, it counts the videos whose files were already in the folder instead of the archived ones; with **Audio only**, it counts both. In the destination folder:
+At the end, a summary counts the downloaded, already archived, skipped and failed videos, and the ones with missing subtitles or not processed. With **Audio only** and **Subtitles only**, it also counts the videos whose files were already in the folder without a record. In the destination folder:
 
 | File | Content |
 | --- | --- |
@@ -137,17 +138,27 @@ At the end, a summary counts the downloaded, already archived, skipped and faile
 | `Title [id].es.m4a`, `Title [id].es.opus` | The audio of a language, only with **Audio only** |
 | `Title [id].es.srt` | A subtitle, only with **Subtitles only** |
 | `download-reports/` | One report for each session, with the date and time of its start in the name: tracks included, missing languages and errors |
-| `.ytsd-archive.txt`, `.ytsd-clips.txt` | Videos and fragments already downloaded to this folder |
+| `.ytsd-video.txt` | Videos and fragments already downloaded to this folder |
 | `.ytsd-audio.txt` | Audio already downloaded to this folder with **Audio only**, by language |
+| `.ytsd-subtitles.txt` | Subtitles already downloaded to this folder with **Subtitles only**, by language |
 | `.ytsd-work/` | Partial work, deleted when each video finishes |
 
 With **Create a subfolder for the source**, the results go to a folder with the name of the video, playlist or TXT file. The reports stay in `download-reports`, in the destination folder that you chose.
 
 Version 0.4.1 and earlier ones saved the reports in `.ytsd-reports/`, with a copy of the last one in `download-report.json`. The application does not use, change or delete those files any more; you can delete them if you do not need them.
 
+Version 0.4.1 and earlier ones recorded the videos in `.ytsd-archive.txt` and the fragments in `.ytsd-clips.txt`. Those records are still valid. The next time that a video or fragment is downloaded to the folder, they are joined in `.ytsd-video.txt` and the old files are deleted. If you go back to one of those versions, it does not read the new file.
+
 ### Download something again
 
-A video recorded in the archive is not downloaded again to the same folder, even if you deleted the file or changed the languages, quality or format. For another version, use a different folder. To repeat it in the same one, remove its line from the archive. Whole videos and fragments are recorded separately, and so is the audio, with one line for each language.
+What is recorded in an archive is not downloaded again to the same folder, even if you deleted the file or changed the quality or format. For a video, changing the languages makes no difference either. For another version, use a different folder. To repeat it in the same one, move or delete its file and remove its line from the archive:
+
+| Archive | Lines |
+| --- | --- |
+| `.ytsd-video.txt` | One for each whole video (`youtube abcdefghijk`) and one for each fragment, with its start and end in seconds (`youtube abcdefghijk 90-180`) |
+| `.ytsd-audio.txt`, `.ytsd-subtitles.txt` | The same, plus the language that you requested (`youtube abcdefghijk es`), with one line for each language |
+
+If the folder still has `.ytsd-archive.txt` or `.ytsd-clips.txt`, remove the line from them too, because they are also read.
 
 ## Tools
 
