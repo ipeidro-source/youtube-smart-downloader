@@ -48,7 +48,7 @@ It merges the exact commit that it checked, and never bypasses the ruleset. If t
 
 **Reports.** It tells the owner when an Issue is closed, with what is relevant; when the roadmap is finished and waits for the release; and when it is blocked. If the work takes more than one day, for example for lack of quota, it also sends a daily report.
 
-**Release.** Never automatic: only the owner creates tags and releases.
+**Release.** Never automatic: only the owner starts the Release workflow or creates tags and releases.
 
 ## 4. Language
 English for every repository artifact. Conversation with the owner may be in Spanish.
@@ -60,13 +60,13 @@ Typed (strict checker), classic and efficient, standard library first, no specul
 Run the canonical commands in `docs/development.md` locally before pushing. CI is a verification gate, not an edit-test loop. Report exactly which checks ran; never claim unexecuted validation.
 
 ## 7. Git, PRs and CI
-Conventional Commits PR titles (they become the squash commit). One cohesive commit or a few logical ones. Fill the PR template: goal, linked Issues, changes, validation, risks. Inspect the final CI run of the head commit. Never merge, except as "Roadmap agent" in section 3 allows. Never tag, release, force-push, rewrite history or touch other branches.
+Conventional Commits PR titles (they become the squash commit). One cohesive commit or a few logical ones. Fill the PR template: goal, linked Issues, changes, validation, risks. Inspect the final CI run of the head commit. Never merge, except as "Roadmap agent" in section 3 allows. Never tag, release, start the Release workflow, force-push, rewrite history or touch other branches.
 
 ## 8. Technical debt and Issues
 Every finding is fixed and validated, or recorded in an Issue (impact, priority P0–P3, acceptance criteria, source link), or explicitly discarded with a reason. Search before creating. An Issue is not authorization to implement, unless the approved roadmap says that it needs no Change (section 3).
 
 ## 9. Dependencies and releases
-New dependencies need justification. No unrequested upgrades; Dependabot PRs follow normal review. Releases only from owner-created tags; published artifacts are the ones CI tested.
+New dependencies need justification. No unrequested upgrades; Dependabot PRs follow normal review. Only the owner starts a release, with "Run workflow" on `main` or by pushing a tag; published artifacts are the ones CI tested.
 
 ## 10. Security and privacy
 Apply this policy to private and public repositories alike. Publish only the minimum technical information needed for reproducibility, maintenance and review.
