@@ -16,7 +16,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader.core import SUBTITLES, Preferences
+from youtube_smart_downloader.core import AUDIO, SUBTITLES, Preferences
 from youtube_smart_downloader.engine import Cancelled, DownloadEngine
 from youtube_smart_downloader.media_parts import PartLost
 from youtube_smart_downloader.requests import DownloadRequest, TimeRange
@@ -133,6 +133,7 @@ def media(
             if (
                 path.name
                 not in {"video.mp4", "es.m4a", "en.m4a", "es.srt", "en.srt", "hls.m3u8", "hls0.ts"}
+                | {"es.webm", "en.webm"}
                 | {"subtitle.m3u8", "part0.vtt", "part1.vtt"}
                 | {"parts.m3u8", "parts0.ts", "parts1.ts", "parts2.ts"}
                 | served_parts
@@ -1535,3 +1536,155 @@ def test_real_only_subtitles_keeps_the_text_after_a_blank_line(
     assert report["downloaded"], report["failed"]
     text = Path(report["items"][0]["subtitle_files"][0]["output"]).read_text(encoding="utf-8")
     assert text == "1\n00:00:00,160 --> 00:00:01,869\nhello world\n"
+
+
+ONLY_AUDIO = Preferences(content=AUDIO, audio_languages=("es", "en"))
+
+
+def add_opus(media: Media, folder: Path, *, only: bool = False) -> None:
+    """Offer each language also, or only, in Opus with a higher bitrate and its own labels."""
+    formats = media[0]["formats"]
+    for audio in formats[1:]:
+        name = audio["format_id"]
+        command = ["ffmpeg", "-v", "error", "-i", f"{name}.m4a", "-c:a", "libopus"]
+        command += ["-metadata", "title=Source", "-metadata:s:a:0", "title=Source track"]
+        subprocess.run(
+            [*command, f"{name}.webm"], cwd=folder, check=True, capture_output=True, timeout=30
+        )
+        opus = {"format_id": f"{name}-opus", "acodec": "opus", "ext": "webm", "abr": 160}
+        formats.append({**audio, **opus, "url": audio["url"].replace(".m4a", ".webm")})
+    if only:
+        del formats[1:3]
+
+
+def audio_outputs(report: Any) -> list[Path]:
+    return [Path(x["output"]) for x in report["items"][0]["audio_files"]]
+
+
+def assert_audio(path: Path, language: str, codec: str, duration: float) -> None:
+    data = probe(path)
+    (stream,) = data["streams"]
+    assert stream["codec_type"] == "audio" and stream["codec_name"] == codec
+    assert stream["tags"]["language"] == {"es": "spa", "en": "eng"}[language]
+    assert "title" not in {**stream["tags"], **data["format"].get("tags", {})}
+    assert abs(float(data["format"]["duration"]) - duration) < 0.3
+    command = ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "8000"]
+    pcm = subprocess.run(
+        [*command, "-f", "s16le", "-"], check=True, capture_output=True, timeout=15
+    ).stdout
+    samples = array("h", pcm)[2000:6000]
+    frequency = sum(a <= 0 < b for a, b in pairwise(samples)) / (len(samples) / 8000)
+    assert abs(frequency - {"es": 440, "en": 880}[language]) < 10
+
+
+@pytest.mark.parametrize("time_range", [None, TimeRange(1, 3)])
+@pytest.mark.parametrize("only_opus", [False, True])
+def test_real_only_audio_saves_one_file_for_each_language(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    tmp_path: Path,
+    only_opus: bool,
+    time_range: TimeRange | None,
+) -> None:
+    add_opus(media, tmp_path, only=only_opus)
+    report = local_engine(monkeypatch, media).download(
+        DownloadRequest(URL, time_range), tmp_path / "audio", False, ONLY_AUDIO
+    )
+    assert report["downloaded"] and not report["incomplete"], report
+    suffix, source, codec = ("opus", "webm", "opus") if only_opus else ("m4a", "m4a", "aac")
+    assert {name for name, _start in media[2]} == {f"es.{source}", f"en.{source}"}
+    name = "Local sample [1-3s]" if time_range else "Local sample"
+    for language, path in zip(("es", "en"), audio_outputs(report), strict=True):
+        assert path.name == f"{name} [abcdefghijk].{language}.{suffix}"
+        assert_audio(path, language, codec, 2 if time_range else 3)
+    assert not list((Path(report["directory"]) / ".ytsd-work").iterdir())
+
+
+@pytest.mark.parametrize("video_first", [False, True])
+def test_real_audio_and_video_do_not_prevent_each_other(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, video_first: bool
+) -> None:
+    video = Preferences(audio_languages=("es",))
+    order = (video, ONLY_AUDIO) if video_first else (ONLY_AUDIO, video)
+    for prefs in order:
+        media[2].clear()
+        report = local_engine(monkeypatch, media).download(URL, tmp_path / "both", False, prefs)
+        assert report["downloaded"], report
+        assert bool(requests_of(media, "video.mp4")) == (prefs is video)
+    folder = Path(report["directory"])
+    assert len([*folder.glob("*.m4a")]) == 2 and len([*folder.glob("*.mkv")]) == 1
+    media[2].clear()
+    for prefs in order:
+        report = local_engine(monkeypatch, media).download(URL, tmp_path / "both", False, prefs)
+        assert report["archived"] and not media[2]
+
+
+def test_real_only_audio_keeps_the_others_and_continues_the_partial_one(
+    monkeypatch: pytest.MonkeyPatch, media: Media, stalled_files: set[str], tmp_path: Path
+) -> None:
+    # Partial work of the video.
+    cancel_download(monkeypatch, media, stalled_files, tmp_path / "output")
+    stalled_files.add("en.m4a")
+    engine = local_engine(monkeypatch, media, small_reads=True)
+    work = tmp_path / "output/Local sample/.ytsd-work"
+
+    def cancel_after_data(step: int, _total: int, percentage: str) -> None:
+        if step == 2 and float(percentage.rstrip("%")) >= 30:
+            engine.cancel()
+
+    engine.progress = cancel_after_data
+    with pytest.raises(Cancelled):
+        engine.download(URL, tmp_path / "output", False, ONLY_AUDIO)
+    stalled_files.clear()
+    (partial,) = work.glob("*/abcdefghijk.m4a.part")
+    received = partial.stat().st_size
+    assert received
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(URL, tmp_path / "output", False, ONLY_AUDIO)
+    assert report["downloaded"], report
+    assert media[2] == [("en.m4a", received)]
+    assert_audio(Path(report["directory"]) / "Local sample [abcdefghijk].en.m4a", "en", "aac", 3)
+    assert list(work.glob("*/*.mp4.part")), "The partial video must be kept"
+
+
+@pytest.mark.usefixtures("no_retry_wait")
+@pytest.mark.parametrize("kind", ["hls", "dash"])
+@pytest.mark.parametrize("time_range", [None, CLIP])
+def test_real_only_audio_with_a_lost_part_saves_the_other_language(
+    monkeypatch: pytest.MonkeyPatch,
+    media: Media,
+    missing_files: dict[str, int],
+    tmp_path: Path,
+    kind: str,
+    time_range: TimeRange | None,
+) -> None:
+    lost = use_parts(media, tmp_path, kind, "es")
+    missing_files[lost] = ALWAYS
+    source = DownloadRequest(URL, time_range)
+    engine = local_engine(monkeypatch, media)
+    report = engine.download(source, tmp_path / "output", False, ONLY_AUDIO)
+    assert report["downloaded"] and "a part of the audio" in report["incomplete"][0], report
+    assert "://" not in report["incomplete"][0] and str(tmp_path) not in report["incomplete"][0]
+    assert not list(Path(report["directory"]).glob("*.es.*"))
+
+    missing_files.clear()
+    media[2].clear()
+    report = local_engine(monkeypatch, media).download(
+        source, tmp_path / "output", False, ONLY_AUDIO
+    )
+    assert report["downloaded"], report
+    assert not requests_of(media, "en.m4a") and not requests_of(media, "video.mp4")
+    output = Path(report["items"][0]["audio_files"][0]["output"])
+    assert_audio(output, "es", "aac", time_range.duration(3) if time_range else 3)
+
+
+def test_real_only_audio_with_a_temporary_limit(
+    monkeypatch: pytest.MonkeyPatch, media: Media, limited_files: dict[str, int], tmp_path: Path
+) -> None:
+    limited_files["es.m4a"] = 1
+    engine = local_engine(monkeypatch, media)
+    wait = Mock()
+    monkeypatch.setattr(engine, "_wait", wait)
+    report = engine.download(URL, tmp_path / "limit", False, ONLY_AUDIO)
+    assert report["downloaded"] and not report["incomplete"], report
+    assert wait.call_count == 1 and requests_of(media, "es.m4a") == 2

@@ -100,6 +100,35 @@ def archive_clip(directory: Path, video_id: str, time_range: TimeRange) -> None:
     atomic_text(directory / ".ytsd-clips.txt", "\n".join(sorted(archive)) + "\n")
 
 
+def _read_audio_archive(directory: Path) -> set[str]:
+    try:
+        return set((directory / ".ytsd-audio.txt").read_text(encoding="utf-8").splitlines())
+    except FileNotFoundError:
+        return set()
+
+
+def _audio_key(video_id: str, time_range: TimeRange | None, language: str) -> str:
+    identity = clip_key(video_id, time_range) if time_range else "youtube " + video_id
+    return f"{identity} {language}"
+
+
+def archive_audio(
+    directory: Path, video_id: str, time_range: TimeRange | None, languages: tuple[str, ...]
+) -> None:
+    """Record the audio of a video, or of a part of it, for the languages as requested."""
+    archive = _read_audio_archive(directory)
+    archive.update(_audio_key(video_id, time_range, language) for language in languages)
+    atomic_text(directory / ".ytsd-audio.txt", "\n".join(sorted(archive)) + "\n")
+
+
+def archived_audio(
+    directory: Path, video_id: str, time_range: TimeRange | None, languages: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Return the requested languages whose audio was already obtained in the directory."""
+    archive = _read_audio_archive(directory)
+    return tuple(x for x in languages if _audio_key(video_id, time_range, x) in archive)
+
+
 def is_archived(directory: Path, video_id: str, time_range: TimeRange | None) -> bool:
     """Tell whether the video, or that part of it, was already downloaded to the directory."""
     if time_range:

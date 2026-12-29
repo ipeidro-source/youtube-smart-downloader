@@ -22,6 +22,7 @@ from .about import AboutWindow
 from .advanced_view import AdvancedSettings, AdvancedWindow
 from .core import (
     ADVANCED_SETTINGS_LABEL,
+    AUDIO,
     AUTOMATIC_SUBTITLES_LABEL,
     CONTENT_LABELS,
     LANGUAGES,
@@ -108,13 +109,22 @@ def age_text(age: timedelta) -> str:
     return f"{count} {unit}{'' if count == 1 else 's'}"
 
 
+def _parts(report: DownloadReport) -> str:
+    """Name what an incomplete result lacks."""
+    return "audio languages" if report["content"] == AUDIO else "subtitles"
+
+
 def session_summary(report: DownloadReport) -> str:
     """Count the results of a session and explain the ones that are not complete."""
-    # The archive only has videos; the subtitles are looked for in the folder.
-    skipped = (
-        f"{len(report['existing'])} already in the folder"
-        if report["content"] == SUBTITLES
-        else f"{len(report['archived'])} already archived"
+    content = report["content"]
+    # The subtitles have no archive, and an existing file of a video is an error.
+    skipped = "; ".join(
+        text
+        for text, applies in (
+            (f"{len(report['archived'])} already archived", content != SUBTITLES),
+            (f"{len(report['existing'])} already in the folder", content != VIDEO),
+        )
+        if applies
     )
     lines = [
         f"{'Stopped' if report['not_processed'] else 'Completed'}: "
@@ -123,7 +133,7 @@ def session_summary(report: DownloadReport) -> str:
         f"{len(report['omitted'])} skipped; {len(report['failed'])} errors."
     ]
     if report["incomplete"]:
-        lines.append(f"Downloaded without some subtitles: {len(report['incomplete'])}.")
+        lines.append(f"Downloaded without some {_parts(report)}: {len(report['incomplete'])}.")
     if report["not_processed"]:
         lines.append(f"Not processed: {len(report['not_processed'])}.")
     if report["error"]:
@@ -262,8 +272,15 @@ class App(ctk.CTk):
             main, text="Create a subfolder for the source", variable=self.subfolder, height=24
         ).pack(anchor="w", pady=6)
         disabled_text = ctk.ThemeManager.theme["CTkCheckBox"]["text_color_disabled"]
-        # Controls, with their labels, that only apply when the video is downloaded.
+        # Controls, with their labels, and what to download for each group to have an effect.
         self.video_controls: list[Any] = []
+        self.audio_controls: list[Any] = []
+        self.subtitle_controls: list[Any] = []
+        self.content_controls = (
+            (self.video_controls, {VIDEO}),
+            (self.audio_controls, {VIDEO, AUDIO}),
+            (self.subtitle_controls, {VIDEO, SUBTITLES}),
+        )
         tracks = ctk.CTkFrame(main, fg_color="transparent")
         tracks.pack(fill="x", pady=(0, 6))
         tracks.grid_columnconfigure((0, 1), weight=1, uniform="tracks")
@@ -271,6 +288,7 @@ class App(ctk.CTk):
             (True, 0, "Audio languages"),
             (False, 1, "Subtitle languages"),
         ):
+            controls = self.audio_controls if audio else self.subtitle_controls
             panel = ctk.CTkFrame(tracks)
             panel.grid(row=0, column=column, sticky="nsew", padx=(0, 5) if audio else (5, 0))
             heading = ctk.CTkLabel(
@@ -307,8 +325,7 @@ class App(ctk.CTk):
                 selectforeground="white",
             )
             listing.pack(fill="x", padx=8)
-            if audio:
-                self.video_controls += [heading, picker, listing]
+            controls += [heading, picker, listing]
             actions = ctk.CTkFrame(panel, fg_color="transparent")
             actions.pack(fill="x", padx=8, pady=5)
             for label, callback, width in (
@@ -320,8 +337,7 @@ class App(ctk.CTk):
                     actions, text=label, command=callback, width=width, height=25
                 )
                 button.pack(side="left", padx=(0, 5))
-                if audio:
-                    self.video_controls.append(button)
+                controls.append(button)
             if audio:
                 self.language_menu = picker
                 self.audio_list = listing
@@ -341,12 +357,14 @@ class App(ctk.CTk):
             else:
                 self.subtitle_menu = picker
                 self.subtitle_list = listing
-                ctk.CTkCheckBox(
+                automatic = ctk.CTkCheckBox(
                     panel,
                     text=AUTOMATIC_SUBTITLES_LABEL,
                     variable=self.automatic_subtitles,
                     height=24,
-                ).pack(anchor="w", padx=8, pady=(0, 2))
+                )
+                automatic.pack(anchor="w", padx=8, pady=(0, 2))
+                controls.append(automatic)
         self._render_tracks()
         options = ctk.CTkFrame(main, fg_color="transparent")
         options.pack(fill="x", pady=(0, 8))
@@ -774,14 +792,20 @@ class App(ctk.CTk):
         """Apply what to download to the next one, and disable what does not affect it."""
         content = next(key for key, name in CONTENT_LABELS.items() if name == label)
         self.content.set(content)
-        enabled = content == VIDEO
+        for controls, contents in self.content_controls:
+            self._enable_controls(controls, content in contents)
+
+    @staticmethod
+    def _enable_controls(controls: list[Any], enabled: bool) -> None:
         theme = ctk.ThemeManager.theme
         # CustomTkinter only dims the text, so a disabled button would look like the others.
         gray = theme["CTkSegmentedButton"]["fg_color"]
-        for control in self.video_controls:
+        for control in controls:
             control.configure(state="normal" if enabled else "disabled")
             if isinstance(control, ctk.CTkButton):
                 control.configure(fg_color=theme["CTkButton"]["fg_color"] if enabled else gray)
+            elif isinstance(control, ctk.CTkCheckBox):
+                control.configure(fg_color=theme["CTkCheckBox"]["fg_color"] if enabled else gray)
             elif isinstance(control, ctk.CTkOptionMenu):
                 colors = theme["CTkOptionMenu"]
                 control.configure(
@@ -1186,7 +1210,7 @@ class App(ctk.CTk):
                         if report["not_processed"]
                         else "Finished with errors"
                         if report["failed"]
-                        else "Finished; some subtitles are missing"
+                        else f"Finished; some {_parts(report)} are missing"
                         if report["incomplete"]
                         else "Finished"
                     )
@@ -1285,11 +1309,13 @@ def main() -> None:
             assert app.start_entry.cget("state") == "disabled"
             shown = (app.audio_list.get(0, "end"), app.quality_menu.get(), app.container_menu.get())
             assert app.content.get() == VIDEO and shown[0]
-            for content, control_state in ((SUBTITLES, "disabled"), (VIDEO, "normal")):
+            for content in (SUBTITLES, AUDIO, VIDEO):
                 app._content_changed(CONTENT_LABELS[content])
                 assert app.content.get() == content
-                assert all(str(x.cget("state")) == control_state for x in app.video_controls)
-                assert app.subtitle_menu.cget("state") == "normal"
+                for controls, contents in app.content_controls:
+                    control_state = "normal" if content in contents else "disabled"
+                    assert controls
+                    assert all(str(x.cget("state")) == control_state for x in controls)
                 assert shown == (
                     app.audio_list.get(0, "end"),
                     app.quality_menu.get(),

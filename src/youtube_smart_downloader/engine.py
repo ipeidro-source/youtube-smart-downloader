@@ -18,6 +18,7 @@ from typing import Any, TypeVar
 
 from .core import (
     ADVANCED_SETTINGS_LABEL,
+    AUDIO,
     CONTENT_LABELS,
     FRAGMENT_RETRY_ARGS,
     IMPERSONATION_LABEL,
@@ -26,13 +27,16 @@ from .core import (
     SUBTITLES,
     VIDEO,
     AudioChoice,
+    AudioFile,
     Preferences,
     TrackPlan,
+    audio_args,
     describe_format,
     download_args,
     missing_audio_reason,
     missing_subtitles_reason,
     player_challenge_failed,
+    resolve_audio_files,
     resolve_subtitles,
     resolve_tracks,
     safe_name,
@@ -58,8 +62,10 @@ from .processes import ProcessRunner
 from .requests import DownloadRequest, TimeRange
 from .storage import (
     DownloadReport,
+    archive_audio,
     archive_clip,
     archive_video,
+    archived_audio,
     atomic_text,
     is_archived,
     publish_file,
@@ -77,6 +83,10 @@ _PART_REJECTED = re.compile(_RANGE_REJECTED.pattern + r"\. Retrying fragment (\d
 
 # File of the work folder that marks a range whose download did not finish successfully.
 _UNFINISHED_RANGE = "range.unfinished"
+
+# Accepted difference with the expected duration: the greater of both.
+_DURATION_TOLERANCE_SECONDS = 2
+_DURATION_TOLERANCE_RATIO = 0.05
 
 # Fields of the inspected metadata that a download must not receive: the results of another
 # one, and the page of the video, which yt-dlp would extract again after a failure.
@@ -107,6 +117,23 @@ class _ConversionFailed(RuntimeError):
 def _media_snapshot(metadata: dict[str, Any]) -> dict[str, Any]:
     """Return the inspected metadata without the fields that a download must not receive."""
     return {key: value for key, value in metadata.items() if key not in _EXCLUDED_METADATA}
+
+
+def _audio_identity(track: dict[str, Any]) -> dict[str, Any]:
+    """Return what distinguishes an audio format, so that its partial work is not mixed."""
+    keys = ("format_id", "language", "format_note", "acodec", "asr", "audio_channels")
+    return {key: track.get(key) for key in keys}
+
+
+def _check_duration(duration: float, expected: float | None, *, clip: bool) -> None:
+    """Raise RuntimeError if a file is too short or, in a fragment, also too long."""
+    if not expected:
+        return
+    tolerance = max(_DURATION_TOLERANCE_SECONDS, expected * _DURATION_TOLERANCE_RATIO)
+    if duration < expected - tolerance:
+        raise RuntimeError("The final file appears incomplete (shorter than expected)")
+    if clip and duration > expected + tolerance:
+        raise RuntimeError("The final fragment is longer than expected")
 
 
 def _subtitle_origin(subtitle: dict[str, Any]) -> str:
@@ -411,14 +438,8 @@ class DownloadEngine:
             raise ValueError("Playlist entry has no valid link")
         return "https://www.youtube.com/watch?v=" + vid
 
-    def _verify_media(
-        self,
-        path: Path,
-        expected_duration: float | None,
-        *,
-        clip: bool = False,
-        plan: TrackPlan | None = None,
-    ) -> None:
+    def _probe(self, path: Path) -> dict[str, Any]:
+        """Return the streams and the container of a finished file."""
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("No final media file was produced")
         output = self.runner.run(
@@ -434,7 +455,18 @@ class DownloadEngine:
             ],
             capture_all=True,
         )
-        data = json.loads(output)
+        data: dict[str, Any] = json.loads(output)
+        return data
+
+    def _verify_media(
+        self,
+        path: Path,
+        expected_duration: float | None,
+        *,
+        clip: bool = False,
+        plan: TrackPlan | None = None,
+    ) -> None:
+        data = self._probe(path)
         kinds = [stream.get("codec_type") for stream in data.get("streams", [])]
         container = data.get("format", {})
         duration = float(container.get("duration") or 0)
@@ -479,25 +511,47 @@ class DownloadEngine:
                 and any(x.get("disposition", {}).get("default") for x in subs)
             ):
                 raise RuntimeError("Subtitles must be disabled by default")
-        if expected_duration and duration < expected_duration - max(2, expected_duration * 0.05):
-            raise RuntimeError("The final file appears incomplete (shorter than expected)")
-        if (
-            clip
-            and expected_duration
-            and duration > expected_duration + max(2, expected_duration * 0.05)
-        ):
-            raise RuntimeError("The final fragment is longer than expected")
+        _check_duration(duration, expected_duration, clip=clip)
 
-    def _report_archived(self, report: DownloadReport, item: dict[str, Any], title: str) -> None:
+    def _verify_audio(
+        self, path: Path, file: AudioFile, expected_duration: float | None, *, clip: bool
+    ) -> None:
+        """Raise RuntimeError if a finished audio file is not the expected one."""
+        data = self._probe(path)
+        streams = data.get("streams", [])
+        if len(streams) != 1 or streams[0].get("codec_type") != "audio":
+            raise RuntimeError("The final file must contain only one audio track")
+        codec, container = ("aac", "m4a") if file.extension == "m4a" else ("opus", "ogg")
+        if streams[0].get("codec_name") != codec:
+            raise RuntimeError("The final file has the wrong audio codec")
+        details = data.get("format", {})
+        if container not in str(details.get("format_name", "")).split(","):
+            raise RuntimeError("The final file has the wrong container")
+        language = streams[0].get("tags", {}).get("language", "und")
+        if language != container_language(file.language):
+            raise RuntimeError("Incorrect container language tag")
+        duration = float(details.get("duration") or 0)
+        if duration <= 0:
+            raise RuntimeError("The final file has no duration")
+        _check_duration(duration, expected_duration, clip=clip)
+
+    def _report_archived(
+        self,
+        report: DownloadReport,
+        item: dict[str, Any],
+        title: str,
+        note: str = "track selection and format are not rechecked",
+    ) -> None:
         item.update(status="archived", reason="Already recorded in this folder's archive")
         report["archived"].append(title)
-        self.status(f"Already archived: {title} (track selection and format are not rechecked)")
+        self.status(f"Already archived: {title} ({note})")
 
     def _skip_archived(
         self,
         entry: dict[str, Any],
         video_url: str,
         directory: Path,
+        prefs: Preferences,
         report: DownloadReport,
         time_range: TimeRange | None,
     ) -> bool:
@@ -506,7 +560,14 @@ class DownloadEngine:
             video_id = classify_url(video_url).video_id
         except ValueError:
             return False
-        if not video_id or not is_archived(directory, video_id, time_range):
+        if not video_id:
+            return False
+        requested = prefs.requested_audio
+        if prefs.content == AUDIO:
+            archived = archived_audio(directory, video_id, time_range, requested) == requested
+        else:
+            archived = is_archived(directory, video_id, time_range)
+        if not archived:
             return False
         title = str(entry.get("title") or video_id)
         item: dict[str, Any] = {"url": video_url, "id": video_id, "title": title}
@@ -514,7 +575,10 @@ class DownloadEngine:
             item["time_range"] = {"start": time_range.start, "end": time_range.end}
             title += f" [{time_range.key}s]"
         report["items"].append(item)
-        self._report_archived(report, item, title)
+        if prefs.content == AUDIO:
+            self._report_archived_audio(report, item, title, requested)
+        else:
+            self._report_archived(report, item, title)
         return True
 
     def _download_one(
@@ -528,8 +592,8 @@ class DownloadEngine:
         total: int,
         time_range: TimeRange | None = None,
     ) -> None:
-        only_subtitles = prefs.content == SUBTITLES
-        inspection = {"check_formats": False} if only_subtitles else {}
+        # The check of the formats would request a part of the video.
+        inspection = {} if prefs.content == VIDEO else {"check_formats": False}
         metadata = self._retry_blocked(lambda: self._metadata(video_url, **inspection))
         video_id = str(metadata.get("id") or "")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id):
@@ -548,9 +612,24 @@ class DownloadEngine:
         duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else None
         if time_range:
             duration = time_range.duration(duration)
-        if only_subtitles:
-            prefix = f"{index:03d} - " if index is not None else ""
-            stem = f"{prefix}{file_title} [{video_id}]"
+        prefix = f"{index:03d} - " if index is not None else ""
+        stem = f"{prefix}{file_title} [{video_id}]"
+        if prefs.content == AUDIO:
+            self._download_audio_files(
+                metadata,
+                title,
+                directory,
+                stem,
+                prefs,
+                report,
+                item,
+                number,
+                total,
+                time_range,
+                duration,
+            )
+            return
+        if prefs.content == SUBTITLES:
             self._download_subtitle_files(
                 metadata, title, directory, stem, prefs, report, item, time_range, duration
             )
@@ -636,24 +715,11 @@ class DownloadEngine:
                 for a in plan.audios
             ],
         )
-        identity = {
-            key: selected_audio.get(key)
-            for key in ("format_id", "language", "format_note", "acodec", "asr", "audio_channels")
-        }
+        identity = _audio_identity(selected_audio)
         if explicit_tracks:
             identity = {
                 "audios": [
-                    {
-                        key: next(f for f in formats if f.get("format_id") == a.format_id).get(key)
-                        for key in (
-                            "format_id",
-                            "language",
-                            "format_note",
-                            "acodec",
-                            "asr",
-                            "audio_channels",
-                        )
-                    }
+                    _audio_identity(next(f for f in formats if f.get("format_id") == a.format_id))
                     for a in plan.audios
                 ],
                 "subtitles": [(x["language"], x["source"]) for x in plan.subtitles],
@@ -744,8 +810,7 @@ class DownloadEngine:
                 )
         self._verify_media(staged, duration, **verification)
         self.runner.check_cancelled()
-        prefix = f"{index:03d} - " if index is not None else ""
-        destination = directory / f"{prefix}{file_title} [{video_id}].{plan.container}"
+        destination = directory / f"{stem}.{plan.container}"
         if destination.exists():
             raise FileExistsError(
                 f"{destination.name} already exists; review or move it before retrying"
@@ -777,6 +842,278 @@ class DownloadEngine:
             shutil.rmtree(workdir)
         except OSError as exc:
             self.status(f"Download complete; could not clean temporary files: {exc}")
+
+    def _report_archived_audio(
+        self, report: DownloadReport, item: dict[str, Any], title: str, requested: tuple[str, ...]
+    ) -> None:
+        item.update(
+            requested_audio=list(requested),
+            audio_files=[{"requested": [x], "status": "archived"} for x in requested],
+        )
+        self._report_archived(report, item, title, f"audio: {', '.join(requested)}")
+
+    def _download_audio_files(
+        self,
+        metadata: dict[str, Any],
+        title: str,
+        directory: Path,
+        stem: str,
+        prefs: Preferences,
+        report: DownloadReport,
+        item: dict[str, Any],
+        number: int,
+        total: int,
+        time_range: TimeRange | None,
+        duration: float | None,
+    ) -> None:
+        """Save each selected audio language of a video as a file, without its video."""
+        video_id = str(item["id"])
+        requested = prefs.requested_audio
+        archived = archived_audio(directory, video_id, time_range, requested)
+        if archived == requested:
+            self._report_archived_audio(report, item, title, requested)
+            return
+        if metadata.get("is_live"):
+            raise ValueError("Wait for the live stream to finish before downloading")
+        formats = metadata.get("formats") or []
+        files, missing = resolve_audio_files(formats, requested)
+        # The audio that was already obtained is not missing, although the video lost it.
+        unavailable = {x: reason for x, reason in missing.items() if x not in archived}
+        original = select_audio(formats, "original", only_audio=True)
+        fallback = not files and not archived and prefs.missing == "fallback"
+        if fallback:
+            files, _missing = resolve_audio_files(formats, ("original",))
+            fallback = bool(files)
+            archived = archived_audio(directory, video_id, time_range, ("original",))
+        results: list[dict[str, Any]] = []
+        for file in files:
+            details = describe_format(file.track, audio=True)
+            results.append(
+                {
+                    "requested": list(file.requests),
+                    "language": file.language or "unknown",
+                    "verified": file.choice.verified and not fallback,
+                    "evidence": file.choice.reason,
+                    "status": "not_processed",
+                    **{key: details[key] for key in ("codec", "codec_name", "bitrate_kbps")},
+                }
+            )
+        item.update(
+            requested_audio=list(requested),
+            missing_audio=list(unavailable),
+            original_audio={"language": original.detected_language, "verified": original.verified},
+            fallback=fallback,
+            # The same dictionaries, so the report also has the results of a cancelled video.
+            audio_files=[
+                *results,
+                *(
+                    {"requested": [x], "status": "archived"}
+                    for x in missing
+                    if x not in unavailable
+                ),
+                *(
+                    {"requested": [x], "status": "unavailable", "reason": reason}
+                    for x, reason in unavailable.items()
+                ),
+            ],
+        )
+        evidence = "verified" if original.verified else "unverified extractor preference"
+        self.status(
+            f"Original/default audio: {original.detected_language} ({evidence})"
+            if original.format_id
+            else f"Original/default audio: {original.reason}"
+        )
+        if unavailable:
+            details_text = ", ".join(f"{x} ({reason})" for x, reason in unavailable.items())
+            self.status(f"WARNING: {title}: unavailable audio: {details_text}")
+        if not files and not archived:
+            reason = missing_audio_reason(formats, requested, only_audio=True)
+            item.update(status="omitted", reason=reason)
+            report["omitted"].append(f"{title}: {reason}")
+            self.status(f"Skipped: {title}: {reason}")
+            return
+        self.status(f"Downloading only the audio: {title}")
+        # Each file is a step of the progress, so the next one never moves the bar back.
+        steps = total * max(1, len(files))
+        for step, (file, result) in enumerate(
+            zip(files, results, strict=True), (number - 1) * len(files) + 1
+        ):
+            language = result["language"]
+            # The archive has the requests, not the tracks: another one could have given this file
+            # for the first time, because the video can offer new tracks.
+            if set(file.requests) <= set(archived):
+                result["status"] = "archived"
+                self.status(f"Already archived: {title}: {language}")
+            else:
+                label = f".{safe_name(file.language)}" if file.language else ""
+                destination = directory / f"{stem}{label}.{file.extension}"
+                self.status(
+                    f"Audio: {language} ({result['codec_name']}, "
+                    f"{result['bitrate_kbps'] or 'unknown'} kbps)"
+                )
+                self._save_audio(
+                    metadata, file, destination, title, result, step, steps, time_range, duration
+                )
+            self.progress(step, steps, "100%")
+        self._report_audio_result(report, item, title, results)
+
+    def _save_audio(
+        self,
+        metadata: dict[str, Any],
+        file: AudioFile,
+        destination: Path,
+        title: str,
+        result: dict[str, Any],
+        step: int,
+        steps: int,
+        time_range: TimeRange | None,
+        duration: float | None,
+    ) -> None:
+        """Download, publish and archive one audio file, and write what happened in its result.
+
+        A failure only affects this file. Raise YouTubeBlocked if YouTube rejects every request.
+        """
+        if destination.exists():
+            self._report_existing_file(result, destination)
+            return
+        video_id = str(metadata["id"])
+        # The first element distinguishes this work from the one of a video.
+        identity = [AUDIO, _audio_identity(file.track), time_range.key if time_range else ""]
+        profile = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:12]
+        workdir = destination.parent / ".ytsd-work" / f"{video_id}-{profile}"
+        try:
+            staged = self._prepare_audio(metadata, file, workdir, step, steps, time_range, duration)
+            self.runner.check_cancelled()
+            publish_file(staged, destination)
+        except YouTubeBlocked as exc:
+            result.update(status="failed", reason=exc.reason)
+            raise
+        except FileExistsError:
+            # It appeared after the check.
+            self._report_existing_file(result, destination)
+        except (OSError, RuntimeError, ValueError) as exc:
+            if isinstance(exc, PartLost):
+                # Its message also recommends a lower quality, which does not apply here.
+                reason = f"a part of the audio could not be downloaded: {exc.cause}"
+            elif isinstance(exc, OSError):
+                # Its message would include a private path.
+                reason = f"file error: {exc.strerror or 'unknown'}"
+            else:
+                reason = str(exc)
+            result.update(status="failed", reason=reason)
+            self.status(f"WARNING: {title}: {result['language']} not saved: {reason}")
+            return
+        else:
+            result.update(status="saved", output=str(destination))
+            self._record_audio(destination.parent, video_id, time_range, file.requests)
+            self.status(f"Saved: {destination.name}")
+        try:
+            shutil.rmtree(workdir)
+        except OSError as exc:
+            self.status(f"WARNING: could not delete temporary files: {exc}")
+
+    def _record_audio(
+        self,
+        directory: Path,
+        video_id: str,
+        time_range: TimeRange | None,
+        requests: tuple[str, ...],
+    ) -> None:
+        """Archive a file already published. A failure must not present it as not saved."""
+        try:
+            archive_audio(directory, video_id, time_range, requests)
+        except OSError as exc:
+            self.status(
+                "WARNING: could not record the audio as downloaded: "
+                f"{exc.strerror or 'unknown error'}"
+            )
+
+    def _prepare_audio(
+        self,
+        metadata: dict[str, Any],
+        file: AudioFile,
+        workdir: Path,
+        step: int,
+        steps: int,
+        time_range: TimeRange | None,
+        duration: float | None,
+    ) -> Path:
+        """Return a valid file ready to publish, reusing the compatible work of an earlier try."""
+        video_id = str(metadata["id"])
+        clip = time_range is not None
+        workdir.mkdir(parents=True, exist_ok=True)
+        staged = workdir / f"{video_id}.final.{file.extension}"
+        if staged.exists() and not (workdir / _UNFINISHED_RANGE).exists():
+            try:
+                self._verify_audio(staged, file, duration, clip=clip)
+                return staged
+            except (RuntimeError, ValueError):
+                staged.unlink()
+        # Download exactly the inspected format, without a second extraction.
+        info_file = workdir / "source.info.json"
+        snapshot = {**_media_snapshot(metadata), "formats": [file.track]}
+        atomic_text(info_file, json.dumps(snapshot, ensure_ascii=False))
+        arguments = audio_args(workdir, str(file.choice.format_id), info_file, time_range)
+
+        def download_media() -> str:
+            return self._run(arguments, current=step, total=steps, workdir=workdir)
+
+        if time_range:
+            self._run_range(download_media, workdir, video_id)
+        else:
+            self._run_resuming(download_media, workdir, video_id)
+        # Also for a file that is already M4A: YouTube delivers it in fragments.
+        command = [
+            self.tools.ffmpeg,
+            "-nostdin",
+            "-y",
+            "-v",
+            "level+error",
+            "-i",
+            str(workdir / f"{video_id}.{file.track.get('ext')}"),
+            "-map",
+            "0:a:0",
+            "-c",
+            "copy",
+            "-map_metadata",
+            "-1",
+            "-map_chapters",
+            "-1",
+            "-metadata:s:a:0",
+            f"language={container_language(file.language)}",
+            *(["-t", str(duration)] if time_range and duration else []),
+            str(staged),
+        ]
+        errors = ErrorCollector(workdir)
+        try:
+            self.runner.run(command, on_line=errors.add)
+        except RuntimeError as exc:
+            raise RuntimeError(errors.explain(str(exc))) from exc
+        self._verify_audio(staged, file, duration, clip=clip)
+        return staged
+
+    @staticmethod
+    def _report_audio_result(
+        report: DownloadReport, item: dict[str, Any], title: str, results: list[dict[str, Any]]
+    ) -> None:
+        """Count the video according to the results of its files."""
+        saved = [f"{x['language']} ({x['codec_name']})" for x in results if x["status"] == "saved"]
+        failures = ", ".join(
+            f"{x['language']} ({x['reason']})" for x in results if x["status"] == "failed"
+        )
+        if saved:
+            item["status"] = "downloaded"
+            report["downloaded"].append(f"{title}: {', '.join(saved)}")
+            if failures:
+                report["incomplete"].append(f"{title}: {failures}")
+        elif failures:
+            raise RuntimeError(f"No audio was saved: {failures}")
+        elif any(x["status"] == "existing" for x in results):
+            item["status"] = "existing"
+            report["existing"].append(title)
+        else:
+            item["status"] = "archived"
+            report["archived"].append(title)
 
     def _download_subtitles(
         self, metadata: dict[str, Any], workdir: Path, subtitles: tuple[dict[str, Any], ...]
@@ -929,7 +1266,7 @@ class DownloadEngine:
             item["status"] = "existing"
             report["existing"].append(title)
 
-    def _report_existing_file(self, result: dict[str, str], destination: Path) -> None:
+    def _report_existing_file(self, result: dict[str, Any], destination: Path) -> None:
         result.update(status="existing", output=str(destination))
         self.status(f"Already in the folder, not changed: {destination.name}")
 
@@ -1233,11 +1570,13 @@ class DownloadEngine:
                 )
                 try:
                     video_url = self._video_url(entry)
-                    # The archive is only about videos.
+                    # The subtitles have no archive.
                     if (
                         index is None
-                        or prefs.content != VIDEO
-                        or not self._skip_archived(entry, video_url, directory, report, time_range)
+                        or prefs.content == SUBTITLES
+                        or not self._skip_archived(
+                            entry, video_url, directory, prefs, report, time_range
+                        )
                     ):
                         if requested and prefs.video_pause_seconds:
                             self._wait(
