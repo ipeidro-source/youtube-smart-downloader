@@ -78,6 +78,26 @@ def test_automatic_subtitles_are_opt_in_and_regions_remain_strict() -> None:
     assert plan.missing_subtitles == ("en",)
 
 
+def test_original_audio_of_a_video_by_its_preference() -> None:
+    audio = {"vcodec": "none", "language": "es", "language_preference": 10}
+    source = metadata()
+    source["formats"] = [
+        {
+            **audio,
+            "format_id": "dash",
+            "acodec": "mp4a.40.2",
+            "abr": 128,
+            "format_note": "(original)",
+        },
+        {**audio, "format_id": "direct", "acodec": "opus", "abr": 160},
+        {**audio, "format_id": "dub", "acodec": "opus", "abr": 256, "language": "en"},
+    ]
+    source["formats"][2]["language_preference"] = -1
+    plan = resolve_tracks(source, Preferences(audio_languages=("original", "es", "auto")))
+    (selected,) = plan.audios
+    assert selected.format_id == "direct" and selected.verified
+
+
 def test_fallback_only_when_no_audio_resolved() -> None:
     plan = resolve_tracks(metadata(), Preferences(audio_languages=("fr",), missing="fallback"))
     assert plan.fallback and plan.audios[0].format_id == "en"

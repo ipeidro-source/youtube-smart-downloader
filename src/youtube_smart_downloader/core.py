@@ -49,6 +49,13 @@ COMPATIBLE_AUDIO = "compatible"  # AAC first, and then the highest bitrate.
 BEST_AUDIO = "best"  # Only the highest bitrate.
 AUDIO_QUALITIES = (COMPATIBLE_AUDIO, BEST_AUDIO)
 
+# Language preference that yt-dlp gives only to the original audio.
+ORIGINAL_LANGUAGE_PREFERENCE = 10
+
+# Endings of the names of audio files that would otherwise have the name of another track.
+ORIGINAL_ENDING = "original"
+AUTOMATIC_ENDING = "automatic"
+
 
 def describe_format(track: dict[str, Any], *, audio: bool) -> dict[str, Any]:
     """Keep technical metadata and add a description without guessing from format IDs."""
@@ -250,7 +257,8 @@ def language_matches(actual: str, requested: str) -> bool:
 def _original_track(track: dict[str, Any]) -> bool:
     # Do not treat notes such as "not original" or "originality" as evidence.
     return (
-        bool(
+        track.get("language_preference") == ORIGINAL_LANGUAGE_PREFERENCE
+        or bool(
             re.search(
                 r"(?:^|[,;\s])\(original\)(?:$|[,;\s])", str(track.get("format_note", "")), re.I
             )
@@ -279,6 +287,12 @@ def audio_file_format(track: dict[str, Any]) -> str | None:
     if _AAC.fullmatch(codec):
         return "m4a"
     return "opus" if codec.lower() == "opus" else None
+
+
+def _audio_quality_key(track: dict[str, Any], audio_quality: str) -> tuple[bool, float, float]:
+    """Return the key that orders the tracks that satisfy one request, the best one last."""
+    preferred = audio_quality == COMPATIBLE_AUDIO and audio_file_format(track) == "m4a"
+    return preferred, track.get("abr") or 0, track.get("tbr") or 0
 
 
 def _language_label(language: str) -> str:
@@ -362,8 +376,7 @@ def select_audio(
         return [f for f in candidates if not only_audio or audio_file_format(f)]
 
     def quality(track: dict[str, Any]) -> tuple[bool, float, float]:
-        preferred = audio_quality == COMPATIBLE_AUDIO and audio_file_format(track) == "m4a"
-        return preferred, track.get("abr") or 0, track.get("tbr") or 0
+        return _audio_quality_key(track, audio_quality)
 
     unsupported = AudioChoice(None, "?", f"Not available {IN_A_SUPPORTED_FORMAT}", False)
 
@@ -383,7 +396,7 @@ def select_audio(
             True,
         )
 
-    # Original: yt-dlp marks original tracks through format_note on some extractors.
+    # Original: yt-dlp marks original tracks through their preference or format_note.
     # If that evidence is absent, use the extractor's default preference only.
     if language == "original":
         original = [f for f in tracks if _original_track(f)]
@@ -629,6 +642,7 @@ class AudioFile:
     requests: tuple[str, ...]
     choice: AudioChoice
     track: dict[str, Any]
+    ending: str = ""  # Only if a better track has the same language label and format.
 
     @property
     def language(self) -> str:
@@ -641,10 +655,29 @@ class AudioFile:
         return audio_file_format(self.track) or ""
 
 
+def _name_ending(formats: list[dict[str, Any]], track: dict[str, Any], audio_quality: str) -> str:
+    """Return what the name of an audio file needs to differ from the one of a better track.
+
+    It depends on the tracks of the video and not on the requests, so a track always has the
+    same name. The quality does not change it either: if Automatic gives a track that Original
+    does not give, that track has no original marker, so Original never gives it.
+    """
+
+    def name(candidate: dict[str, Any]) -> tuple[str, str | None]:
+        return normalize_language(candidate.get("language")), audio_file_format(candidate)
+
+    same_name = [f for f in _audio_tracks(formats) if name(f) == name(track)]
+    same_name.sort(key=lambda f: _audio_quality_key(f, audio_quality))
+    if same_name[-1]["format_id"] == track["format_id"]:
+        return ""
+    original = select_audio(formats, "original", only_audio=True, audio_quality=audio_quality)
+    return ORIGINAL_ENDING if original.format_id == track["format_id"] else AUTOMATIC_ENDING
+
+
 def resolve_audio_files(
     formats: list[dict[str, Any]], requested: tuple[str, ...], audio_quality: str
 ) -> tuple[tuple[AudioFile, ...], dict[str, str]]:
-    """Return one file for each language label, and why the other requests have none."""
+    """Return one file for each different track, and why the other requests have none."""
     files: dict[str, AudioFile] = {}
     missing: dict[str, str] = {}
     for request in requested:
@@ -653,12 +686,11 @@ def resolve_audio_files(
             missing[request] = choice.reason
             continue
         track = next(f for f in formats if f.get("format_id") == choice.format_id)
-        label = normalize_language(track.get("language"))
-        known = files.get(label)
-        files[label] = (
+        known = files.get(choice.format_id)
+        files[choice.format_id] = (
             replace(known, requests=(*known.requests, request))
             if known
-            else AudioFile((request,), choice, track)
+            else AudioFile((request,), choice, track, _name_ending(formats, track, audio_quality))
         )
     return tuple(files.values()), missing
 
