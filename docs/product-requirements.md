@@ -39,7 +39,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 - **FR-06:** Distinguish regional variants, such as Spanish from Spain and from Latin America. Never replace a requested variant with another one silently. Offer an "any region" option.
 - **FR-07:** Let the user decide what happens when none of the requested audio languages exists: skip the video or use the original audio. Report every missing language.
 - **FR-08:** Request zero or more subtitle languages. Prefer published subtitles and use automatic ones only with permission. If one cannot be downloaded, produce the video without it and say so.
-- **FR-09:** Select the best video within the chosen limit: best available, 1080p, 720p or 480p. Never exceed it. Use the audio track with the highest bitrate of each language, or the most compatible one if the user prefers it.
+- **FR-09:** Select the best video within the chosen limit: best available, 1080p, 720p or 480p. Never exceed it. Use the audio track with the highest bitrate of each language, or the most compatible one if the user prefers it. Use a track with a compressed dynamic range only if there is no other one.
 
 ### Output
 
