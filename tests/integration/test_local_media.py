@@ -42,7 +42,7 @@ Media = tuple[dict[str, Any], Path, list[tuple[str, int]]]
 
 @pytest.fixture
 def stalled_files() -> set[str]:
-    """Names of files whose first request never completes, so a test can cancel it."""
+    """Names of files whose requests never complete, so a test can cancel them."""
     return set()
 
 
@@ -188,8 +188,12 @@ def media(
             with path.open("rb") as stream:
                 stream.seek(start)
                 try:
-                    if path.name in stalled_files and not start:
-                        self.send_incomplete(stream, size)
+                    if path.name in stalled_files:
+                        # yt-dlp repeats a request without data. If the rest was sent then, a test
+                        # that reads the output late would find the file already finished.
+                        if not start:
+                            self.send_incomplete(stream, size)
+                        closing.wait(30)
                         return
                     length = end + 1 - start
                     self.wfile.write(stream.read(length // 3 if path.name in cut_files else length))
@@ -201,7 +205,6 @@ def media(
             self.wfile.write(stream.read(size // 2))
             while stream.tell() < size * 3 // 4 and not closing.wait(0.05):
                 self.wfile.write(stream.read(512))
-            closing.wait(30)
 
         def log_message(self, *args: Any) -> None:
             pass
