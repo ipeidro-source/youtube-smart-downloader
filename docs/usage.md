@@ -62,7 +62,7 @@ Add languages with the search box, by name or code. **Up** and **Down** change t
 | Original / default | The track that YouTube marks as original. Without a mark, its default one, reported as unverified |
 | Automatic | The one that yt-dlp prefers, reported as unverified |
 
-If several tracks fit, the [quality of the audio](#choose-quality-and-format) decides. A track with a compressed dynamic range (DRC), which makes quiet and loud sounds more alike, is only used if no other one fits. If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio**, in the [advanced settings](#advanced-settings), decides: **Skip video** or **Use original/default**.
+If several tracks fit, the [quality of the audio](#choose-quality-and-format) decides. A track with a compressed dynamic range (DRC), which makes quiet and loud sounds more alike, is only used if no other one fits. A track with a narrator who tells what happens on screen (audio description) is ignored, unless you turn off **Ignore narrator tracks** in the [advanced settings](#advanced-settings). If some languages are missing, the video is downloaded with the rest and the log says which ones are missing. If **none** of the audio languages exists, **If no requested audio**, in the [advanced settings](#advanced-settings), decides: **Skip video** or **Use original/default**.
 
 The languages come from the labels of YouTube. The application does not listen to the audio, so it cannot detect a wrong label.
 
@@ -117,10 +117,20 @@ The quality of the audio inside the videos is **Audio in videos**, in the [advan
 | --- | --- | --- |
 | If no requested audio | Skip video | What to do when a video has none of your audio languages |
 | Audio in videos | Best quality | **Best quality** uses the track with the highest bitrate of each language. **Most compatible (AAC)** prefers AAC, which more devices play; a language without AAC uses what it has. It does not affect **Audio only** |
+| Ignore narrator tracks | On | See [Narrator tracks](#narrator-tracks) |
 | Impersonation | Automatic | See below |
 | Wait before trying again | 60 seconds | From 10 to 3600. Used when YouTube limits the requests or asks for a bot check |
 | Pause between videos | 10 seconds | From 0 to 600. Used in playlists and imported lists; 0 disables it |
 | Look for new versions at startup | On | See [Update the application](#update-the-application) |
+
+### Narrator tracks
+
+Some videos have a track with audio description, in which a narrator tells what happens on screen. **Ignore narrator tracks** applies to the videos and to **Audio only**:
+
+- **On:** those tracks are treated as if the video did not have them. If the only track of a language has a narrator, that language is missing; the log or the reason of the skipped video says so.
+- **Off:** they are like any other track of their language, so one of them is downloaded if it has a higher bitrate with **Best quality**. "Original / default" and "Automatic" still prefer the normal track.
+
+What you already downloaded is not downloaded again after changing this setting. To get the other track, use another folder. The application recognizes these tracks by the labels of YouTube, not by listening to them.
 
 ### Limits of YouTube
 
