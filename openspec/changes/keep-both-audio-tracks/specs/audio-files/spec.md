@@ -24,7 +24,7 @@ When only the audio is requested, the system SHALL save one file for each differ
 - **THEN** one file is saved for both.
 
 #### Scenario: Different tracks with the same language
-- **WHEN** two requests, such as Original and Spanish (any region), give different tracks with the same language label
+- **WHEN** two requests, such as Original and Spanish (any region), give different tracks with the same language label, which are the ones that the source offers as separate formats
 - **THEN** both are saved, the file of one does not archive the request of the other, and the log and the report identify each file by its language, its ending if it has one, and its format.
 
 #### Scenario: No eligible video quality
@@ -62,6 +62,10 @@ The system SHALL name each audio file like the video of the same request, follow
 - **WHEN** Original and Automatic give the same track, and it is not the one with the highest bitrate of its label and format
 - **THEN** there is one file with the ending `original`, also if only Automatic was requested.
 
+#### Scenario: Equal or unknown bitrates
+- **WHEN** several tracks with the same label and format have the same audio bitrate, or it is not known
+- **THEN** the total bitrate decides, an unknown bitrate is the lowest one and, if they are still equal, the last one that the source offers has the name without ending, as in the selection of a language.
+
 #### Scenario: Different formats
 - **WHEN** two selected tracks have the same label and one is AAC and the other one Opus, each with the highest bitrate of its format
 - **THEN** the names only differ in the extension.
@@ -71,8 +75,8 @@ The system SHALL name each audio file like the video of the same request, follow
 - **THEN** each track has the same name.
 
 #### Scenario: Only one of the tracks
-- **WHEN** only Original is requested, also as fallback, and the video offers a track with a higher bitrate and the same label and format
-- **THEN** the name has the ending `original`.
+- **WHEN** only Original, also as fallback, or only Automatic is requested, and the video offers a track with a higher bitrate and the same label and format
+- **THEN** the name has the ending.
 
 #### Scenario: Name of an earlier file
 - **WHEN** the resulting name already exists in the folder
