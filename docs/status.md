@@ -4,7 +4,7 @@
 Application version 0.4.2. Published builds and their notes are in [GitHub Releases](https://github.com/ipeidro-source/youtube-smart-downloader/releases).
 
 ## Current product
-Windows portable downloader for individual YouTube videos, playlists and reviewed TXT queues. Supports multiple audio and subtitle languages, preferred playback audio, MKV/MP4, video quality selection, optional fragments for individual/TXT requests, conditional resumption, local archives/reports, only the audio as M4A or Opus files with a choice of quality, only the subtitles as SRT files, persistent preferences confirmed external tool maintenance and confirmed updates of the application itself. The [product requirements](product-requirements.md) define the scope and the consolidated Specifications the behavioral baseline.
+Windows portable downloader for individual YouTube videos, playlists and reviewed TXT queues. Supports multiple audio and subtitle languages, preferred playback audio, MKV/MP4, video quality selection, optional fragments for individual/TXT requests, conditional resumption, local archives/reports, only the audio as M4A or Opus files with a choice of quality, only the subtitles as SRT files, persistent preferences, confirmed external tool maintenance and confirmed updates of the application itself. The [product requirements](product-requirements.md) define the scope and the consolidated Specifications the behavioral baseline.
 
 ## Operational limitations
 - Windows desktop is supported; Linux CI covers shared logic, not a supported Linux distribution. Executable is unsigned. External yt-dlp, FFmpeg/ffprobe and Deno are not bundled.

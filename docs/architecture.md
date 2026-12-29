@@ -95,6 +95,8 @@ Tk runs on the main thread. A download or a tool operation runs in one worker th
 
 Each job has its own cancellation event and is never reused. `ProcessRunner` checks the event while a program runs and, when it is set, stops the whole process tree. Closing the window cancels the work and waits for the threads to finish.
 
+Concurrent writers to one destination are not coordinated by an interprocess archive lock.
+
 ## Update of the application
 
 Only the Windows executable updates itself (`app_update.supported()`). Its worker downloads the new version next to the current one, compares its SHA-256 and runs it with `--smoke-test`. Then it cancels the background checks, closes the gate of the instances, asks the window to save the preferences and stop accepting actions, and renames both executables. The new version is started with `--after-update` and writes a file when its window is open; if it does not, the previous one gets its name back.
@@ -104,8 +106,6 @@ A one-file executable reads its modules from its own file, so nothing can be imp
 `--smoke-test <file>` and `--after-update <file>` are a contract with the versions already installed: each writes `{"status": "ok", "version": "X.Y.Z"}` completely or not at all. Do not change them, the names of the published files, the `vX.Y.Z` tags or the immutable releases. The reasons are in the Change [`update-application-from-github`](../openspec/changes/update-application-from-github/design.md).
 
 `instances.lock` has 65 bytes: a gate, which is locked while a process starts, cleans or updates, and one for each open window. Windows releases them at the end of the process.
-
-Concurrent writers to one destination are not coordinated by an interprocess archive lock.
 
 ## Media policy
 

@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -324,7 +325,7 @@ def clean(executable: Path, instances: Instances, stop: threading.Event) -> None
             try:
                 for path in leftovers(executable):
                     try:
-                        path.unlink(missing_ok=True)
+                        _remove(path)
                     except OSError:
                         pass  # It is tried again now and at the next start.
             finally:
@@ -345,10 +346,20 @@ def _retry(operation: Callable[[], object]) -> None:
             time.sleep(_POLL_SECONDS)
 
 
+def _remove(path: Path) -> None:
+    """Delete a file, also if the user had marked the executable as read-only."""
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        # Windows renames a read-only file but does not delete it.
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
+        path.unlink(missing_ok=True)
+
+
 def _delete(path: Path) -> None:
     """Delete a file of the update; if it is in use, the next start does it."""
     try:
-        _retry(lambda: path.unlink(missing_ok=True))
+        _retry(lambda: _remove(path))
     except OSError:
         pass
 
@@ -473,7 +484,7 @@ class Updater:
     def _swap(self, staged: Path) -> None:
         """Rename both executables, or leave the current one as it was and raise OSError."""
         self.log("Replacing the application...")
-        _retry(lambda: self.previous.unlink(missing_ok=True))
+        _retry(lambda: _remove(self.previous))
         _retry(lambda: self.executable.rename(self.previous))
         try:
             _retry(lambda: staged.rename(self.executable))

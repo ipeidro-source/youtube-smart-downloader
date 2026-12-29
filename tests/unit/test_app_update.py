@@ -684,6 +684,21 @@ def test_only_the_files_of_this_executable_are_deleted(
     assert all(path.exists() for path in (program.path, program.neighbour, *others))
 
 
+def test_read_only_executable_can_be_updated_again(
+    program: Program, staged: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The replaced version keeps the attribute, and Windows does not delete such a file.
+    earlier = previous_path(program.path)
+    earlier.write_bytes(b"left by an earlier update")
+    earlier.chmod(0o444)
+    program.path.chmod(0o444)
+    new_version_does(monkeypatch, CONFIRMS.format(path=sys.path, version="0.9.1"))
+    program.updater.replace(staged, NEW.version)
+    program.instances.open_gate()
+    clean(program.path, program.instances, threading.Event())
+    assert program.files() == {program.path.name: NEW_CONTENT}
+
+
 def test_nothing_is_deleted_with_another_window_or_when_it_is_unknown(
     program: Program,
     leftover_files: list[Path],
