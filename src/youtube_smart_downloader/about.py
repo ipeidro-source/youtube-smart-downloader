@@ -1,6 +1,8 @@
 """Application identity, project links and locally readable release licenses."""
 
+import subprocess
 import sys
+import time
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
@@ -10,7 +12,17 @@ import customtkinter as ctk
 
 from . import APP_NAME, AUTHOR, COPYRIGHT, LICENSE_NAME, PROJECT_URL, SUPPORT_URL, __version__
 from .desktop import set_icon
+from .dialogs import dialog_open
 from .tools_view import ModalWindow
+
+XDG_OPEN = "xdg-open"
+"""Program that opens an address in the browser chosen in a Linux desktop."""
+
+OPENER_SECONDS = 10.0
+"""How long xdg-open can take to fail. Later, it is still running because the browser is open."""
+
+OPENER_POLL_MILLISECONDS = 100
+"""Interval to look at whether xdg-open has failed."""
 
 
 def license_text() -> str:
@@ -127,7 +139,46 @@ class LinkWindow(ModalWindow):
             self._previous.grab_set()
 
 
+def _start_opener(url: str) -> subprocess.Popen[bytes] | None:
+    """Start xdg-open, if it is the browser of this system. Raise webbrowser.Error if none is.
+
+    webbrowser would say that it opened the address, because xdg-open only ends, with an error,
+    after looking for a browser.
+    """
+    if getattr(webbrowser.get(), "name", "") != XDG_OPEN:
+        return None
+    try:
+        return subprocess.Popen(
+            [XDG_OPEN, url],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,  # The browser must survive the application.
+        )
+    except OSError as exc:
+        raise webbrowser.Error(str(exc)) from exc
+
+
 def open_link(master: Any, url: str) -> None:
     """Open an address in the browser, or show it if the system cannot."""
-    if not webbrowser.open_new_tab(url):
+    try:
+        opener = _start_opener(url)
+        opened = opener is not None or webbrowser.open_new_tab(url)
+    except webbrowser.Error:
+        opener, opened = None, False
+    if not opened:
         LinkWindow(master, url)
+    if opener is None:
+        return
+    # The window of the link can be closed meanwhile, but not the main one.
+    root = master.winfo_toplevel().nametowidget(".")
+    deadline = time.monotonic() + OPENER_SECONDS
+
+    def check() -> None:
+        code = opener.poll()
+        if code is None and time.monotonic() < deadline or code and dialog_open():
+            root.after(OPENER_POLL_MILLISECONDS, check)
+        elif code:
+            LinkWindow(master if master.winfo_exists() else root, url)
+
+    check()

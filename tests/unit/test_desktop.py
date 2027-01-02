@@ -1,11 +1,14 @@
 """Real windows and the differences between the desktops of the three systems."""
 
 import gc
+import os
 import re
 import sys
 import time
 import tkinter as tk
+import webbrowser
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -13,7 +16,7 @@ from unittest.mock import Mock
 import customtkinter as ctk
 import pytest
 
-from youtube_smart_downloader import platforms
+from youtube_smart_downloader import about, platforms
 from youtube_smart_downloader.about import LinkWindow, open_link
 from youtube_smart_downloader.app import App
 from youtube_smart_downloader.desktop import set_close_action, set_icon, wheel_lines
@@ -138,19 +141,21 @@ def test_windows_open_over_the_main_one(app: App) -> None:
 
 def test_link_opens_in_the_browser(monkeypatch: pytest.MonkeyPatch) -> None:
     browser = Mock(return_value=True)
+    monkeypatch.setattr("webbrowser.get", Mock())
     monkeypatch.setattr("webbrowser.open_new_tab", browser)
     open_link(None, URL)
     browser.assert_called_once_with(URL)
 
 
 def test_address_is_shown_without_a_browser(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("webbrowser.get", Mock())
     monkeypatch.setattr("webbrowser.open_new_tab", lambda url: False)
     # A modal window also has links.
     master = ctk.CTkToplevel(app)
     wait_for(app, master.winfo_viewable)
     master.grab_set()
     open_link(master, URL)
-    (link,) = [x for x in master.winfo_children() if isinstance(x, LinkWindow)]
+    (link,) = link_windows(master)
     assert link.address.get() == URL
     link.copy_button.invoke()
     assert app.clipboard_get() == URL
@@ -158,6 +163,84 @@ def test_address_is_shown_without_a_browser(app: App, monkeypatch: pytest.Monkey
     link.destroy()
     assert app.grab_current() is master
     master.destroy()
+
+
+@pytest.fixture
+def opener(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str], None]:
+    """Use a simulated xdg-open, which runs these commands, as the browser of the system."""
+    if sys.platform == "win32":
+        pytest.skip("Windows has no xdg-open")
+
+    def install(commands: str) -> None:
+        program = tmp_path / "xdg-open"
+        program.write_text(f"#!/bin/sh\necho \"$1\" > '{tmp_path}/address'\n{commands}\n")
+        program.chmod(0o755)
+        monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+        browser = webbrowser.BackgroundBrowser("xdg-open")
+        monkeypatch.setattr("webbrowser.get", lambda: browser)
+
+    return install
+
+
+def link_windows(window: Any) -> list[LinkWindow]:
+    return [x for x in window.winfo_children() if isinstance(x, LinkWindow)]
+
+
+@pytest.mark.parametrize("close_master", [False, True])
+def test_address_is_shown_if_xdg_open_fails_later(
+    app: App, opener: Callable[[str], None], close_master: bool
+) -> None:
+    opener("sleep 0.5; exit 3")
+    master = ctk.CTkToplevel(app)
+    started = time.monotonic()
+    open_link(master, URL)
+    assert time.monotonic() - started < 0.4, "The interface was blocked"
+    assert not link_windows(master)
+    if close_master:
+        master.destroy()
+    parent = app if close_master else master
+    wait_for(app, lambda: link_windows(parent))
+    assert link_windows(parent)[0].address.get() == URL
+
+
+@pytest.mark.parametrize("commands", ["exit 0", "exec sleep 1"])
+def test_nothing_is_shown_if_xdg_open_works(
+    app: App,
+    opener: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    commands: str,
+) -> None:
+    """It can also keep running as long as the browser, whose result does not matter."""
+    monkeypatch.setattr(about, "OPENER_SECONDS", 0.3)
+    opener(commands)
+    open_link(app, URL)
+    address = tmp_path / "address"
+    wait_for(app, lambda: address.exists() and address.read_text() == f"{URL}\n")
+    end = time.monotonic() + 0.6
+    wait_for(app, lambda: time.monotonic() > end)
+    assert not link_windows(app)
+
+
+def test_address_waits_for_an_open_dialog(
+    app: App, opener: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(about, "dialog_open", lambda: True)
+    opener("exit 3")
+    open_link(app, URL)
+    end = time.monotonic() + 0.5
+    wait_for(app, lambda: time.monotonic() > end)
+    assert not link_windows(app)
+    monkeypatch.setattr(about, "dialog_open", lambda: False)
+    wait_for(app, lambda: link_windows(app))
+
+
+def test_address_is_shown_if_there_is_no_browser_at_all(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("webbrowser.get", Mock(side_effect=webbrowser.Error("None")))
+    open_link(app, URL)
+    assert link_windows(app)
 
 
 # Texts
