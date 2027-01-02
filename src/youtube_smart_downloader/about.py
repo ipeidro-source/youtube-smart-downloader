@@ -52,7 +52,7 @@ class AboutWindow(ctk.CTkToplevel):
 
         Args:
             master: Main window.
-            on_check: Looks for a newer version; None if the application cannot update itself.
+            on_check: Looks for a newer version; None if the application cannot do it.
         """
         super().__init__(master)
         self.title(f"About {APP_NAME}")

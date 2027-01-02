@@ -2,20 +2,25 @@
 
 import errno
 import hashlib
+import io
+import itertools
 import json
 import os
+import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from test_managed_tools import FakeGitHub, entry, github
 
-from youtube_smart_downloader import app_update
+from youtube_smart_downloader import app_update, managed_tools, platforms
 from youtube_smart_downloader.app_update import (
     INSTANCES,
     Instances,
@@ -24,6 +29,7 @@ from youtube_smart_downloader.app_update import (
     UpdateError,
     Updater,
     clean,
+    current_executable,
     find_update,
     leftovers,
     previous_path,
@@ -32,6 +38,7 @@ from youtube_smart_downloader.app_update import (
     reports_version,
     write_result,
 )
+from youtube_smart_downloader.platforms import System
 from youtube_smart_downloader.processes import Cancelled, ProcessRunner
 from youtube_smart_downloader.settings import config_file
 from youtube_smart_downloader.tool_releases import (
@@ -43,13 +50,66 @@ from youtube_smart_downloader.tool_releases import (
 
 __all__ = ["github"]
 
-FILES = ["YouTubeSmartDownloader.exe", "SHA256SUMS.txt"]
+FILES: dict[System, str] = {
+    "windows": "YouTubeSmartDownloader.exe",
+    "linux": "YouTubeSmartDownloader-{}-Linux-x64.tar.gz",
+    "macos": "YouTubeSmartDownloader-{}-macOS-arm64-preview.zip",
+}
+SUMS = "SHA256SUMS.txt"
+MEMBER = "YouTubeSmartDownloader/YouTubeSmartDownloader"
 NEW = Release("stable", "0.9.1", APPLICATION_DISTRIBUTION)
 OLD_CONTENT, NEW_CONTENT = b"the installed version", b"the new version"
 
 
-def app_entry(tag: str, files: list[str] = FILES, **values: Any) -> dict[str, object]:
+def release_files(tag: str) -> list[str]:
+    """Everything that a release has, for the three systems."""
+    return [*(name.format(tag.removeprefix("v")) for name in FILES.values()), SUMS]
+
+
+def app_entry(tag: str, missing: str = "", **values: Any) -> dict[str, object]:
+    files = [name for name in release_files(tag) if name != missing]
     return {**entry(tag, files, days=0), "immutable": True, **values}
+
+
+def use(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, system: System) -> None:
+    """Use the files, names and texts of a system on any other."""
+    monkeypatch.setattr(platforms, "system", lambda: system)
+    for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / "user"))
+
+
+@pytest.fixture(params=["windows", "linux"])
+def system(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    github: FakeGitHub,
+    tmp_path: Path,
+) -> System:
+    """The systems whose executable replaces itself. All the cases run for both."""
+    result: System = request.param
+    use(monkeypatch, tmp_path, result)
+    return result
+
+
+def executable_name(name: str) -> str:
+    return name + (".exe" if platforms.on_windows() else "")
+
+
+def package(entries: dict[str, bytes | tuple[bytes, str]]) -> bytes:
+    """A package for Linux; an entry can be the type and target of a link."""
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as target:
+        for name, content in entries.items():
+            member = tarfile.TarInfo(name)
+            # The permissions of the package are not used.
+            member.mode = 0o4666
+            if isinstance(content, tuple):
+                member.type, member.linkname = content
+                target.addfile(member)
+            else:
+                member.size = len(content)
+                target.addfile(member, io.BytesIO(content))
+    return data.getvalue()
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +127,10 @@ def short_waits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def locks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Windows uses its own locks. The other systems imitate them, one owner for each byte."""
+    """Windows tells apart two instances of one process. The other systems imitate it here.
+
+    The real locks are tested below with several processes, in every system.
+    """
     if sys.platform == "win32":
         return
     owners: dict[int, int] = {}
@@ -89,7 +152,7 @@ def locks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def open_instances() -> Iterator[Callable[[], Instances]]:
+def open_instances(system: System) -> Iterator[Callable[[], Instances]]:
     created: list[Instances] = []
 
     def create() -> Instances:
@@ -102,7 +165,7 @@ def open_instances() -> Iterator[Callable[[], Instances]]:
 
 
 @pytest.fixture
-def client(github: FakeGitHub) -> ReleaseClient:
+def client(github: FakeGitHub, system: System) -> ReleaseClient:
     return ReleaseClient(
         lambda: None,
         base=github.base,
@@ -115,12 +178,16 @@ def client(github: FakeGitHub) -> ReleaseClient:
 
 
 def test_highest_version_is_offered_at_once(
-    client: ReleaseClient, github: FakeGitHub, tmp_path: Path
+    client: ReleaseClient, github: FakeGitHub, tmp_path: Path, system: System
 ) -> None:
     github.releases = [app_entry("v0.9.1"), app_entry("v0.10.0"), app_entry("v0.9.2")]
     found = find_update(client, current="0.9.0", cache_path=tmp_path / "cache.json")
     assert found is not None
-    assert (found.version, found.tag, found.file) == ("0.10.0", "v0.10.0", FILES[0])
+    assert (found.version, found.tag, found.file) == (
+        "0.10.0",
+        "v0.10.0",
+        FILES[system].format("0.10.0"),
+    )
     assert found.size == 23_000_000
     assert "/repos/ipeidro-source/youtube-smart-downloader/releases" in github.requests[0]
     assert release_page(found).endswith("youtube-smart-downloader/releases/tag/v0.10.0")
@@ -134,12 +201,11 @@ def test_highest_version_is_offered_at_once(
         app_entry("v0.9.1", draft=True),
         app_entry("v0.9.1", prerelease=True),
         app_entry("v0.9.1", immutable=False),
-        entry("v0.9.1", FILES),
+        entry("v0.9.1", release_files("v0.9.1")),
         app_entry("0.9.1"),
         app_entry("v0.9.1-rc1"),
         app_entry("v0.9"),
-        app_entry("v0.9.1", FILES[:1]),
-        app_entry("v0.9.1", FILES[1:]),
+        app_entry("v0.9.1", missing=SUMS),
     ],
 )
 def test_nothing_else_is_offered(
@@ -147,6 +213,54 @@ def test_nothing_else_is_offered(
 ) -> None:
     github.releases = [release]
     assert find_update(client, current="0.9.0", cache_path=tmp_path / "cache.json") is None
+
+
+@pytest.mark.parametrize("name", list(FILES))
+def test_version_without_the_file_of_this_system_is_not_announced(
+    client: ReleaseClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: System,
+) -> None:
+    for own in FILES:
+        use(monkeypatch, tmp_path, own)
+        github.releases = [
+            app_entry("v0.9.1"),
+            app_entry("v0.9.2", missing=FILES[name].format("0.9.2")),
+        ]
+        found = find_update(client, current="0.9.0", cache_path=tmp_path / f"{own}.json")
+        assert found is not None
+        assert found.version == ("0.9.1" if own == name else "0.9.2")
+        assert found.file == FILES[own].format(found.version)
+
+
+@pytest.mark.parametrize(
+    "frozen,name,machine,looks,replaces",
+    [
+        (False, "windows", "AMD64", False, False),
+        (False, "linux", "x86_64", False, False),
+        (True, "windows", "AMD64", True, True),
+        (True, "windows", "ARM64", True, True),
+        (True, "linux", "x86_64", True, True),
+        (True, "linux", "aarch64", False, False),
+        (True, "macos", "arm64", True, False),
+        (True, "macos", "x86_64", False, False),
+    ],
+)
+def test_who_looks_for_versions_and_who_replaces_itself(
+    monkeypatch: pytest.MonkeyPatch,
+    frozen: bool,
+    name: System,
+    machine: str,
+    looks: bool,
+    replaces: bool,
+) -> None:
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(platforms, "system", lambda: name)
+    monkeypatch.setattr("platform.machine", lambda: machine)
+    assert app_update.can_look_for_versions() is looks
+    assert app_update.can_replace_itself() is replaces
 
 
 def test_answer_is_reused_until_the_user_asks_again(
@@ -270,6 +384,135 @@ def test_unusable_file_allows_working_but_not_updating(tmp_path: Path) -> None:
     assert failure.value.offer_page
 
 
+# The real locks, which on Linux belong to the process
+
+INSTANCE = """
+import subprocess, sys
+from pathlib import Path
+from youtube_smart_downloader import app_update
+
+app_update.GATE_SECONDS = 0.2
+instances = app_update.Instances(Path(sys.argv[1]))
+steps = {
+    "enter": instances.enter,
+    "enter after update": lambda: instances.enter(use_gate=False),
+    "reserve": lambda: instances.reserve(app_update.GATE_SECONDS),
+    "open gate": instances.open_gate,
+    # The children of the process neither keep its locks nor release them.
+    "run": lambda: subprocess.run([sys.executable, "-c", ""], check=True),
+}
+for line in sys.stdin:
+    try:
+        steps[line.strip()]()
+        print("known" if instances.known else "unknown", flush=True)
+    except (app_update.StartError, app_update.UpdateError) as exc:
+        print(exc, flush=True)
+"""
+
+
+class RealInstance:
+    """A process of the application with its own place."""
+
+    def __init__(self, path: Path) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "-c", INSTANCE, str(path)],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+
+    def do(self, step: str) -> str:
+        assert self.process.stdin is not None and self.process.stdout is not None
+        self.process.stdin.write(step + "\n")
+        self.process.stdin.flush()
+        return self.process.stdout.readline().strip()
+
+    def end(self) -> None:
+        """End it suddenly, so only the system can release its locks."""
+        self.process.kill()
+        self.process.communicate()
+
+
+@pytest.fixture
+def start_instance(tmp_path: Path) -> Iterator[Callable[[], RealInstance]]:
+    created: list[RealInstance] = []
+
+    def start() -> RealInstance:
+        created.append(RealInstance(tmp_path / "data/instances.lock"))
+        return created[-1]
+
+    yield start
+    for instance in created:
+        if instance.process.returncode is None:
+            instance.end()
+
+
+def test_processes_see_each_other_until_they_end(
+    start_instance: Callable[[], RealInstance],
+) -> None:
+    first, second = start_instance(), start_instance()
+    assert first.do("enter") == "known"
+    assert first.do("reserve") == "known" and first.do("open gate") == "known"
+    assert second.do("enter") == "known"
+    assert "Another window" in first.do("reserve")
+    # Looking at the places of the others does not release them.
+    assert "Another window" in first.do("reserve")
+    assert second.do("run") == "known"
+    assert "Another window" in first.do("reserve")
+    second.end()
+    assert first.do("reserve") == "known"
+
+
+def test_gate_is_closed_for_other_processes_until_the_earlier_version_ends(
+    start_instance: Callable[[], RealInstance],
+) -> None:
+    earlier, opened, new = start_instance(), start_instance(), start_instance()
+    assert earlier.do("enter") == "known" and earlier.do("reserve") == "known"
+    assert "is being updated" in opened.do("enter")
+    assert new.do("enter after update") == "known"
+    assert "Another window" in new.do("reserve")
+    earlier.end()
+    assert new.do("reserve") == "known"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has other locks")
+@pytest.mark.parametrize(
+    "code,message",
+    [
+        (errno.EACCES, "is being updated"),
+        (errno.EAGAIN, "is being updated"),
+        (errno.ENOLCK, ""),
+        (errno.EOPNOTSUPP, ""),
+    ],
+)
+def test_disk_without_locks_is_not_another_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, message: str
+) -> None:
+    monkeypatch.undo()
+    monkeypatch.setattr(app_update, "GATE_SECONDS", 0.0)
+    monkeypatch.setattr("fcntl.lockf", Mock(side_effect=OSError(code, "Synthetic")))
+    instances = Instances(tmp_path / "instances.lock")
+    if message:
+        with pytest.raises(StartError, match=message):
+            instances.enter()
+    else:
+        instances.enter()
+    assert not instances.known
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has other permissions")
+def test_only_the_user_can_open_the_record(open_instances: Callable[[], Instances]) -> None:
+    previous = os.umask(0)
+    try:
+        instances = open_instances()
+        instances.enter()
+    finally:
+        os.umask(previous)
+    assert stat.S_IMODE(instances.path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(instances.path.parent.stat().st_mode) == 0o755
+
+
 # Verification
 
 
@@ -279,9 +522,11 @@ class Program:
     def __init__(self, folder: Path, client: ReleaseClient, instances: Instances) -> None:
         folder.mkdir()
         self.folder = folder
-        self.path = folder / "My downloader.exe"
+        # Without ".exe", what follows the dot is not an extension.
+        self.path = folder / executable_name("My downloader 0.6")
         self.path.write_bytes(OLD_CONTENT)
-        self.neighbour = folder / "YouTubeSmartDownloader.ytsd-previous.exe"
+        self.path.chmod(0o750)
+        self.neighbour = folder / executable_name("My downloader 0.ytsd-previous")
         self.neighbour.write_bytes(b"of another executable")
         self.instances = instances
         self.instances.enter()
@@ -328,13 +573,14 @@ def program(
     return Program(tmp_path / "application", client, open_instances())
 
 
-def publish(github: FakeGitHub, sums: str | None = None) -> None:
-    digest = hashlib.sha256(NEW_CONTENT).hexdigest()
-    github.publish(
-        NEW,
-        NEW_CONTENT,
-        f"{digest}  {FILES[0]}\n{'1' * 64}  other.zip\n" if sums is None else sums,
-    )
+def publish(github: FakeGitHub, sums: str | None = None, content: bytes | None = None) -> None:
+    if content is None:
+        content = NEW_CONTENT
+        if not platforms.on_windows():
+            content = package({MEMBER: NEW_CONTENT, "YouTubeSmartDownloader/LICENSE.txt": b"MIT"})
+    digest = hashlib.sha256(content).hexdigest()
+    text = f"{digest}  {NEW.file}\n{'1' * 64}  other.zip\n" if sums is None else sums
+    github.publish(NEW, content, text)
 
 
 def test_download_is_verified_and_tested_next_to_the_executable(program: Program) -> None:
@@ -343,16 +589,18 @@ def test_download_is_verified_and_tested_next_to_the_executable(program: Program
     assert staged.parent == program.folder and staged in leftovers(program.path)
     assert program.files() == {program.path.name: OLD_CONTENT, staged.name: NEW_CONTENT}
     assert percentages[-1] == 100
+    if sys.platform != "win32" and not platforms.on_windows():
+        assert stat.S_IMODE(staged.stat().st_mode) == 0o750
     ((executable, option, result),) = program.runner.commands
     assert (executable, option) == (str(staged), "--smoke-test")
     assert not Path(result).parent.exists()
 
 
-@pytest.mark.parametrize("sums", ["", f"{'0' * 64}  {FILES[0]}\n"])
+@pytest.mark.parametrize("sums", ["", "{digest}  {file}\n"])
 def test_wrong_checksum_never_runs_the_file(
     program: Program, github: FakeGitHub, sums: str
 ) -> None:
-    publish(github, sums)
+    publish(github, sums.format(digest="0" * 64, file=NEW.file))
     with pytest.raises(ManagedError, match="checksum"):
         program.updater.prepare(NEW, lambda _: None)
     assert program.runner.commands == [] and program.unchanged()
@@ -387,7 +635,8 @@ def test_version_that_does_not_work_is_never_used(
     program.runner.error = error
     if error is None:
         program.runner.version = "0.9.0"
-    with pytest.raises(UpdateError, match="antivirus may be blocking it"):
+    reason = "antivirus may be" if platforms.on_windows() else r"The system may be"
+    with pytest.raises(UpdateError, match=f"{reason} blocking it"):
         program.updater.prepare(NEW, lambda _: None)
     assert program.unchanged()
 
@@ -401,7 +650,14 @@ def test_cancelled_download_is_deleted(program: Program) -> None:
     assert program.unchanged()
 
 
-def test_full_disk_is_explained(program: Program, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("files_before", [0, 1])
+def test_full_disk_is_explained(
+    program: Program, monkeypatch: pytest.MonkeyPatch, system: System, files_before: int
+) -> None:
+    if files_before and system == "windows":
+        pytest.skip("The executable is the only file")
+    created = itertools.count()
+
     class FullDisk:
         def __init__(self, stream: Any) -> None:
             self.stream = stream
@@ -420,7 +676,9 @@ def test_full_disk_is_explained(program: Program, monkeypatch: pytest.MonkeyPatc
         Path,
         "open",
         lambda path, mode="r", *args, **kwargs: (
-            FullDisk(opened(path, mode)) if mode == "xb" else opened(path, mode, *args, **kwargs)
+            FullDisk(opened(path, mode))
+            if mode == "xb" and next(created) == files_before
+            else opened(path, mode, *args, **kwargs)
         ),
     )
     with pytest.raises(UpdateError, match="not enough space"):
@@ -449,6 +707,78 @@ def test_other_window_is_checked_before_downloading(
     with pytest.raises(UpdateError, match="Another window"):
         program.updater.prepare(NEW, lambda _: None)
     assert github.requests == [] and program.unchanged()
+
+
+# Package for Linux
+
+
+@pytest.fixture
+def linux_program(
+    tmp_path: Path,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Program]:
+    use(monkeypatch, tmp_path, "linux")
+    client = ReleaseClient(lambda: None, base=github.base, origins=frozenset({github.base}))
+    instances = Instances()
+    yield Program(tmp_path / "application", client, instances)
+    instances.leave()
+
+
+@pytest.mark.parametrize(
+    "content,reason",
+    [
+        (package({"YouTubeSmartDownloader/LICENSE.txt": b"MIT"}), "does not contain"),
+        (package({"YouTubeSmartDownloader": NEW_CONTENT}), "does not contain"),
+        (package({f"other/{MEMBER}": NEW_CONTENT}), "does not contain"),
+        (package({MEMBER: (tarfile.SYMTYPE, "/bin/sh")}), "not as a normal file"),
+        (package({MEMBER: (tarfile.LNKTYPE, "/bin/sh")}), "not as a normal file"),
+        (package({MEMBER: (tarfile.DIRTYPE, "")}), "not as a normal file"),
+        (package({"../outside": b"", MEMBER: NEW_CONTENT}), "unsafe path"),
+        (package({MEMBER: NEW_CONTENT})[:40], "cannot be read"),
+        (NEW_CONTENT, "cannot be read"),
+    ],
+)
+def test_unexpected_package_is_deleted_without_running_anything(
+    linux_program: Program, github: FakeGitHub, content: bytes, reason: str
+) -> None:
+    publish(github, content=content)
+    with pytest.raises(ManagedError, match=reason):
+        linux_program.updater.prepare(NEW, lambda _: None)
+    assert linux_program.runner.commands == [] and linux_program.unchanged()
+
+
+def test_executable_larger_than_allowed_is_deleted(
+    linux_program: Program, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(managed_tools, "UNPACKED_LIMIT_BYTES", len(NEW_CONTENT) - 1)
+    publish(github)
+    with pytest.raises(ManagedError, match="larger than expected"):
+        linux_program.updater.prepare(NEW, lambda _: None)
+    assert linux_program.runner.commands == [] and linux_program.unchanged()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no permission to run")
+def test_new_version_can_always_be_run_by_the_user(
+    linux_program: Program, github: FakeGitHub
+) -> None:
+    linux_program.path.chmod(0o640)
+    publish(github)
+    staged = linux_program.updater.prepare(NEW, lambda _: None)
+    assert stat.S_IMODE(staged.stat().st_mode) == 0o740
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows needs permission to create links")
+def test_link_to_the_executable_is_not_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "application" / "ytsd"
+    executable.parent.mkdir()
+    executable.write_bytes(OLD_CONTENT)
+    link = tmp_path / "ytsd"
+    link.symlink_to("application/ytsd")
+    monkeypatch.setattr(sys, "executable", str(link))
+    assert current_executable() == executable.resolve()
 
 
 # Replacement
@@ -503,7 +833,7 @@ def test_confirmed_version_takes_the_name_and_keeps_the_gate_closed(
     assert process[0].wait(10) == 0
     assert program.files() == {
         program.path.name: NEW_CONTENT,
-        "My downloader.ytsd-previous.exe": OLD_CONTENT,
+        executable_name("My downloader 0.6.ytsd-previous"): OLD_CONTENT,
     }
     assert not is_gate_open(open_instances)
 
@@ -658,7 +988,7 @@ def test_undo_that_fails_is_a_failed_restoration(
 def leftover_files(program: Program) -> list[Path]:
     files = [
         previous_path(program.path),
-        program.folder / "My downloader.ytsd-update-0a1b2c3d.exe",
+        program.folder / executable_name("My downloader 0.6.ytsd-update-0a1b2c3d"),
     ]
     for path in files:
         path.write_bytes(b"left")
@@ -669,12 +999,13 @@ def test_only_the_files_of_this_executable_are_deleted(
     program: Program, leftover_files: list[Path]
 ) -> None:
     others = [
-        program.folder / name
+        program.folder / executable_name(name)
         for name in (
-            "My downloader (1).exe",
-            "My downloader.ytsd-update-.exe",
-            "My downloader.ytsd-update-0a1b.exe.txt",
-            "Other.ytsd-update-0a1b2c3d.exe",
+            "My downloader 0.6 (1)",
+            "My downloader 0.6.ytsd-update-",
+            "My downloader 0.6.ytsd-update-0a1b.txt",
+            "My downloader 0x6.ytsd-update-0a1b2c3d",
+            "Other.ytsd-update-0a1b2c3d",
         )
     ]
     for path in others:
@@ -683,6 +1014,16 @@ def test_only_the_files_of_this_executable_are_deleted(
     clean(program.path, program.instances, threading.Event())
     assert leftovers(program.path) == []
     assert all(path.exists() for path in (program.path, program.neighbour, *others))
+
+
+@pytest.mark.parametrize("name,same", [("windows", True), ("linux", False)])
+def test_other_letters_are_another_executable_on_linux(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: System, same: bool
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: name)
+    other = tmp_path / "DOWNLOADER.ytsd-previous"
+    other.write_bytes(b"other")
+    assert leftovers(tmp_path / "downloader") == ([other] if same else [])
 
 
 def test_read_only_executable_can_be_updated_again(
@@ -706,7 +1047,7 @@ def test_nothing_is_deleted_with_another_window_or_when_it_is_unknown(
     open_instances: Callable[[], Instances],
     tmp_path: Path,
 ) -> None:
-    unknown = Instances(tmp_path / "application" / "My downloader.exe" / "lock")
+    unknown = Instances(tmp_path / "application" / program.path.name / "lock")
     unknown.enter()
     clean(program.path, unknown, threading.Event())
     open_instances().enter()
@@ -754,10 +1095,6 @@ from youtube_smart_downloader import app as module, app_update
 from youtube_smart_downloader.app_update import Instances, Updater
 from youtube_smart_downloader.tool_releases import APPLICATION_DISTRIBUTION, Release
 
-if sys.platform != "win32":
-    taken = set()
-    app_update._lock = lambda file, offset: offset not in taken and not taken.add(offset)
-    app_update._unlock = lambda file, offset: taken.discard(offset)
 module.App._begin_tool_check = lambda self: None
 module.App._begin_startup_release_check = lambda self: None
 # It would delete the synthetic download.

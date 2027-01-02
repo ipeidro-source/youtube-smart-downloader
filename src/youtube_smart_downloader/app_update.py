@@ -1,4 +1,6 @@
-"""Update of the Windows executable from its GitHub releases, without the interface.
+"""Update of the executable from its GitHub releases, without the interface.
+
+Only the one-file executables of Windows and Linux replace themselves.
 
 An installed version starts a newer one with the options --smoke-test and --after-update and
 reads the file that it writes. Every future version has to keep both options and that file.
@@ -24,7 +26,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from . import APP_NAME, PROJECT_URL, __version__, platforms
-from .managed_tools import FIRST_RUN_TIMEOUT_SECONDS
+from .managed_tools import FIRST_RUN_TIMEOUT_SECONDS, extract
 from .processes import ProcessRunner
 from .storage import atomic_text
 from .tool_releases import (
@@ -40,6 +42,8 @@ from .tool_source import managed_folder
 
 if sys.platform == "win32":
     import msvcrt
+else:
+    import fcntl
 
 SMOKE_TEST_OPTION = "--smoke-test"
 AFTER_UPDATE_OPTION = "--after-update"
@@ -68,7 +72,8 @@ _CLEANING_POLL_SECONDS = 0.5
 # Only the test executables of scripts/build_application.py --update-origin include this file.
 ORIGIN_FILE = "update-origin.txt"
 
-_BLOCKED = "Windows or the antivirus may be blocking it."
+_PROGRAM_SUFFIX = ".exe"
+"""The only extension of an executable: on Linux, what follows a dot is part of the name."""
 
 
 class UpdateError(ManagedError):
@@ -88,9 +93,24 @@ class StartError(RuntimeError):
     """An explained reason to end before opening the window."""
 
 
-def supported() -> bool:
-    """Tell whether this is the Windows executable, the only one that can update itself."""
-    return sys.platform == "win32" and bool(getattr(sys, "frozen", False))
+def can_look_for_versions() -> bool:
+    """Tell whether this is a published package, which can announce a newer version."""
+    return bool(getattr(sys, "frozen", False)) and platforms.can_download_tools()
+
+
+def can_replace_itself() -> bool:
+    """Tell whether this is also a single file, which can put a newer version in its place.
+
+    On macOS it is a folder that the system blocks until the user authorizes it.
+    """
+    return can_look_for_versions() and platforms.system() != "macos"
+
+
+def _blocked() -> str:
+    """Return the usual reason for a correct download that does not work."""
+    if platforms.on_windows():
+        return "Windows or the antivirus may be blocking it."
+    return "The system may be blocking it, for example because of its folder."
 
 
 def release_page(release: Release) -> str:
@@ -164,20 +184,31 @@ def _lock(file: int, offset: int) -> bool:
                 return False
             raise
     else:
-        raise OSError(errno.ENOTSUP, "Only Windows is supported")
+        try:
+            fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, offset)
+            return True
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                return False
+            raise
 
 
 def _unlock(file: int, offset: int) -> None:
     if sys.platform == "win32":
         os.lseek(file, offset, os.SEEK_SET)
         msvcrt.locking(file, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.lockf(file, fcntl.LOCK_UN, 1, offset)
 
 
 class Instances:
-    """The windows of the application that this Windows user has open, in any folder.
+    """The windows of the application that this user of the system has open, in any folder.
 
-    Each one keeps a byte of a file locked, and Windows releases it when its process ends. The
+    Each one keeps a byte of a file locked, and the system releases it when its process ends. The
     first byte is a gate: nobody else can start or update while a process has it.
+
+    Outside Windows, the locks belong to the process, and closing the file anywhere in it releases
+    all of them. So each process has only one of these objects, and nothing else opens the file.
     """
 
     def __init__(self, path: Path | None = None) -> None:
@@ -198,8 +229,8 @@ class Instances:
             StartError: The application is being updated, or too many windows are open.
         """
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._file = os.open(self.path, os.O_RDWR | os.O_CREAT)
+            platforms.create_folder(self.path.parent)
+            self._file = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
             if use_gate and not self._close_gate(GATE_SECONDS):
                 raise StartError(f"{APP_NAME} is being updated. It will open when it finishes.")
             if use_gate and os.fstat(self._file).st_size <= INSTANCES:
@@ -256,7 +287,7 @@ class Instances:
             try:
                 _unlock(self._file, 0)
             except OSError:
-                pass  # Windows releases it when the process ends.
+                pass  # The system releases it when the process ends.
 
     def _places(self) -> range:
         return range(1, INSTANCES + 1)
@@ -285,26 +316,38 @@ class Instances:
 
 
 def current_executable() -> Path:
-    """Return the running executable, with its complete name."""
+    """Return the running executable, with its complete name and not the one of a link to it."""
     return Path(sys.executable).resolve()
+
+
+def _name_parts(executable: Path) -> tuple[str, str]:
+    """Return what goes before and after the mark in the names of the files of its updates."""
+    if executable.suffix.lower() == _PROGRAM_SUFFIX:
+        return executable.stem, _PROGRAM_SUFFIX
+    return executable.name, ""
 
 
 def previous_path(executable: Path) -> Path:
     """Return where the replaced version waits until the new one confirms."""
-    return executable.with_name(f"{executable.stem}.ytsd-previous.exe")
+    name, suffix = _name_parts(executable)
+    return executable.with_name(f"{name}.ytsd-previous{suffix}")
 
 
 def _new_download(executable: Path) -> Path:
-    return executable.with_name(f"{executable.stem}.ytsd-update-{secrets.token_hex(4)}.exe")
+    name, suffix = _name_parts(executable)
+    return executable.with_name(f"{name}.ytsd-update-{secrets.token_hex(4)}{suffix}")
 
 
 def leftovers(executable: Path) -> list[Path]:
     """List the files of earlier updates of this executable, and nothing else."""
-    name = re.compile(
-        re.escape(executable.stem) + r"\.ytsd-(?:previous|update-[0-9a-z_]+)\.exe", re.IGNORECASE
+    name, suffix = _name_parts(executable)
+    pattern = re.compile(
+        rf"{re.escape(name)}\.ytsd-(?:previous|update-[0-9a-z_]+){re.escape(suffix)}",
+        # On Linux, the same name with other letters is the one of another executable.
+        re.IGNORECASE if platforms.on_windows() else 0,
     )
     try:
-        return [path for path in executable.parent.iterdir() if name.fullmatch(path.name)]
+        return [path for path in executable.parent.iterdir() if pattern.fullmatch(path.name)]
     except OSError:
         return []
 
@@ -363,6 +406,14 @@ def _delete(path: Path) -> None:
         pass
 
 
+def _not_saved(exc: OSError) -> UpdateError:
+    return UpdateError(
+        "There is not enough space on the disk."
+        if exc.errno == errno.ENOSPC
+        else f"The new version could not be saved ({exc.strerror})."
+    )
+
+
 class Updater:
     """Replace the running executable with a newer version that the user has confirmed.
 
@@ -395,10 +446,13 @@ class Updater:
         """
         self.instances.reserve()
         self.instances.open_gate()
-        staged = _new_download(self.executable)
+        downloaded = staged = _new_download(self.executable)
+        packed = release.distribution.download.content is not None
+        if packed:
+            staged = _new_download(self.executable)
         try:
             # tempfile would try again for a very long time in a folder without permission.
-            stream = staged.open("xb")
+            stream = downloaded.open("xb")
         except OSError as exc:
             raise UpdateError(
                 "The application cannot write in its own folder, so it cannot update itself "
@@ -408,9 +462,13 @@ class Updater:
         try:
             with stream:
                 self._download(release, stream, progress)
+            if packed:
+                self._unpack(release, downloaded, staged)
+                _delete(downloaded)
             self._test(staged, release.version)
         except BaseException:
-            _delete(staged)
+            for path in {downloaded, staged}:
+                _delete(path)
             raise
         return staged
 
@@ -430,13 +488,18 @@ class Updater:
                 stream.write(chunk)
                 stream.flush()
             except OSError as exc:
-                raise UpdateError(
-                    "There is not enough space on the disk."
-                    if exc.errno == errno.ENOSPC
-                    else f"The new version could not be saved ({exc.strerror})."
-                ) from exc
+                raise _not_saved(exc) from exc
         if digest.hexdigest() != expected:
             raise UpdateError("The downloaded file does not match its published checksum.")
+
+    def _unpack(self, release: Release, package: Path, staged: Path) -> None:
+        """Write only the executable of a verified package, with the permissions of this one."""
+        try:
+            extract(package, release.distribution, staged.parent, stored_as=staged.name)
+            permissions = self.executable.stat().st_mode & 0o777
+            staged.chmod(permissions | stat.S_IXUSR)
+        except OSError as exc:
+            raise _not_saved(exc) from exc
 
     def _test(self, staged: Path, version: str) -> None:
         """Run the new version once, without showing it."""
@@ -448,11 +511,11 @@ class Updater:
                 [str(staged), SMOKE_TEST_OPTION, str(result)], timeout=FIRST_RUN_TIMEOUT_SECONDS
             )
             if not reports_version(result, version):
-                raise UpdateError(f"The new version did not pass its test. {_BLOCKED}")
+                raise UpdateError(f"The new version did not pass its test. {_blocked()}")
         except (OSError, RuntimeError) as exc:
             if isinstance(exc, UpdateError):
                 raise
-            raise UpdateError(f"The new version does not start. {_BLOCKED}") from exc
+            raise UpdateError(f"The new version does not start. {_blocked()}") from exc
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -501,7 +564,7 @@ class Updater:
             self.log("Restoring the previous version...")
             self._restore(process, staged)
             raise UpdateError(
-                f"The new version did not open, so the previous one was restored. {_BLOCKED}"
+                f"The new version did not open, so the previous one was restored. {_blocked()}"
             ) from exc
 
     def _start(self, result: Path) -> subprocess.Popen[Any]:
@@ -532,7 +595,7 @@ class Updater:
             try:
                 ProcessRunner.stop_tree(process)
             except (OSError, RuntimeError, subprocess.SubprocessError):
-                pass  # Windows also allows renaming an executable that is running.
+                pass  # An executable can also be renamed while it is running.
         # It is renamed and not deleted, because it could be in use.
         self._return_name(lambda: self.executable.rename(staged))
         self.discard(staged)

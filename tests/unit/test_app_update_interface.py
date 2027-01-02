@@ -10,10 +10,11 @@ from unittest.mock import Mock
 import pytest
 
 from youtube_smart_downloader import app as module
-from youtube_smart_downloader import app_update
+from youtube_smart_downloader import platforms
 from youtube_smart_downloader.app import APPLICATION_CHECK_WAIT_SECONDS, App
 from youtube_smart_downloader.app_update import RestoreError, StartError, UpdateError
 from youtube_smart_downloader.app_update_view import ApplicationNotice, ApplicationProgress
+from youtube_smart_downloader.platforms import System
 from youtube_smart_downloader.processes import Cancelled
 from youtube_smart_downloader.tool_releases import (
     APPLICATION_DISTRIBUTION,
@@ -61,6 +62,7 @@ def app(monkeypatch: pytest.MonkeyPatch, box: Mock) -> Any:
         engine=None,
         events=queue.Queue(),
         instances=Mock(),
+        looks_for_versions=True,
         check_for_updates=True,
         tools_ready=True,
         tool_statuses=[Mock()],
@@ -84,6 +86,7 @@ def app(monkeypatch: pytest.MonkeyPatch, box: Mock) -> Any:
         _set_busy=Mock(),
         _begin_tool_check=Mock(),
         _show_application_notice=Mock(),
+        _update_application=Mock(),
         _show_update_notice=Mock(),
         _offer_managed_tools=Mock(),
         status_label=Mock(),
@@ -105,7 +108,7 @@ def app(monkeypatch: pytest.MonkeyPatch, box: Mock) -> Any:
 def test_nothing_is_asked_from_the_source_or_with_the_check_turned_off(
     app: Any, frozen: bool, setting: bool
 ) -> None:
-    app.instances = Mock() if frozen else None
+    app.looks_for_versions = frozen
     app.check_for_updates = setting
     App._begin_startup_release_check(app)
     assert app.release_worker is None and app._application_wait_until == 0
@@ -206,9 +209,58 @@ def test_notice_is_shown_once_and_later_changes_nothing(
     App._show_application_notice(app)
     assert create.call_args.args[1:3] == (NEW, "about 20 MB")
     assert app._new_release is None and app.worker is None
+    create.call_args.args[3]()
+    app._update_application.assert_called_once_with(NEW)
     # An answer that arrives while it is open does not repeat it.
     App._release_checked(app, NEW, False)
     assert app._new_release is None
+
+
+def test_notice_without_replacement_cannot_start_an_update(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create = Mock()
+    monkeypatch.setattr(module, "ApplicationNotice", create)
+    app.instances, app._new_release = None, NEW
+    App._show_application_notice(app)
+    assert create.call_args.args[1:] == (NEW, "about 20 MB", None)
+
+
+@pytest.mark.parametrize("replaces", [True, False])
+def test_notice_of_each_system(
+    screen: None, monkeypatch: pytest.MonkeyPatch, replaces: bool
+) -> None:
+    opened, update = Mock(), Mock()
+    monkeypatch.setattr("youtube_smart_downloader.app_update_view.open_link", opened)
+    window = App(hidden=True)
+    window.deiconify()
+    try:
+        notice = ApplicationNotice(window, NEW, "about 20 MB", update if replaces else None)
+        window.update()
+        text = notice.details.cget("text")
+        assert "New version: 0.9.1" in text and "about 20 MB" in text
+        assert ("replace it by hand" in text) is not replaces
+        assert notice.later_button.winfo_manager() and notice.update_button.winfo_manager()
+        assert bool(notice.news_button.winfo_manager()) is replaces
+        link = notice.news_button if replaces else notice.update_button
+        assert link.cget("text") == ("What is new" if replaces else "Open download page")
+        # Everything fits in the window.
+        for widget in (notice.details, notice.update_button):
+            assert widget.winfo_height() >= widget.winfo_reqheight()
+        link.invoke()
+        opened.assert_called_once()
+        assert opened.call_args.args[1].endswith("/releases/tag/v0.9.1")
+        assert notice.winfo_exists() and not update.called
+        if replaces:
+            notice.update_button.invoke()
+            update.assert_called_once_with()
+        else:
+            notice.later_button.invoke()
+        assert not notice.winfo_exists()
+    finally:
+        window.update()
+        window.closing = True
+        window.destroy()
 
 
 def test_notice_buttons(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -452,16 +504,16 @@ def test_event_loop_shows_the_progress_and_ends_after_the_new_version_opens(app:
     app._release_checked.assert_called_once()
 
 
-@pytest.mark.parametrize("executable", [True, False])
-def test_about_only_offers_the_check_in_the_executable(
-    app: Any, monkeypatch: pytest.MonkeyPatch, executable: bool
+@pytest.mark.parametrize("packaged", [True, False])
+def test_about_only_offers_the_check_in_a_package(
+    app: Any, monkeypatch: pytest.MonkeyPatch, packaged: bool
 ) -> None:
     create = Mock()
     monkeypatch.setattr(module, "AboutWindow", create)
-    app.instances = Mock() if executable else None
+    app.looks_for_versions = packaged
     app._begin_manual_release_check = Mock()
     App._show_about(app)
-    create.assert_called_once_with(app, app._begin_manual_release_check if executable else None)
+    create.assert_called_once_with(app, app._begin_manual_release_check if packaged else None)
     App._show_about(app)
     create.assert_called_once()
     app.closing, app._about_window = True, None
@@ -545,6 +597,29 @@ def test_unwritable_confirmation_does_not_prevent_working(
     cleaned.assert_called_once()
 
 
+def package(monkeypatch: pytest.MonkeyPatch, system: System) -> None:
+    """Start as the published package of a system."""
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    monkeypatch.setattr(platforms, "system", lambda: system)
+    monkeypatch.setattr(platforms, "can_download_tools", lambda: True)
+    monkeypatch.setattr(platforms, "release_library_path", Mock())
+
+
+@pytest.mark.parametrize("arguments", [[], ["--smoke-test", "result.json"]])
+def test_macos_only_looks_for_versions(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    instances, window = Mock(), Mock()
+    package(monkeypatch, "macos")
+    monkeypatch.setattr(module, "Instances", instances)
+    monkeypatch.setattr(module, "App", window)
+    monkeypatch.setattr("sys.argv", ["app", *arguments])
+    module.main()
+    instances.assert_not_called()
+    assert window.call_args.kwargs["instances"] is None
+    assert window.call_args.kwargs["looks_for_versions"] is not bool(arguments)
+
+
 @pytest.mark.parametrize(
     "arguments,use_gate", [([], True), (["--after-update", "started.json"], False)]
 )
@@ -552,13 +627,14 @@ def test_executable_takes_a_place_before_opening(
     monkeypatch: pytest.MonkeyPatch, arguments: list[str], use_gate: bool
 ) -> None:
     instances, window = Mock(), Mock()
-    monkeypatch.setattr(module, "supported", lambda: True)
+    package(monkeypatch, "linux")
     monkeypatch.setattr(module, "Instances", lambda: instances)
     monkeypatch.setattr(module, "App", window)
     monkeypatch.setattr("sys.argv", ["app", *arguments])
     module.main()
     instances.enter.assert_called_once_with(use_gate=use_gate)
     assert window.call_args.kwargs["instances"] is instances
+    assert window.call_args.kwargs["looks_for_versions"] is True
     assert (window.call_args.kwargs["update_result"] is None) is use_gate
 
 
@@ -567,14 +643,10 @@ def test_executable_ends_with_an_explanation_during_an_update(
 ) -> None:
     instances, window = Mock(), Mock()
     instances.enter.side_effect = StartError("being updated")
-    monkeypatch.setattr(module, "supported", lambda: True)
+    package(monkeypatch, "linux")
     monkeypatch.setattr(module, "Instances", lambda: instances)
     monkeypatch.setattr(module, "App", window)
     monkeypatch.setattr("sys.argv", ["app"])
     module.main()
     box.showinfo.assert_called_once()
     window.assert_not_called()
-
-
-def test_source_code_has_no_update() -> None:
-    assert not app_update.supported()

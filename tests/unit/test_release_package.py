@@ -16,6 +16,12 @@ from combine_release import combine
 from package_release import build_provenance, package_release
 
 from youtube_smart_downloader import platforms
+from youtube_smart_downloader.app_update import (
+    AFTER_UPDATE_OPTION,
+    SMOKE_TEST_OPTION,
+    write_result,
+)
+from youtube_smart_downloader.managed_tools import extract
 from youtube_smart_downloader.platforms import System
 from youtube_smart_downloader.tool_releases import (
     APPLICATION_DISTRIBUTION,
@@ -68,10 +74,25 @@ def test_windows_package_keeps_the_contract_with_the_installed_versions(tmp_path
         assert set(archive.namelist()) == {"YouTubeSmartDownloader.exe", *DOCUMENTS}
         assert archive.read("YouTubeSmartDownloader.exe") == CONTENT
     assert list(checksums(folder)) == [*NAMES["windows"], "PROVENANCE.json"]
-    # Installed versions read this file to verify their update.
+
+
+@pytest.mark.parametrize("system", ["windows", "linux", "macos"])
+def test_each_system_finds_and_verifies_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, system: System
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: system)
+    folder = tmp_path / "dist"
+    build(folder, system)
     application = Release("stable", "1.2.3", APPLICATION_DISTRIBUTION)
+    download = folder / application.file
     text = (folder / application.checksums).read_text(encoding="utf-8")
-    assert published_sha256(text, application.file) == [hashlib.sha256(CONTENT).hexdigest()]
+    expected = hashlib.sha256(download.read_bytes()).hexdigest()
+    assert published_sha256(text, application.file) == [expected]
+    # Only the package of Linux is opened by the installed version.
+    assert (application.distribution.download.content is not None) is (system == "linux")
+    if system == "linux":
+        extract(download, APPLICATION_DISTRIBUTION, tmp_path, stored_as="new version")
+        assert (tmp_path / "new version").read_bytes() == CONTENT
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no permission to run")
@@ -156,6 +177,48 @@ def test_a_release_has_the_files_that_each_system_tested(parts: Path, tmp_path: 
     found = json.loads((release / "PROVENANCE.json").read_text(encoding="utf-8"))
     tools = {system: {"python": system} for system in NAMES}
     assert found == {**provenance("windows"), "systems": tools}
+
+
+def found_by_version_0_5_0(entry: dict[str, Any], sums: str) -> tuple[str, str, str] | None:
+    """Return the tag, file and checksum that version 0.5.0 for Windows would download.
+
+    These are the rules of a published version, which can no longer change. Do not correct them.
+    """
+    if entry["draft"] or entry["prerelease"] or entry.get("immutable") is not True:
+        return None
+    version = entry["tag_name"].removeprefix("v")
+    number = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+    if not entry["tag_name"].startswith("v") or not re.fullmatch(number, version):
+        return None
+    sizes = {asset["name"]: int(asset["size"]) for asset in entry["assets"]}
+    file = "YouTubeSmartDownloader.exe"
+    if file not in sizes or "SHA256SUMS.txt" not in sizes:
+        return None
+    lines = [line.split() for line in sums.splitlines()]
+    found = [line[0] for line in lines if len(line) == 2 and line[1] == file]
+    valid = [value.lower() for value in found if re.fullmatch(r"[0-9A-Fa-f]{64}", value)]
+    return (f"v{version}", file, valid[0]) if len(valid) == 1 else None
+
+
+def test_version_0_5_0_for_windows_accepts_the_release(parts: Path, tmp_path: Path) -> None:
+    release = tmp_path / "release"
+    combine(parts, release)
+    entry = {
+        "tag_name": "v1.2.3",
+        "draft": False,
+        "prerelease": False,
+        "immutable": True,
+        "assets": [{"name": p.name, "size": p.stat().st_size} for p in release.iterdir()],
+    }
+    sums = (release / "SHA256SUMS.txt").read_text(encoding="utf-8")
+    tag, file, digest = found_by_version_0_5_0(entry, sums) or ("", "", "")
+    assert (tag, file) == ("v1.2.3", "YouTubeSmartDownloader.exe")
+    assert hashlib.sha256((release / file).read_bytes()).hexdigest() == digest
+    # It starts the new version with these options, and reads the file that it writes.
+    assert (SMOKE_TEST_OPTION, AFTER_UPDATE_OPTION) == ("--smoke-test", "--after-update")
+    write_result(tmp_path / "result.json", "1.2.3")
+    result = json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "ok" and result["version"] == "1.2.3"
 
 
 def test_a_release_needs_every_system(parts: Path, tmp_path: Path) -> None:

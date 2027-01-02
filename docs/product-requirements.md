@@ -18,7 +18,7 @@ The core is **choose the source, languages and quality; download exactly those t
 - A fragment of a video, with start and end, for an individual video or for each line of a TXT file.
 - Browser impersonation, to reduce the requests that YouTube rejects because they do not come from a browser.
 - Download, verification and update of the external tools that do the work.
-- Update of the application itself from its GitHub releases, after confirmation.
+- Update of the application itself from its GitHub releases, after confirmation. On macOS, it only announces the new version.
 
 Outside the product: general-purpose editing, arbitrary transcoding, such as converting audio to MP3, and changes to files already downloaded, which belong to tools such as MediaTrack Forge; sites other than YouTube; signing in to YouTube or importing browser cookies; a proxy, a VPN or any promise of anonymity; and circumventing access controls.
 
@@ -103,7 +103,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 | AC-28 | Folder with the records of version 0.4.1 | Repeat a recorded video, and then download another one | The first one is reported as archived; afterwards one file has every record |
 | AC-29 | Video with AAC and a better Opus track, already downloaded as M4A | Download only the audio with "Best quality" | The Opus track is saved without converting it, and the M4A file does not change |
 | AC-30 | Video whose original track and best Spanish track are different, with the same language and format | Download only the audio, with "Original / default" and "Spanish (any region)" | Two files, one of them with the ending `original`, in any order of the languages |
-| AC-31 | Newer version published | Start the application and choose "Update now" | It opens in the new version, with the same name, folder and preferences |
+| AC-31 | Newer version published | Start the application on Windows or Linux and choose "Update now" | It opens in the new version, with the same name, folder and preferences |
 | AC-32 | New version that does not start | Choose "Update now" | The previous version continues to work under its original name, with an explanation |
 | AC-33 | Newer version published | Choose "Later" | Nothing is downloaded or changed |
 | AC-34 | Video with a normal English track and a narrator one with a higher bitrate | Request English with the default settings, and then with "Ignore narrator tracks" off and another folder | The normal track, and then the narrator one |

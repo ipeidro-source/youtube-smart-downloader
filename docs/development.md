@@ -66,21 +66,21 @@ python scripts/validate_openspec.py
 uv run --locked python scripts/build_application.py
 uv run --locked python scripts/package_release.py
 uv run --locked python scripts/check_package.py
-uv run --locked python scripts/check_update_windows.py  # Only on Windows
+uv run --locked python scripts/check_update.py  # Not on macOS
 ```
 
-These commands build the package of the system in use, in `dist`, and do not publish anything. `build_application.py` uses the recipe `scripts/application.spec` and writes the notices of what it includes: it stops if a library is unknown or its license is missing. `check_package.py` extracts the package as a user does, checks its documents, version and, on macOS, its signature, starts the application, and checks that an external program does not receive its libraries. It opens a window: on Linux without a screen, run it with `xvfb-run --auto-servernum`. `check_update_windows.py` builds small temporary executables that replace themselves, correctly and with each failure, and checks that the packaged application can take the place of an earlier version.
+These commands build the package of the system in use, in `dist`, and do not publish anything. `build_application.py` uses the recipe `scripts/application.spec` and writes the notices of what it includes: it stops if a library is unknown or its license is missing. `check_package.py` extracts the package as a user does, checks its documents, version and, on macOS, its signature, starts the application, and checks that an external program does not receive its libraries. It opens a window: on Linux without a screen, run it with `xvfb-run --auto-servernum`. `check_update.py`, which also opens windows, builds small temporary executables that replace themselves, correctly and with each failure, and checks that the packaged application can take the place of an earlier version.
 
 ### Test the update by hand
 
-An executable built with `--update-origin` looks for new versions in a local server instead of GitHub. `check_package.py` rejects it, so it cannot be published. Change the version in `pyproject.toml` only in a temporary copy, and run `uv sync` in it before each build:
+On Windows and Linux, an executable built with `--update-origin` looks for new versions in a local server instead of GitHub. `check_package.py` rejects it, so it cannot be published. Change the version in `pyproject.toml` only in a temporary copy, and run `uv sync` in it before each build:
 
 ```powershell
 uv run python scripts/build_application.py --update-origin http://127.0.0.1:8765 --dist-dir <folder>
-uv run --locked python scripts/serve_update.py <new executable> <its version> --download-seconds 20
+uv run --locked python scripts/serve_update.py <new version> <its number> --download-seconds 20
 ```
 
-Start the older executable while the server runs. Set `APPDATA` and `LOCALAPPDATA` to temporary folders first, so that the test uses neither your preferences nor your cache of releases.
+The new version is the file that a release has for the system: the executable on Windows, and the `tar.gz` of `package_release.py` on Linux. Start the older executable while the server runs. Set `APPDATA` and `LOCALAPPDATA`, or on Linux `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME`, to temporary folders first, so that the test uses neither your preferences nor your cache of releases.
 
 ## Releases
 

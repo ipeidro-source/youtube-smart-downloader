@@ -32,7 +32,8 @@ jobs:
         with:
           # Same version and checksums as tools/uv.
           version: '0.13.15'
-          enable-cache: true
+          # What is published does not depend on a cache. By default, the action uses it.
+          enable-cache: false
           checksum: ${{ runner.os == 'macOS' && 'fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21' || '0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab' }}
       - name: Install the locked environment
         run: uv sync --locked
@@ -47,9 +48,14 @@ jobs:
           screen=()
           if [ "$RUNNER_OS" = Linux ]; then screen=(xvfb-run --auto-servernum); fi
           "${screen[@]}" uv run --locked python scripts/check_package.py
+      # On macOS, the application does not replace itself.
       - name: Check the update of the executable
-        if: runner.os == 'Windows'
-        run: uv run --locked python scripts/check_update_windows.py
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          screen=()
+          if [ "$RUNNER_OS" = Linux ]; then screen=(xvfb-run --auto-servernum); fi
+          "${screen[@]}" uv run --locked python scripts/check_update.py
       # Always the last step: an artifact means that its files passed every check.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

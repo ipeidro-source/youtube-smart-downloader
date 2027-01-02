@@ -110,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             if content is None:
                 self.send_error(404)
                 return
-            declared = server.declared_length if self.path.endswith(".exe") else None
+            declared = server.declared_length if self.path.endswith((".exe", ".tar.gz")) else None
             self.answer(content, declared or len(content))
         elif self.path.startswith("/api/repos/"):
             content = json.dumps(server.releases).encode()
