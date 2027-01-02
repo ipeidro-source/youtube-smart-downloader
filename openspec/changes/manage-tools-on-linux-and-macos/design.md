@@ -20,11 +20,22 @@
 - The programs are stored as `yt-dlp`, `deno`, `ffmpeg` and `ffprobe`, whatever their published name.
 - A checksum line is valid for the exact name of the file, with or without `./` before it. No other path is accepted.
 - The FFmpeg of Linux reports `n9.1-71-g6642cd76fc-20270101`, like the Windows one.
-- The builds of BtbN are now in `FFmpeg-Builds/FFmpeg-Builds`, and GitHub redirects the old address. The implementation confirms that it is the same project before using the new one. Their releases are not immutable, as until now.
+- The releases of the FFmpeg for Linux and Windows are not immutable, as until now.
+
+## Address of FFmpeg for Linux and Windows
+
+GitHub redirects `BtbN/FFmpeg-Builds` to `FFmpeg-Builds/FFmpeg-Builds`. Version 0.5.0 follows that redirection and still works. Who controls the new organization is not confirmed by BtbN. In favor: a [change merged in mpv](https://github.com/mpv-player/mpv/pull/18791) on 2026-11-09 says that the project moved to its own organization.
+
+| Option | For | Against |
+|---|---|---|
+| **New address (proposed)** | The confirmation shows where the files really come from, and nothing depends on the redirection | It accepts by name an organization without a confirmation of BtbN |
+| Old address | No change | It downloads the same files from the same organization, but shows another name. If somebody creates a repository with the old name, the origin changes without notice |
+
+Neither one avoids trusting that organization; only another source would. In both cases the SHA-256 comes from the same release.
 
 ## FFmpeg for macOS
 
-Measured in #123 on a GitHub runner with macOS 15.8 and arm64, with versions 8.1.4 and 9.1:
+Measured in #123 on a GitHub runner with macOS 15.8 and arm64, with versions 8.1.4 and 9.1. Version 9.1 gives the same results on macOS 26, and passes the 125 integration tests on both:
 
 | | `jauderho/ffmpeg4apple` (proposed) | `shaka-project/static-ffmpeg-binaries` |
 |---|---|---|
@@ -43,13 +54,13 @@ Measured in #123 on a GitHub runner with macOS 15.8 and arm64, with versions 8.1
 - The file also has ffplay, which is not extracted.
 - It is 85 MB, within the current limit.
 
-**Version of macOS.** The programs declare macOS 26 as their minimum, but 9.1 works on 15.8. The application does not compare versions of the system: the first run decides. A program could start and fail later in a function that the system does not have; then the download of that video fails with its reason. The documentation says that macOS 26 is the minimum supported.
+**Version of macOS.** The programs declare macOS 26 as their minimum, but 9.1 also works on 15.8. The application does not compare versions of the system: the first run decides. A program could start and fail later in a function that the system does not have; then the download of that video fails with its reason. The documentation says that macOS 26 is the minimum supported.
 
 **Certificates.** FFmpeg 9 verifies the HTTPS servers by default, and this build does not find the certificates of macOS. The temporal ranges would fail, because FFmpeg reads them directly.
 
 - On macOS, the external tools receive `SSL_CERT_FILE=/etc/ssl/cert.pem`, the file of the system, unless the user has already defined that variable. It also reaches the FFmpeg that yt-dlp starts.
-- It was tested in #123: HTTPS works, and a self-signed certificate is still rejected. The verification is never turned off.
-- On Linux it is not necessary: the build of BtbN reads HTTPS on Ubuntu 24.04 without changes.
+- It was tested in #123 on macOS 15: HTTPS works, and a self-signed certificate is still rejected. On macOS 26, HTTPS also fails without certificates and works when they are given, but not yet with this variable: the test of the implementation covers it. The verification is never turned off.
+- On Linux it is not necessary: on Ubuntu 24.04, the build of BtbN reads HTTPS without changes, also a range started by yt-dlp.
 
 | Alternative | Why not |
 |---|---|
