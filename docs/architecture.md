@@ -97,7 +97,7 @@ Requests, preferences, plans and tool states are frozen dataclasses. The report 
 
 Tk runs on the main thread. A download or a tool operation runs in one worker thread, the tool check in another, and the check of new versions of the application in another. The files of an earlier update are deleted in a short thread at startup. They only communicate through an event queue that the window reads every 100 ms.
 
-Each job has its own cancellation event and is never reused. `ProcessRunner` checks the event while a program runs and, when it is set, stops the whole process tree. Outside Windows, each program has its own process group, which is also stopped when the program ends, because one that it started could still be running. Closing the window cancels the work and waits for the threads to finish.
+Each job has its own cancellation event and is never reused. `ProcessRunner` checks the event while a program runs and, when it is set, stops the whole process tree. Outside Windows, each program has its own process group, which is also stopped when the program ends, because one that it started could still be running. The application waits until no process of the group is running, for 5 seconds at most, because each one keeps its locks and files until it ends. Closing the window cancels the work and waits for the threads to finish.
 
 Concurrent writers to one destination are not coordinated by an interprocess archive lock.
 

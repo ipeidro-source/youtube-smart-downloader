@@ -25,6 +25,9 @@ _STOP_TIMEOUT_SECONDS = 5
 _POLL_SECONDS = 0.1
 """Interval to check if it has to stop while it passes or reads output, or waits for the end."""
 
+_GROUP_POLL_SECONDS = 0.01
+"""Interval to check if a stopped group has ended, which usually takes some milliseconds."""
+
 _READER_TIMEOUT_SECONDS = 2
 """Limit for the thread that reads the output to end."""
 
@@ -39,6 +42,31 @@ def _exits(process: subprocess.Popen[Any]) -> bool:
     except subprocess.TimeoutExpired:
         return False
     return True
+
+
+if sys.platform != "win32":
+
+    def _is_running(stat_file: Path, group: int) -> bool:
+        """Tell whether a process of Linux belongs to a group and has not ended."""
+        try:
+            fields = stat_file.read_bytes().rpartition(b")")[2].split()
+        except OSError:
+            return False
+        state, threads = fields[0], int(fields[17])
+        # A process that has ended is listed until its parent asks for its result, which may
+        # never happen. Its first thread can also end before the others.
+        return int(fields[2]) == group and (state not in (b"Z", b"X") or threads > 1)
+
+    def _group_is_running(group: int) -> bool:
+        try:
+            os.killpg(group, 0)
+        except (ProcessLookupError, PermissionError):
+            # The group no longer exists. macOS denies the permission if all its processes have
+            # ended but are still listed.
+            return False
+        if platforms.system() == "macos":
+            return True
+        return any(_is_running(path, group) for path in Path("/proc").glob("[0-9]*/stat"))
 
 
 class ProcessRunner:
@@ -81,12 +109,18 @@ class ProcessRunner:
                 process.wait(timeout=_STOP_TIMEOUT_SECONDS)
                 raise RuntimeError("Timed out while stopping the process tree") from exc
         else:
+            deadline = time.monotonic() + _STOP_TIMEOUT_SECONDS
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
-                # The group no longer exists. macOS denies the permission if all its processes
-                # have ended but are still listed.
-                pass
+                pass  # It has ended, as _group_is_running explains.
+            process.wait(timeout=_STOP_TIMEOUT_SECONDS)
+            # Its children can end later, and they keep their locks and files until then.
+            while _group_is_running(process.pid):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Could not confirm termination of the process tree")
+                time.sleep(_GROUP_POLL_SECONDS)
+            return
         process.wait(timeout=_STOP_TIMEOUT_SECONDS)
 
     def run(
