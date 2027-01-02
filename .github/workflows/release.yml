@@ -55,6 +55,12 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.validate.outputs.tag }}
     steps:
+      # "CI result" does not need macOS. The result of a job that never got a runner is not
+      # documented, so this requires the proof that the tests finished.
+      - name: Require the tests on macOS
+        env:
+          MACOS_PASSED: ${{ needs.build.outputs.macos-passed }}
+        run: test "$MACOS_PASSED" = 'true'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
