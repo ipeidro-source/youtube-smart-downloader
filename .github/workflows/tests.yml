@@ -109,6 +109,10 @@ jobs:
           TEST: ${{ inputs.test }}
           REPETITIONS: ${{ inputs.repetitions }}
         run: |
+          if [[ ! "$REPETITIONS" =~ ^[1-9][0-9]{0,3}$ ]]; then
+            echo "::error::The repetitions must be a whole number from 1 to 9999"
+            exit 1
+          fi
           failures=0
           for ((number = 1; number <= REPETITIONS; number++)); do
             uv run --locked pytest -q "$TEST" || failures=$((failures + 1))
