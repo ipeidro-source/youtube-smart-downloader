@@ -15,6 +15,10 @@ The system SHALL download, verify, update and restore the tools on Windows x64, 
 - **WHEN** an archive has one of the expected programs as a link or a special file, or two files with the same expected name
 - **THEN** it is discarded and the active tool does not change.
 
+#### Scenario: Secure connections of FFmpeg on macOS
+- **WHEN** FFmpeg requests media over HTTPS on macOS, also when yt-dlp starts it
+- **THEN** it verifies the server with the certificates of the system, and a server whose certificate is not valid is rejected.
+
 #### Scenario: FFmpeg for macOS that can change
 - **WHEN** a release of FFmpeg for macOS is not immutable
 - **THEN** it is not offered or installed, also if its version is the highest one.

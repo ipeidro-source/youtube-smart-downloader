@@ -9,13 +9,13 @@ On Linux and macOS, the application cannot download the tools that it needs: if 
 
 ## Pending to confirm in #123
 
-Its version 9.1, the only immutable one so far, on macOS 26, and the integration tests with this FFmpeg. What has been measured is from 8.1.4 on macOS 15. If something fails, this Change goes back to the owner.
+FFmpeg 9.1, the only immutable version so far, works on macOS 15.8. The same check on macOS 26 is pending. If it fails, this Change goes back to the owner.
 
 ## What Changes
 
 - yt-dlp, Deno, FFmpeg and ffprobe are downloaded, verified, updated and restored on Linux x64 and macOS arm64 with the same rules, windows and confirmations as on Windows.
 - On other computers, such as Linux on ARM, the application uses the working copies in PATH and explains why it cannot download them.
-- Windows keeps its files, its copies and its behavior.
+- Windows keeps its files, its copies and its behavior. Only the address of FFmpeg is updated.
 
 ## Proposals for the owner
 
@@ -25,7 +25,8 @@ Approving this Change approves them. The reasons are in `design.md`.
 |---|---|
 | **FFmpeg for macOS: who publishes it** | [`jauderho/ffmpeg4apple`](https://github.com/jauderho/ffmpeg4apple). **It is a personal repository, created in July 2026 and with very little use.** The SHA-256 is published by the same account, so it does not protect if that account is compromised. Only immutable releases are used, and the waiting period of three days also applies |
 | **FFmpeg for macOS: version of the system** | **It declares macOS 26 as its minimum.** On an earlier one, the application still offers it and tests it before using it. If it does not work, it says so, and the user needs another FFmpeg in PATH. It started on macOS 15.8, but earlier versions are not supported |
-| FFmpeg for Linux | The static variant of BtbN, with everything inside the two programs, instead of the one with separate libraries used on Windows. It is larger, but simpler and safer to extract |
+| FFmpeg for Linux | The static variant of BtbN, with everything inside the two programs, instead of the one with separate libraries used on Windows. The download is 65 MB instead of 55 MB, but it is simpler and safer to extract |
+| Address of the FFmpeg builds | BtbN has moved its project to `FFmpeg-Builds/FFmpeg-Builds`, and GitHub redirects the old address. The new one is used on Linux and Windows, so that it does not depend on that redirection. The files are the same |
 | Homebrew on macOS | An application opened from Finder does not see the tools installed with Homebrew. They are not looked for: the application offers its own download |
 
 ## Capabilities
@@ -57,11 +58,13 @@ Approving this Change approves them. The reasons are in `design.md`.
 - Update, return to the previous copy, damaged copy, cancellation and checksum failure behave as on Windows.
 - yt-dlp uses the FFmpeg and Deno of the application, also if PATH has others or none.
 - On an architecture without files, four working copies in PATH allow downloads, and a missing one is explained.
+- On macOS, FFmpeg downloads a temporal range over HTTPS and rejects a server with a certificate that is not valid.
 - The managed copies of version 0.5.0 on Windows are used without downloading them again.
 
 ## Tests
 
 - **Unit**, with synthetic archives and a local server, for the three systems: file chosen for each system and architecture; checksums in each published format; ZIP, `tar.xz` and `tar.gz`; releases of FFmpeg for macOS that are not immutable or not in order; missing, repeated, linked and special files, paths outside the folder and sizes over the limit; permissions; state of version 0.5.0; computer without files.
+- **Integration on macOS**, with the chosen FFmpeg: HTTPS with a valid certificate and with a self-signed one, directly and started by yt-dlp. The current tests only use HTTP.
 - **CI, on Linux and macOS:** the real download, verification and first run of each tool from GitHub, outside the tests that decide whether a Pull Request passes if the network makes them unstable, and always before the acceptance of this Change.
 - Ruff, mypy, pytest and OpenSpec validation on the three systems.
 - **Manual, by the owner:** once, with the complete version, on WSL and Windows.

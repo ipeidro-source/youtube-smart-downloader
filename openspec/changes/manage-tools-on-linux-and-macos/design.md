@@ -8,11 +8,23 @@
 
 - The files of yt-dlp are in its [documentation](https://pypi.org/project/yt-dlp/): the Linux one needs glibc 2.17 and the macOS one is universal, from macOS 10.15. Both are published in the same `SHA2-256SUMS`.
 - BtbN [says](https://github.com/BtbN/FFmpeg-Builds) that its Linux builds need glibc 2.28 and Linux 4.18. Ubuntu 24.04 satisfies it.
-- The names of the Deno and BtbN files for Linux and macOS, their sizes and the format of their checksums have not been checked against a current release. The implementation does it first. If one is different, it changes this table and not the behavior, except a source or variant that does not exist, which goes back to the owner.
+- Checked in #123 on 2027-01-02, with these releases:
+
+| File | Size | Content | Checksum |
+|---|---|---|---|
+| `deno-x86_64-unknown-linux-gnu.zip`, v2.9.10 | 43 MB | Only `deno` | `<file>.sha256sum`, with the checksum and the name, not the format of the Windows one |
+| `deno-aarch64-apple-darwin.zip`, v2.9.10 | 40 MB | Only `deno` | The same |
+| `ffmpeg-n9.1-71-g6642cd76fc-linux64-gpl-9.1.tar.xz` | 65 MB | A root folder with `LICENSE.txt` and `bin/` | `checksums.sha256`, as on Windows |
+| `ffmpeg-9.1-macos-arm64.tar.gz` | 85 MB | `ffmpeg-9.1-macos-arm64`, `ffprobe-9.1-macos-arm64` and the one of ffplay, without folders | `SHA256SUMS.txt`, with `./` before the name |
+
+- The programs are stored as `yt-dlp`, `deno`, `ffmpeg` and `ffprobe`, whatever their published name.
+- A checksum line is valid for the exact name of the file, with or without `./` before it. No other path is accepted.
+- The FFmpeg of Linux reports `n9.1-71-g6642cd76fc-20270101`, like the Windows one.
+- The builds of BtbN are now in `FFmpeg-Builds/FFmpeg-Builds`, and GitHub redirects the old address. The implementation confirms that it is the same project before using the new one. Their releases are not immutable, as until now.
 
 ## FFmpeg for macOS
 
-Measured in #123 on a GitHub runner with macOS 15 and arm64, with version 8.1.4:
+Measured in #123 on a GitHub runner with macOS 15.8 and arm64, with versions 8.1.4 and 9.1:
 
 | | `jauderho/ffmpeg4apple` (proposed) | `shaka-project/static-ffmpeg-binaries` |
 |---|---|---|
@@ -31,7 +43,13 @@ Measured in #123 on a GitHub runner with macOS 15 and arm64, with version 8.1.4:
 - The file also has ffplay, which is not extracted.
 - It is 85 MB, within the current limit.
 
-**Version of macOS.** The programs declare macOS 26 as their minimum, but 8.1.4 starts on 15.8. The application does not compare versions of the system: the first run decides. A program could start and fail later in a function that the system does not have; then the download of that video fails with its reason. The documentation says that macOS 26 is the minimum supported.
+**Version of macOS.** The programs declare macOS 26 as their minimum, but 9.1 works on 15.8. The application does not compare versions of the system: the first run decides. A program could start and fail later in a function that the system does not have; then the download of that video fails with its reason. The documentation says that macOS 26 is the minimum supported.
+
+**Certificates.** FFmpeg 9 verifies the HTTPS servers by default, and this build does not find the certificates of macOS. The temporal ranges would fail, because FFmpeg reads them directly.
+
+- On macOS, the external tools receive `SSL_CERT_FILE=/etc/ssl/cert.pem`, the file of the system, unless the user has already defined that variable. It also reaches the FFmpeg that yt-dlp starts.
+- It was tested in #123: HTTPS works, and a self-signed certificate is still rejected. The verification is never turned off.
+- On Linux it is not necessary: the build of BtbN reads HTTPS on Ubuntu 24.04 without changes.
 
 | Alternative | Why not |
 |---|---|
