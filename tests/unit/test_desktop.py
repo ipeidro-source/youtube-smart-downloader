@@ -47,6 +47,8 @@ def app(screen: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[App]:
     window.deiconify()
     yield window
     if not window.closing:
+        # Windows can fail in the next window if this one still has messages without processing.
+        window.update()
         window.closing = True
         window.destroy()
 
@@ -240,7 +242,8 @@ def test_address_is_shown_if_there_is_no_browser_at_all(
 ) -> None:
     monkeypatch.setattr("webbrowser.get", Mock(side_effect=webbrowser.Error("None")))
     open_link(app, URL)
-    assert link_windows(app)
+    (link,) = link_windows(app)
+    wait_for(app, lambda: app.grab_current() is link)
 
 
 # Texts
