@@ -1,6 +1,6 @@
 # Usage
 
-How to install and use the application on Windows, Linux and macOS. It has the same functions on the three systems, except the [update of the application](#update-the-application) on macOS. What it cannot do is in the [current limitations](status.md#operational-limitations), and how to remove it in [uninstallation](UNINSTALL.md).
+How to install and use the application on Windows, Linux and macOS. It has the same functions on the three systems, except for the [update of the application](#update-the-application) on macOS. What it cannot do is in the [current limitations](status.md#operational-limitations), and how to remove it in [uninstallation](UNINSTALL.md).
 
 ## Install
 
@@ -21,7 +21,7 @@ tar -xzf YouTubeSmartDownloader-*-Linux-x64.tar.gz
 ./YouTubeSmartDownloader/YouTubeSmartDownloader
 ```
 
-The executable already has permission to run. Keep the folder where you can write, so that the application can update itself. <!-- #127 --> It does not add an entry to the menu of applications, and some desktops show a generic icon in their bar.
+The executable already has permission to run. Keep the folder where you can write, so that the application can update itself. It does not add an entry to the menu of applications, and some desktops show a generic icon in their bar.
 
 ### WSL
 
@@ -248,7 +248,7 @@ The **Tools** window has:
 At startup, the application asks GitHub whether there is a newer version. If so, a notice shows both versions and the size. **What is new** opens its page.
 
 - **Update now** downloads the new version, checks it, starts it once to test it and puts it in the place of the current one, with the same name and folder. The application closes and opens again in the new version, with your preferences. You can cancel until the replacement begins.
-- **Open download page**, on macOS, takes the place of **Update now**: the application does not replace itself there. Download the new version, close the application and replace `YouTubeSmartDownloader.app`. <!-- #127 -->
+- **Open download page**, on macOS, takes the place of **Update now** and **What is new**: the application does not replace itself there. Download the new version, close the application and replace `YouTubeSmartDownloader.app`.
 - **Later** changes nothing. The notice appears again at the next start.
 
 To check at any time, use **About > Check for updates**. To stop the check at startup, turn off **Look for new versions at startup** in the [advanced settings](#advanced-settings).
@@ -257,10 +257,10 @@ If something fails, the version that you have continues to work. If the new vers
 
 - **Other windows:** close the other windows of the application before updating, also the ones of copies in other folders. The application does not detect the ones that another user of the computer has open from a shared folder; close them too.
 - **Protected folder:** if the application cannot write in its own folder, it explains it and offers to open the page of the version. It never asks for administrator permission.
-- **The system** can block the new version: on Windows, also the antivirus, because it is not signed. In that case nothing is replaced. <!-- #127 -->
-- **A link to the executable**, on Linux, is still valid: the real file is replaced. <!-- #127 -->
+- **The system** can block the new version: on Windows, also the antivirus, because it is not signed. In that case nothing is replaced.
+- **A link to the executable**, on Linux, is still valid: the real file is replaced.
 - **Extracted documents:** the ones that came in the package are not updated. **About > Licenses** has the license and the notices of the version in use, and the package of each release has all its documents.
-- **Interrupted update:** if the computer turned off during the replacement, the previous version may be next to the executable, as `YouTubeSmartDownloader.ytsd-previous.exe`, without `.exe` on Linux. <!-- #127 --> See [how to recover it](UNINSTALL.md#recover-the-previous-version-after-an-interrupted-update).
+- **Interrupted update:** if the computer turned off during the replacement, the previous version may be next to the executable, as `YouTubeSmartDownloader.ytsd-previous.exe`, without `.exe` on Linux. See [how to recover it](UNINSTALL.md#recover-the-previous-version-after-an-interrupted-update).
 
 Version 0.4.2 and earlier ones for Windows do not have this function: download the new version yourself once.
 
@@ -284,5 +284,5 @@ Version 0.4.2 and earlier ones for Windows do not have this function: download t
 | "Impersonation profile unavailable" | Choose **Automatic** in **Advanced settings > Impersonation**, or update yt-dlp |
 | "YouTube is rejecting requests" | Wait, from some minutes to some hours, and repeat the download. See [Limits of YouTube](#limits-of-youtube) |
 | "Another window ... is open" when updating | Close every other window of the application and try again |
-| "The new version does not start" | The system may be blocking it; on Windows, also the antivirus. Your version has not changed. Download the new one from its page and check the message of the system <!-- #127 --> |
+| "The new version does not start" | The system may be blocking it; on Windows, also the antivirus. Your version has not changed. Download the new one from its page and check the message of the system |
 | The video needs to sign in, such as a private one | Not supported |
