@@ -1,20 +1,17 @@
 """Shared fixtures."""
 
+import ctypes
 import os
 import shutil
 import subprocess
 import sys
 import tkinter
-from collections.abc import Callable
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from youtube_smart_downloader import platforms
-
-WINDOW_ATTEMPTS = 3
-"""How many times a test on Windows tries to start Tcl. See `new_window`."""
 
 _virtual_screen: "subprocess.Popen[bytes] | None" = None
 
@@ -43,35 +40,50 @@ def pytest_unconfigure() -> None:
         _virtual_screen.wait()
 
 
+@pytest.fixture(scope="session")
+def tcl_output() -> Iterator[None]:
+    """Give Tcl its own standard handles on Windows, which are open until the end.
+
+    Tcl keeps the ones that the process has when it starts. pytest closes and replaces those in
+    each test to capture the output, and Windows gives the number of a closed one to another file.
+    When it is a file that Tcl opens, Tcl believes that it is already open and fails: now and then
+    it "can't find a usable init.tcl", or cannot read an image. The application does not replace
+    its output, so it is not affected.
+    """
+    if sys.platform != "win32":
+        yield
+        return
+    import msvcrt
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetStdHandle.restype = ctypes.c_void_p
+    kernel32.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    with (
+        open(os.devnull, "rb") as stdin,
+        open(os.devnull, "wb") as out,
+        open(os.devnull, "wb") as err,
+    ):
+        # The numbers of Windows for the input, the output and the errors.
+        own = {2**32 - 10: stdin, 2**32 - 11: out, 2**32 - 12: err}
+        previous = {number: kernel32.GetStdHandle(number) for number in own}
+        try:
+            for number, file in own.items():
+                kernel32.SetStdHandle(number, msvcrt.get_osfhandle(file.fileno()))
+            interpreter = tkinter.Tcl()
+        finally:
+            for number, handle in previous.items():
+                kernel32.SetStdHandle(number, handle)
+        yield
+        del interpreter
+
+
 @pytest.fixture
-def screen() -> None:
+def screen(tcl_output: None) -> None:
     """Skip a GUI test without a screen. In CI that is a failure: the three systems have one."""
     if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
         if os.environ.get("CI"):
             pytest.fail("The GUI tests need Xvfb")
         pytest.skip("It needs a display or Xvfb")
-
-
-@pytest.fixture
-def new_window(screen: None) -> Callable[[Callable[[], Any]], Any]:
-    """Return a function that creates a main window, and that tries again if Tcl does not start.
-
-    Only for Windows. pytest replaces the standard output of the process in each test, and because
-    of that Tcl sometimes cannot open one of its own files, although it is there. Trying
-    again makes the failure rare, but not impossible. It does not happen with `--capture=sys`, nor
-    in the application, which does not replace its output.
-    """
-
-    def create(window: Callable[[], Any]) -> Any:
-        for _ in range(WINDOW_ATTEMPTS - 1):
-            try:
-                return window()
-            except tkinter.TclError as exc:
-                if sys.platform != "win32" or "Can't find a usable" not in str(exc):
-                    raise
-        return window()
-
-    return create
 
 
 @pytest.fixture(autouse=True)
