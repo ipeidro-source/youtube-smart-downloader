@@ -1,13 +1,17 @@
 # Third-party components and license notices
 
-The application source and original project assets are MIT licensed, copyright (c) 2026 ipeidro. Upstream components retain their respective licenses. The build preserves their full installed license texts in `THIRD_PARTY_NOTICES.txt`, embeds that file and the application license inside the executable, and includes readable copies in the portable ZIP. `THIRD_PARTY_COMPONENTS.json` records the installed Python build inputs and versions; it is not a complete SBOM or an inventory of every dynamically loaded operating-system library.
+The application source and original project assets are MIT licensed, copyright (c) 2026 ipeidro. Upstream components retain their respective licenses. Each build writes the full license texts of the components that it really includes in `THIRD_PARTY_NOTICES.txt`, embeds that file and the application license inside the application, and adds readable copies to its package. So that file is different on Windows, Linux and macOS, and this document describes the three. `THIRD_PARTY_COMPONENTS.json` records the included Python packages with their versions, and the libraries; it is not a complete SBOM or an inventory of every dynamically loaded operating-system library.
 
-## Components used in the Windows executable
+## Components of the packages
 
 | Component | License / notices | Role |
 | --- | --- | --- |
-| Python and standard library | PSF license and included third-party terms | Embedded interpreter; the Windows build that uv installs ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)); its complete `LICENSE.txt` is copied from the build installation |
-| Tcl/Tk | Tcl/Tk permissive license | Tkinter runtime, native list controls and language popup windows; installed Tk terms and the upstream Tcl terms are included |
+| Python and standard library | PSF license and included third-party terms | Embedded interpreter; the build that uv installs on each system ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)); its complete `LICENSE.txt` is copied from the build installation, and the terms of the software that Python incorporates are added |
+| bzip2, Expat, libffi, mpdecimal, XZ and zlib | Their own permissive licenses | Libraries of the Python modules |
+| libuuid, on Linux and macOS | BSD-3-Clause | Library of a Python module |
+| libX11, libXau, libxcb, libXft, libXrender and Fontconfig, on Linux | MIT, X11 and similar licenses | Libraries of Tk for the screen and its fonts |
+| FreeType, on Linux | FreeType License | Library of Tk for the fonts; Pillow has its own copy |
+| Tcl/Tk | Tcl/Tk permissive license | Tkinter runtime, native list controls and language popup windows; the upstream terms of both are included |
 | CustomTkinter | MIT | UI and shapes font; its installed `LICENSE` is authoritative despite the inconsistent `License` field in version 6.0.0's package metadata |
 | Roboto Regular and Medium | Apache-2.0; copyright 2011 Google Inc. All Rights Reserved. | Fonts included by CustomTkinter; license also identified in the fonts' name tables |
 | darkdetect | BSD-3-Clause | Theme detection |
@@ -16,11 +20,11 @@ The application source and original project assets are MIT licensed, copyright (
 | typing_extensions | PSF-2.0 | Compatibility helpers, where collected |
 | PyInstaller bootloader and runtime hooks | GPL-2.0-or-later WITH Bootloader-exception | Packaging runtime; the complete license and distribution exception are retained |
 | OpenSSL 3 | Apache-2.0 | Runtime libraries from the Python installation; upstream license retained |
-| Microsoft Windows runtime libraries | Microsoft runtime distribution terms | System/runtime dependencies supplied with Windows or the Python distribution; not claimed as project-owned OSS |
+| Microsoft Windows runtime libraries, on Windows | Microsoft runtime distribution terms | System/runtime dependencies supplied with Windows or the Python distribution; not claimed as project-owned OSS |
 
-Pillow's bundled FreeType code is used under the FreeType License option: portions of this software are copyright The FreeType Project (https://freetype.org). All rights reserved. Its other native-library notices remain in the complete Pillow wheel license. Python's distribution notices cover additional interpreter components, including libffi, compression and other standard-library dependencies.
+The FreeType code in Pillow and, on Linux, in Tk is used under the FreeType License option: portions of this software are copyright The FreeType Project (https://freetype.org). All rights reserved. Its other native-library notices remain in the complete Pillow wheel license. Python's distribution notices cover additional interpreter components, including libffi, compression and other standard-library dependencies.
 
-This list is intentionally conservative: some listed modules may not be collected by every Python/PyInstaller version. The build does not infer permission from a package name alone and fails if required installed license files are absent. Changes to dependencies, fonts, interpreter versions or bundling require renewed review. Build only with a trusted Python installation and inspect the PyInstaller analysis for unexpected binaries before approving a release.
+The Linux package does not include libgcc, libstdc++ and zlib of the computer that builds it: Pillow uses the ones of the system. `scripts/third_party.py` finds the components from the files that PyInstaller collects. The build fails if one of them is unknown or its license text is missing. The libraries inside each library of Python are in a table of that script, from the metadata that python-build-standalone publishes, so a new version of Python requires renewed review, and so do changes to fonts or bundling. Build only with a trusted Python installation.
 
 ## Tools downloaded separately
 
@@ -38,6 +42,7 @@ The SHA-256 of each file is compared with the checksum published in the same rel
 ## Sources of supplementary texts
 
 - Roboto: https://github.com/googlefonts/roboto/blob/main/LICENSE (Apache-2.0; the same standard text is also distributed by packaging).
-- Tcl 8.6: https://github.com/tcltk/tcl/blob/core-8-6-branch/license.terms.
+- CPython, bzip2, Expat, Fontconfig, FreeType, libffi, libuuid, libX11, libXau, libxcb, libXft, libXrender, mpdecimal, XZ and zlib: the `licenses` folder of the complete archives of [python-build-standalone 20261211](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211).
+- Tcl: https://github.com/tcltk/tcl/blob/core-8-6-branch/license.terms, the same text as in python-build-standalone. Tk: https://github.com/tcltk/tk/blob/core-9-0-branch/license.terms, the same text as in version 8.6.
 - OpenSSL 3.0: https://github.com/openssl/openssl/blob/openssl-3.0/LICENSE.txt.
-- Other texts are read directly from the installed package distributions and the Windows Python/Tk installation, without network access during the build.
+- Other texts are read directly from the installed package distributions and the Python installation, without network access during the build.

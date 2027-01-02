@@ -22,7 +22,7 @@ The core is **choose the source, languages and quality; download exactly those t
 
 Outside the product: general-purpose editing, arbitrary transcoding, such as converting audio to MP3, and changes to files already downloaded, which belong to tools such as MediaTrack Forge; sites other than YouTube; signing in to YouTube or importing browser cookies; a proxy, a VPN or any promise of anonymity; and circumventing access controls.
 
-Active live streams, channels and searches as a source, several downloads at once and desktop systems other than Windows are not supported. Each one needs separate owner approval; the ones already requested are in the [Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues).
+Active live streams, channels and searches as a source, several downloads at once, and systems or processors other than the ones of the published packages, are not supported. Each one needs separate owner approval; the ones already requested are in the [Issues](https://github.com/ipeidro-source/youtube-smart-downloader/issues).
 
 ## Functional requirements
 
@@ -109,12 +109,12 @@ Active live streams, channels and searches as a source, several downloads at onc
 | AC-34 | Video with a normal English track and a narrator one with a higher bitrate | Request English with the default settings, and then with "Ignore narrator tracks" off and another folder | The normal track, and then the narrator one |
 | AC-35 | Video whose only Spanish audio has a narrator | Request Spanish (any region) with the default settings, policy "Skip video" | Skipped; the reason says that Spanish is only available with a narrator and which option to turn off |
 
-Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows.
+Automated tests cover the logic with synthetic data and local media, not with real YouTube requests. That does not replace the owner's manual acceptance on Windows and Linux. The macOS preview has no manual acceptance.
 
 ## Non-functional requirements
 
 - No accounts, telemetry or remote storage. The network connections are the ones in the [privacy policy](PRIVACY.md).
-- Windows x64, portable, without administrator privileges or changes to PATH. The tools can also be downloaded on Linux x64 and macOS with Apple Silicon, which do not have a package yet.
+- Windows x64 and Linux x64 (Ubuntu 24.04), and macOS with Apple Silicon as a preview. Portable, without administrator privileges or changes to PATH.
 - A responsive interface during downloads and tool operations. Closing it stops the processes that it started.
 - Language evidence comes from the metadata of YouTube, never from speech recognition, and the interface does not claim more.
 - Personal yt-dlp configuration does not affect the result.
