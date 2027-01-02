@@ -6,18 +6,21 @@ on:
 permissions:
   contents: read
 jobs:
-  https:
+  ranges:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    env:
+      UV_PYTHON: '3.12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash probe/https_input.sh
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.15'
+      - run: uv sync --locked
+      - run: uv run --locked python probe/ranges.py
