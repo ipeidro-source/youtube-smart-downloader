@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import os
 import tempfile
@@ -22,6 +24,9 @@ _ARCHIVES = {
 }
 # Whole videos and fragments, in version 0.4.1 and earlier ones.
 _OLD_VIDEO_ARCHIVES = (".ytsd-archive.txt", ".ytsd-clips.txt")
+
+# Errors of a disk without hard links, such as exFAT or FAT, on Linux and macOS.
+_NO_HARD_LINKS = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS})
 
 
 class DownloadReport(TypedDict):
@@ -85,9 +90,26 @@ def publish_file(source: Path, destination: Path) -> None:
     """Publish on the same volume, atomically, without overwriting an existing file."""
     if os.name == "nt":
         source.rename(destination)
-    else:
+        return
+    try:
         os.link(source, destination)
+    except OSError as exc:
+        if exc.errno not in _NO_HARD_LINKS:
+            raise
+        _publish_without_links(source, destination)
+    else:
         source.unlink()
+
+
+def _publish_without_links(source: Path, destination: Path) -> None:
+    """Reserve the name with an empty file, which fails if it exists, and then replace it."""
+    destination.touch(exist_ok=False)
+    try:
+        source.replace(destination)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            destination.unlink()
+        raise
 
 
 def _read_entries(path: Path) -> set[str]:

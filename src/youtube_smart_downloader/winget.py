@@ -18,8 +18,8 @@ from dataclasses import astuple, replace
 from pathlib import Path
 from typing import Literal
 
+from . import platforms
 from .processes import Cancelled
-from .settings import config_file
 from .storage import atomic_text
 from .tool_updates import PACKAGES, PinState, UpdateErrors, short_error
 from .tools import ToolManager, ToolStatus, windows_supported
@@ -64,7 +64,7 @@ class WingetMaintenance:
     ) -> None:
         self.manager = manager
         self.runner = manager.runner
-        self.cache_path = cache_path or config_file().with_name("tool-updates.json")
+        self.cache_path = cache_path or platforms.user_folder("cache") / "tool-updates.json"
         self.errors = errors or UpdateErrors()
 
     def check_updates(self, statuses: list[ToolStatus]) -> list[ToolStatus]:

@@ -1,6 +1,6 @@
 # Development
 
-Python 3.11+. Windows is the supported desktop platform; Linux x64 and macOS arm64 run the shared-logic tests only.
+Python 3.11+. Windows is the only system with a published package; the tests, including the ones of the interface, also run on Linux x64 and macOS arm64.
 
 ## Environment
 
@@ -26,7 +26,7 @@ Both scripts are copies from engineering-standards, named with their version in 
 
 Run the application with `uv run --locked python -m youtube_smart_downloader`.
 
-Media integration tests also need FFmpeg and ffprobe in PATH and use local synthetic media; the environment includes the yt-dlp version that they validate. Windows GUI tests require Windows.
+Media integration tests also need FFmpeg and ffprobe in PATH and use local synthetic media; the environment includes the yt-dlp version that they validate. The tests of the interface open real windows. On Linux without a screen they need `Xvfb` in PATH, which the tests start by themselves; without it they are skipped, and in CI they fail.
 
 ### Updates
 
@@ -45,7 +45,9 @@ uv run --locked mypy
 uv run --locked pytest -q
 ```
 
-`tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
+`tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. Its synthetic media are in `tests/media`; to replace them, change `scripts/create_test_media.py` and run `uv run --locked python scripts/create_test_media.py`. The tests only create, once in each test process, the files that depend on how the installed FFmpeg divides the media. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
+
+`uv run --locked pytest -q -n auto tests/integration` runs the integration tests in parallel, as CI does. Do not use `-n` with the others: they open windows, which take the focus from each other.
 
 Add `--cov` to the pytest command to measure line and branch coverage of `src`.
 
@@ -90,7 +92,7 @@ The release workflow then:
 
 1. checks that the version entered is the one of the project, that the run is on `main` and that neither the release nor its `vX.Y.Z` tag exists, and shows in the run summary the commit and the changes since the last release, so that the run can still be cancelled;
 2. runs the full CI on that commit, which builds, tests and packages the executable;
-3. checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release;
+3. requires that the tests passed on macOS, checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release;
 4. checks that the tag points to that commit.
 
 Do not merge anything into `main` until it finishes. GitHub can refuse to create the tag if the commit is no longer the last one of `main` and it changes a workflow.
@@ -107,7 +109,7 @@ Do not push tags or create the release by hand from **Releases**: a tag starts n
 
 The CI workflow runs on pull requests to main, pushes to main, manual runs and reusable calls. `changes` runs standard-library policy regression tests before emitting a plan. It checks full Git history, uses the PR merge base against the PR head (or push before/after), and reads a NUL-delimited diff with rename detection disabled so both rename paths are classified. Added, modified and deleted paths share the same conservative rules. Empty comparisons, missing commits, shallow history, invalid events or detection errors require full validation. If the detection job itself fails, full downstream validation is attempted and the final gate fails.
 
-| Changes / invocation | Policy tests | OpenSpec | Five test environments and coverage | Windows executable, startup and packaging |
+| Changes / invocation | Policy tests | OpenSpec | Test environments and coverage | Windows executable, startup and packaging |
 |---|---|---|---|---|
 | Only README.md, AGENTS.md, docs/architecture.md, docs/claude-project.md, docs/development.md, docs/product-requirements.md, docs/roadmap-agent.md, docs/status.md, docs/usage.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
 | Only recognized OpenSpec documents (approved config/schema/templates, capability spec.md, Change proposal/design/tasks/.openspec.yaml and delta specs, including archives) | Yes | Yes | No | No |
@@ -121,9 +123,17 @@ A push to `main` follows the same table, but only runs the test environment that
 
 README.md is an explicit exception: the package build reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
 
+The tests of each environment are in `tests.yml`, which the CI workflow calls for Windows with Python 3.11, 3.12 and 3.13, Linux and macOS. The fast tests run first, one at a time, and then the integration tests in parallel.
+
+`CI result` does not wait for the `macos` job, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. A release does require it: nothing is published unless the tests finish correctly on macOS in that run. If GitHub has no runner, use **Re-run all jobs** later: GitHub may not count that job as failed. Look at it before each merge too, because nothing else warns of a failure on macOS.
+
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 
-The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all five environment results. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
+The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving the results of all the environments. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
+
+### Run one test on one system
+
+To find the cause of a failure that only happens on one system, use **Actions > Tests > Run workflow** instead of the complete CI. Choose the branch, and enter the file or test, the system, the version of Python and the repetitions, for a failure that is not constant. Use a branch without a Pull Request, because each push to one starts the complete CI. The result does not count for `CI result`: push the correction to the Pull Request when the test passes.
 
 ### Coverage
 
@@ -145,4 +155,4 @@ Every Action is pinned by commit SHA with its version in a comment, and Dependab
 
 The active repository ruleset [Protect main branch](https://github.com/ipeidro-source/youtube-smart-downloader/rules/27265192) requires a Pull Request and the `CI result` check from GitHub Actions, and prevents deletion and force-push (read on 2026-12-20). The individual test and build jobs are not required directly, because documentation-only Pull Requests skip them intentionally; `CI result` evaluates them against the plan. Do not rename that job without updating the ruleset.
 
-Linux and macOS checks do not establish Windows GUI/build correctness. Syntax validation and policy tests supplement actual hosted runner evidence.
+Linux and macOS checks do not establish Windows GUI/build correctness, and the virtual screen of CI does not represent a window manager. Syntax validation and policy tests supplement actual hosted runner evidence.

@@ -31,6 +31,7 @@ from .core import (
     VIDEO,
     AudioChoice,
     AudioFile,
+    FileName,
     Preferences,
     TrackPlan,
     accepted_formats,
@@ -700,7 +701,8 @@ class DownloadEngine:
         item: dict[str, Any] = {"url": video_url, "id": video_id, "title": title}
         report["items"].append(item)
         range_suffix = f" [{time_range.key}s]" if time_range else ""
-        file_title = safe_name(title, range_suffix)
+        prefix = f"{index:03d} - " if index is not None else ""
+        name = FileName(title, video_id, prefix, range_suffix)
         title += range_suffix
         if time_range:
             item["time_range"] = {"start": time_range.start, "end": time_range.end}
@@ -708,14 +710,12 @@ class DownloadEngine:
         duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else None
         if time_range:
             duration = time_range.duration(duration)
-        prefix = f"{index:03d} - " if index is not None else ""
-        stem = f"{prefix}{file_title} [{video_id}]"
         if prefs.content == AUDIO:
             self._download_audio_files(
                 metadata,
                 title,
                 directory,
-                stem,
+                name,
                 prefs,
                 report,
                 item,
@@ -727,7 +727,7 @@ class DownloadEngine:
             return
         if prefs.content == SUBTITLES:
             self._download_subtitle_files(
-                metadata, title, directory, stem, prefs, report, item, time_range, duration
+                metadata, title, directory, name, prefs, report, item, time_range, duration
             )
             return
         if is_video_archived(directory, video_id, time_range):
@@ -924,7 +924,7 @@ class DownloadEngine:
                 lambda: self._verify_media(staged, duration, **verification), workdir, video_id
             )
         self.runner.check_cancelled()
-        destination = directory / f"{stem}.{plan.container}"
+        destination = directory / name.complete(f".{plan.container}")
         if destination.exists():
             raise FileExistsError(
                 f"{destination.name} already exists; review or move it before retrying"
@@ -1039,7 +1039,7 @@ class DownloadEngine:
         metadata: dict[str, Any],
         title: str,
         directory: Path,
-        stem: str,
+        name: FileName,
         prefs: Preferences,
         report: DownloadReport,
         item: dict[str, Any],
@@ -1143,7 +1143,7 @@ class DownloadEngine:
             else:
                 label = f".{safe_name(file.language)}" if file.language else ""
                 ending = f".{file.ending}" if file.ending else ""
-                destination = directory / f"{stem}{label}{ending}.{file.extension}"
+                destination = directory / name.complete(f"{label}{ending}.{file.extension}")
                 self.status(
                     f"Audio: {_audio_track_name(result)} ({result['codec_name']}, "
                     f"{result['bitrate_kbps'] or 'unknown'} kbps)"
@@ -1376,7 +1376,7 @@ class DownloadEngine:
         metadata: dict[str, Any],
         title: str,
         directory: Path,
-        stem: str,
+        name: FileName,
         prefs: Preferences,
         report: DownloadReport,
         item: dict[str, Any],
@@ -1426,7 +1426,7 @@ class DownloadEngine:
         try:
             for index, (subtitle, result) in enumerate(zip(subtitles, results, strict=True)):
                 language = str(subtitle["language"])
-                destination = directory / f"{stem}.{language}.srt"
+                destination = directory / name.complete(f".{language}.srt")
                 if destination.exists():
                     self._report_existing_file(result, destination)
                     continue

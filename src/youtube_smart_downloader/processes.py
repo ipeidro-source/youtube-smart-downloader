@@ -52,10 +52,13 @@ class ProcessRunner:
 
     @staticmethod
     def stop_tree(process: subprocess.Popen[Any]) -> None:
-        """Stop a process and its children. Raise RuntimeError if it cannot be confirmed."""
-        if process.poll() is not None:
-            return
+        """Stop a process and its children. Raise RuntimeError if it cannot be confirmed.
+
+        Outside Windows, its children are also stopped if it has already ended.
+        """
         if sys.platform == "win32":
+            if process.poll() is not None:
+                return
             try:
                 result = subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(process.pid)],
@@ -78,7 +81,9 @@ class ProcessRunner:
         else:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
+                # The group no longer exists. macOS denies the permission if all its processes
+                # have ended but are still listed.
                 pass
         process.wait(timeout=_STOP_TIMEOUT_SECONDS)
 
@@ -139,12 +144,17 @@ class ProcessRunner:
 
         lines: list[str] | deque[str] = [] if capture_all else deque(maxlen=30)
         error_line = ""
+        ended = False
         try:
             while True:
                 check()
                 try:
                     line = output.get(timeout=_POLL_SECONDS)
                 except queue.Empty:
+                    if not ended and process.poll() is not None:
+                        # A program that it left running could keep its output open.
+                        ended = True
+                        self.stop_tree(process)
                     continue
                 if line is None:
                     break

@@ -22,6 +22,9 @@ from youtube_smart_downloader.winget import (
     parse_winget_row,
 )
 
+# Only Windows has winget.
+pytestmark = pytest.mark.usefixtures("windows")
+
 
 @pytest.fixture
 def manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> WingetMaintenance:

@@ -1,0 +1,92 @@
+"""Operating system in use and the folders that it reserves for each user.
+
+Every module asks here, so that a difference between systems is a short condition.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Literal
+
+System = Literal["windows", "linux", "macos"]
+FolderKind = Literal["config", "cache", "data"]
+
+APPLICATION_FOLDER = "YouTubeSmartDownloader"
+
+# Environment variable with each folder, and the folder inside the one of the user without it.
+_FOLDERS: dict[System, dict[FolderKind, tuple[str, str]]] = {
+    "windows": {
+        "config": ("APPDATA", ".config"),
+        "cache": ("APPDATA", ".config"),
+        "data": ("LOCALAPPDATA", ".local/share"),
+    },
+    "linux": {
+        "config": ("XDG_CONFIG_HOME", ".config"),
+        "cache": ("XDG_CACHE_HOME", ".cache"),
+        "data": ("XDG_DATA_HOME", ".local/share"),
+    },
+    "macos": {
+        "config": ("", "Library/Application Support"),
+        "cache": ("", "Library/Caches"),
+        "data": ("", "Library/Application Support"),
+    },
+}
+
+# xdg-user-dirs writes this file for a shell: a folder of the user, or an absolute one.
+_DOWNLOADS = re.compile(
+    r'^[ \t]*XDG_DOWNLOAD_DIR=(?:"(\$HOME)?(/(?:[^"\\$`\n]|\\.)*)")[ \t]*$', re.MULTILINE
+)
+
+
+def system() -> System:
+    """Return the system in use. Any other Unix is treated as Linux."""
+    if sys.platform == "win32":
+        return "windows"
+    return "macos" if sys.platform == "darwin" else "linux"
+
+
+def on_windows() -> bool:
+    """Tell whether the system in use is Windows."""
+    return system() == "windows"
+
+
+def _base_folder(kind: FolderKind) -> Path:
+    variable, default = _FOLDERS[system()][kind]
+    value = os.environ.get(variable) if variable else None
+    # The XDG specification says that a relative path must be ignored.
+    if value and (on_windows() or os.path.isabs(value)):
+        return Path(value)
+    return Path.home() / default
+
+
+def user_folder(kind: FolderKind) -> Path:
+    """Return the folder of the application for its preferences, caches or other data."""
+    return _base_folder(kind) / APPLICATION_FOLDER
+
+
+def earlier_config_folder() -> Path | None:
+    """Return where version 0.5.0 left the preferences, if the system now uses another folder."""
+    folder = Path.home() / ".config" / APPLICATION_FOLDER
+    return None if on_windows() or folder == user_folder("config") else folder
+
+
+def downloads_folder() -> Path:
+    """Return the downloads folder of the user, which can have another name on Linux."""
+    default = Path.home() / "Downloads"
+    if system() != "linux":
+        return default
+    try:
+        text = (_base_folder("config") / "user-dirs.dirs").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return default
+    found = _DOWNLOADS.findall(text)
+    if not found:
+        return default
+    in_home, value = found[-1]
+    path = re.sub(r"\\(.)", r"\1", value)
+    folder = Path(f"{Path.home()}{path}" if in_home else path)
+    # The folder of the user itself means that there is none for downloads.
+    return default if folder == Path.home() else folder

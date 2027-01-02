@@ -33,6 +33,7 @@ from youtube_smart_downloader.app_update import (
     write_result,
 )
 from youtube_smart_downloader.processes import Cancelled, ProcessRunner
+from youtube_smart_downloader.settings import config_file
 from youtube_smart_downloader.tool_releases import (
     APPLICATION_DISTRIBUTION,
     ManagedError,
@@ -814,7 +815,6 @@ window.mainloop()
 def test_nothing_is_imported_during_the_replacement(tmp_path: Path, confirms: str) -> None:
     environment = {
         **os.environ,
-        "APPDATA": str(tmp_path / "roaming"),
         "PYTHONPATH": os.pathsep.join(sys.path),
     }
     result = subprocess.run(
@@ -830,4 +830,4 @@ def test_nothing_is_imported_during_the_replacement(tmp_path: Path, confirms: st
     assert (tmp_path / "application.exe").read_bytes() == expected
     assert (tmp_path / "restored.txt").exists() is (confirms == "no")
     # The preferences are saved before the replacement.
-    assert (tmp_path / "roaming/YouTubeSmartDownloader/settings.json").exists()
+    assert config_file().exists()

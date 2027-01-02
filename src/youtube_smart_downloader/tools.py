@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+from . import platforms
 from .processes import Cancelled, ProcessRunner
 from .tool_releases import Release
 from .tool_source import (
@@ -82,7 +83,7 @@ IMPERSONATION_TIMEOUT_SECONDS = 10
 
 def windows_supported() -> bool:
     """Check whether automatic tool maintenance is available on this system."""
-    return os.name == "nt"
+    return platforms.on_windows()
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,8 @@ class Recovery:
 
 def executable_origin(path: str, package: str) -> Origin:
     """Classify by real location, so winget links count as winget copies."""
+    if not platforms.on_windows():
+        return "other"  # WSL can also list the folders of Windows.
     try:
         resolved = Path(path).resolve().as_posix().lower()
     except OSError:

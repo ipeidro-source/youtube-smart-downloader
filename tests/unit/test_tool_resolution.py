@@ -33,6 +33,8 @@ from youtube_smart_downloader.tools_view import (
     tool_notices,
 )
 
+# Only Windows has winget copies.
+pytestmark = pytest.mark.usefixtures("windows")
 CHECKED = UpdateState(pins=PinState())
 FILE_NAME = "yt-dlp.exe" if os.name == "nt" else "yt-dlp"
 WINGET_FOLDER = "Microsoft/WinGet/Packages/yt-dlp.yt-dlp_Source"

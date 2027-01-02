@@ -35,6 +35,7 @@ dev = [
     "pyinstaller>=6,<7",
     "pytest>=8,<10",
     "pytest-cov>=7,<8",
+    "pytest-xdist>=3,<4",
     "ruff>=0.9,<1",
     # Used by the local offline media tests. The application does not bundle it.
     "yt-dlp>=2026.10.26",
@@ -62,7 +63,13 @@ convention = "google"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-config", "--strict-markers"]
+addopts = [
+    "--strict-config",
+    "--strict-markers",
+    # The default replaces the standard output of the process in each test. On Windows, Tcl then
+    # fails now and then to open its own files, and the tests that create windows fail.
+    "--capture=sys",
+]
 
 [tool.coverage.run]
 branch = true

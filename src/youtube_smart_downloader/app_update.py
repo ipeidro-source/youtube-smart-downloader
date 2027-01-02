@@ -23,10 +23,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any
 
-from . import APP_NAME, PROJECT_URL, __version__
+from . import APP_NAME, PROJECT_URL, __version__, platforms
 from .managed_tools import FIRST_RUN_TIMEOUT_SECONDS
 from .processes import ProcessRunner
-from .settings import config_file
 from .storage import atomic_text
 from .tool_releases import (
     APPLICATION_DISTRIBUTION,
@@ -125,7 +124,7 @@ def find_update(
 
     Its cache is not the one of the tools, because both are looked up at the same time.
     """
-    path = cache_path or config_file().with_name("application-release.json")
+    path = cache_path or platforms.user_folder("cache") / "application-release.json"
     releases = ReleaseCatalog(client, path).releases(
         APPLICATION_DISTRIBUTION, "stable", refresh=refresh
     )
