@@ -16,18 +16,18 @@ def run(*cmd, tail=2500):
     print(f"$ {' '.join(Path(str(c)).name if str(c).startswith('/') else str(c) for c in cmd)} -> {r.returncode}\n{out[-tail:]}", flush=True)
     return r
 
-for repo in ("shaka-project/static-ffmpeg-binaries", "jauderho/ffmpeg4apple"):
+for repo in ("jauderho/ffmpeg4apple",):
     print(f"\n=================== {repo}")
     info = json.loads(get(f"https://api.github.com/repos/{repo}"))
     print({k: info.get(k) for k in ("description", "fork", "archived", "stargazers_count", "pushed_at", "created_at")}, (info.get("license") or {}).get("spdx_id"))
     releases = json.loads(get(f"https://api.github.com/repos/{repo}/releases?per_page=30"))
     for r in releases:
         print(r["tag_name"], r["published_at"], "pre" if r["prerelease"] else "stable", "immutable" if r.get("immutable") else "mutable", r["author"]["login"], len(r["assets"]), "updated:", max([a["updated_at"] for a in r["assets"]], default=""))
-    for r in releases[:2]:
+    for r in []:
         print("--- body", r["tag_name"]); print((r["body"] or "")[:2500])
         for a in r["assets"]:
             print("  ", a["name"], a["size"], a.get("digest"), a["download_count"])
-    chosen = next((r for r in releases if not r["prerelease"]), releases[0] if releases else None)
+    chosen = max(releases, key=lambda r: [int(x) for x in r["tag_name"].lstrip("n").replace("-", ".").split(".")])
     if not chosen:
         continue
     folder = WORK / repo.split("/")[0]; folder.mkdir(parents=True)
@@ -67,3 +67,7 @@ for repo in ("shaka-project/static-ffmpeg-binaries", "jauderho/ffmpeg4apple"):
     if "ffprobe" in programs:
         run(programs["ffprobe"], "-v", "error", "-show_entries", "stream=codec_name:format=duration", "-of", "json", out)
         run(programs["ffprobe"], "-v", "error", "-show_entries", "stream=codec_name,width", "-of", "json", PNG)
+    for name, f in programs.items():
+        link = WORK / name; link.symlink_to(f)
+    with open(os.environ["GITHUB_PATH"], "a") as s:
+        s.write(f"{WORK}\n")
