@@ -1,13 +1,16 @@
+import os
+import signal
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader import platforms
+from youtube_smart_downloader import platforms, processes
 from youtube_smart_downloader.processes import Cancelled, ProcessRunner
 
 
@@ -170,6 +173,96 @@ def test_group_that_has_ended_is_not_an_error(
     """macOS denies the permission while it still lists the processes of the group."""
     monkeypatch.setattr("os.killpg", Mock(side_effect=error))
     assert ProcessRunner(threading.Event()).run([sys.executable, "-c", "print('ok')"]) == "ok"
+
+
+if sys.platform != "win32":
+    import fcntl
+
+    LOCKS = """
+import fcntl, sys, time
+file = open(sys.argv[1], "w")
+fcntl.lockf(file, fcntl.LOCK_EX)
+print("READY", flush=True)
+time.sleep(30)
+"""
+
+    class Group:
+        """A program and another one of its group, which keeps a lock.
+
+        The second one is a child of the test, so it is still listed after it ends.
+        """
+
+        def __init__(self, path: Path) -> None:
+            self.path = path
+            sleep = [sys.executable, "-c", "import time; time.sleep(30)"]
+            self.first = subprocess.Popen(sleep, process_group=0)
+            self.second = subprocess.Popen(
+                [sys.executable, "-c", LOCKS, str(path)],
+                process_group=self.first.pid,
+                stdout=subprocess.PIPE,
+            )
+            assert self.second.stdout is not None
+            assert self.second.stdout.readline() == b"READY\n"
+
+        def is_locked(self) -> bool:
+            with self.path.open("w") as file:
+                try:
+                    fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    return True
+            return False
+
+        def end(self) -> None:
+            for process in (self.first, self.second):
+                process.kill()
+                process.wait()
+            assert self.second.stdout is not None
+            self.second.stdout.close()
+
+    @pytest.fixture
+    def group(tmp_path: Path) -> Iterator[Group]:
+        result = Group(tmp_path / "lock")
+        yield result
+        result.end()
+
+    def only_stop_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
+        """Make the second program survive the signal."""
+        send = os.killpg
+
+        def killpg(pid: int, number: int) -> None:
+            if number == signal.SIGKILL:
+                os.kill(pid, number)
+            else:
+                send(pid, number)
+
+        monkeypatch.setattr(os, "killpg", killpg)
+
+    def test_stopping_waits_for_the_programs_that_end_later(
+        group: Group, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        only_stop_the_first(monkeypatch)
+        assert group.is_locked()
+        timer = threading.Timer(0.3, group.second.kill)
+        timer.start()
+        ProcessRunner.stop_tree(group.first)
+        locked = group.is_locked()
+        timer.join()
+        assert not locked
+
+    def test_stopping_does_not_wait_for_a_program_that_is_only_listed(group: Group) -> None:
+        started = time.monotonic()
+        ProcessRunner.stop_tree(group.first)
+        assert time.monotonic() - started < processes._STOP_TIMEOUT_SECONDS / 2
+        assert group.second.returncode is None and not group.is_locked()
+
+    def test_program_that_does_not_end_is_reported(
+        group: Group, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        only_stop_the_first(monkeypatch)
+        monkeypatch.setattr(processes, "_STOP_TIMEOUT_SECONDS", 0.3)
+        with pytest.raises(RuntimeError, match="Could not confirm"):
+            ProcessRunner.stop_tree(group.first)
+        assert group.is_locked()
 
 
 def test_timeout_stops_a_silent_process() -> None:
