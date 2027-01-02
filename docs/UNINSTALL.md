@@ -20,7 +20,7 @@
    | Cache of releases | `%APPDATA%` | `~/.cache` | `~/Library/Caches` |
    | Downloaded tools (yt-dlp, FFmpeg/ffprobe and Deno) and which copies you chose | `%LOCALAPPDATA%` | `~/.local/share` | `~/Library/Application Support` |
 
-   To open them, write `%APPDATA%` or `%LOCALAPPDATA%` in File Explorer, or use **Go > Go to Folder** in Finder. On Linux, the variables `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` replace those folders if you define them. On macOS, an earlier version can also have left preferences in `~/.config/YouTubeSmartDownloader`. There, the preferences and the tools are in the same folder: to keep only the preferences, do not delete `settings.json`. On WSL, the folders are inside the distribution, apart from the ones of Windows.
+   To open them, write `%APPDATA%` or `%LOCALAPPDATA%` in File Explorer, or use **Go > Go to Folder** in Finder. On Linux, the variables `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` replace those folders if you define them. On macOS, an earlier version can also have left preferences in `~/.config/YouTubeSmartDownloader`. The preferences and the tools of macOS share the folder in `~/Library/Application Support`: to keep only the preferences, do not delete `settings.json`. On WSL, the folders are inside the distribution, apart from the ones of Windows.
 
    Other installations of the tools are not affected. If you keep using the application without the downloaded ones, it returns to the first copy of each tool in PATH, or offers to download it.
 4. On Linux, the interface copies its fonts to `~/.fonts`: `CustomTkinter_shapes_font.otf`, `Roboto-Medium.ttf` and `Roboto-Regular.ttf`. Delete them only if no other application uses them.
