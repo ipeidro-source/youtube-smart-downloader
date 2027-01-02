@@ -70,8 +70,10 @@ review.
    the missing Changes are written.
 6. The last Issue is the version change, with the label `change:not-needed`, because the release
    workflow needs it in `main`. A repository without a release workflow does not need it.
-7. The agent creates the milestone and the roadmap Issue. The owner pins that Issue and locks
-   its conversation, so that only collaborators can comment.
+7. The agent creates the milestone and the roadmap Issue. In every roadmap, it locks the
+   conversation of that Issue as soon as it creates it, so that only collaborators can comment:
+   `gh api -X PUT repos/{owner}/{repo}/issues/<number>/lock`. Pinning the Issue is optional and is
+   done by the owner, because the agent cannot do it.
 
 ## Roadmap Issue and milestone
 

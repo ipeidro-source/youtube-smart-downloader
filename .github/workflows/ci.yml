@@ -94,7 +94,7 @@ jobs:
         # A push to main only repeats the environment that measures the coverage.
         os: [windows-2025]
         python-version: ${{ fromJSON(needs.changes.outputs.heavy == 'false' && '["3.12"]' || '["3.11", "3.12", "3.13"]') }}
-        include: ${{ fromJSON(needs.changes.outputs.heavy == 'false' && '[]' || '[{"os":"ubuntu-24.04","python-version":"3.12"}]') }}
+        include: ${{ fromJSON(needs.changes.outputs.heavy == 'false' && '[]' || '[{"os":"ubuntu-24.04","python-version":"3.12"},{"os":"macos-15","python-version":"3.12"}]') }}
     runs-on: ${{ matrix.os }}
     env:
       # Takes precedence over .python-version, which pins the development interpreter.
@@ -109,7 +109,7 @@ jobs:
           version: '0.13.15'
           enable-cache: true
           cache-suffix: ${{ matrix.python-version }}
-          checksum: ${{ runner.os == 'Windows' && 'acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c' || '0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab' }}
+          checksum: ${{ runner.os == 'Windows' && 'acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c' || runner.os == 'macOS' && 'fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21' || '0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab' }}
       - name: Install the locked environment
         run: uv sync --locked
       - name: Install FFmpeg on Linux
@@ -117,6 +117,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes ffmpeg
+      - name: Install FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: |
+          # The FFmpeg of Homebrew has neither the DASH demuxer nor libvorbis.
+          version=$(cat tools/ffmpeg-macos/version)
+          archive="ffmpeg-${version}-macos-arm64.tar.gz"
+          folder="$RUNNER_TEMP/ffmpeg"
+          mkdir "$folder"
+          curl --fail --silent --show-error --location --output "$folder/$archive" \
+            "https://github.com/jauderho/ffmpeg4apple/releases/download/${version}/${archive}"
+          (cd "$folder" && shasum --algorithm 256 --check --strict "$GITHUB_WORKSPACE/tools/ffmpeg-macos/SHA256SUMS")
+          tar -xzf "$folder/$archive" -C "$folder"
+          for name in ffmpeg ffprobe; do
+            mv "$folder/$name-${version}-macos-arm64" "$folder/$name"
+          done
+          echo "$folder" >> "$GITHUB_PATH"
       - name: Install FFmpeg on Windows
         if: runner.os == 'Windows'
         shell: pwsh

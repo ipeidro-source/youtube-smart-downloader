@@ -1,6 +1,6 @@
 # Development
 
-Python 3.11+. Windows is the supported desktop platform; Linux runs the shared-logic tests only.
+Python 3.11+. Windows is the supported desktop platform; Linux x64 and macOS arm64 run the shared-logic tests only.
 
 ## Environment
 
@@ -34,6 +34,7 @@ Media integration tests also need FFmpeg and ffprobe in PATH and use local synth
 - **Python:** change `.python-version`. The executable includes that interpreter, so review `docs/THIRD_PARTY.md` and test the executable.
 - **uv:** change `tools/uv/version`, `tools/uv/SHA256SUMS` and the version and checksums in the workflows; a test checks that they match. `required-version` in `pyproject.toml` is a range because Dependabot runs its own uv, usually a few releases older. If Dependabot reports an unsupported uv version, widen the range.
 - **actionlint:** change `tools/actionlint/version` and `tools/actionlint/SHA256SUMS`.
+- **FFmpeg of the macOS tests:** change `tools/ffmpeg-macos/version` and `tools/ffmpeg-macos/SHA256SUMS`, with the checksum of the [release](https://github.com/jauderho/ffmpeg4apple/releases) and without the `./` before the name. Homebrew's FFmpeg does not serve: it has neither the DASH demuxer nor libvorbis.
 
 ## Validation commands
 
@@ -106,7 +107,7 @@ Do not push tags or create the release by hand from **Releases**: a tag starts n
 
 The CI workflow runs on pull requests to main, pushes to main, manual runs and reusable calls. `changes` runs standard-library policy regression tests before emitting a plan. It checks full Git history, uses the PR merge base against the PR head (or push before/after), and reads a NUL-delimited diff with rename detection disabled so both rename paths are classified. Added, modified and deleted paths share the same conservative rules. Empty comparisons, missing commits, shallow history, invalid events or detection errors require full validation. If the detection job itself fails, full downstream validation is attempted and the final gate fails.
 
-| Changes / invocation | Policy tests | OpenSpec | Four test environments and coverage | Windows executable, startup and packaging |
+| Changes / invocation | Policy tests | OpenSpec | Five test environments and coverage | Windows executable, startup and packaging |
 |---|---|---|---|---|
 | Only README.md, AGENTS.md, docs/architecture.md, docs/claude-project.md, docs/development.md, docs/product-requirements.md, docs/roadmap-agent.md, docs/status.md, docs/usage.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
 | Only recognized OpenSpec documents (approved config/schema/templates, capability spec.md, Change proposal/design/tasks/.openspec.yaml and delta specs, including archives) | Yes | Yes | No | No |
@@ -122,7 +123,7 @@ README.md is an explicit exception: the package build reads it as package descri
 
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 
-The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all four environment results. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
+The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all five environment results. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
 
 ### Coverage
 
@@ -138,10 +139,10 @@ OpenSpec installation copies only the standalone installer, version and SHA-256 
 
 ### Actions and runners
 
-Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 instead of the moving windows-latest alias; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms windows-2025 is available.
+Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 and macOS 15 on Apple Silicon (arm64) instead of the moving latest aliases; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms that both are available.
 
 ### Branch protection
 
 The active repository ruleset [Protect main branch](https://github.com/ipeidro-source/youtube-smart-downloader/rules/27265192) requires a Pull Request and the `CI result` check from GitHub Actions, and prevents deletion and force-push (read on 2026-12-20). The individual test and build jobs are not required directly, because documentation-only Pull Requests skip them intentionally; `CI result` evaluates them against the plan. Do not rename that job without updating the ruleset.
 
-Linux checks do not establish Windows GUI/build correctness. Syntax validation and policy tests supplement actual hosted runner evidence.
+Linux and macOS checks do not establish Windows GUI/build correctness. Syntax validation and policy tests supplement actual hosted runner evidence.
