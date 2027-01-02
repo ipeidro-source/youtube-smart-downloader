@@ -127,6 +127,8 @@ class WorkflowTests(unittest.TestCase):
             re.findall(r"python scripts/(\w+)\.py", package),
             ["build_application", "package_release", "check_package", "check_update"],
         )
+        # What is published does not depend on a cache, which the action uses by default.
+        self.assertEqual(re.findall(r"enable-cache: (\w+)", package), ["false"])
         step = package.split("      - name: Check the update of the executable\n")[1]
         self.assertTrue(step.startswith("        if: runner.os != 'macOS'\n"))
         # Published applications do not include another address for their updates.

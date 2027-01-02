@@ -32,7 +32,8 @@ jobs:
         with:
           # Same version and checksums as tools/uv.
           version: '0.13.15'
-          enable-cache: true
+          # What is published does not depend on a cache. By default, the action uses it.
+          enable-cache: false
           checksum: ${{ runner.os == 'macOS' && 'fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21' || '0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab' }}
       - name: Install the locked environment
         run: uv sync --locked
