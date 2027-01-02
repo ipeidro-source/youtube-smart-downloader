@@ -29,8 +29,8 @@ def gh_api(path: str, *options: str) -> str:
 
 def published_tags() -> list[str]:
     """Return the tags of the published releases, newest first, without the drafts."""
-    query = ".[] | select(.draft | not) | .tag_name"
-    return gh_api("releases?per_page=100", "--paginate", "--jq", query).splitlines()
+    pages = json.loads(gh_api("releases?per_page=100", "--paginate", "--slurp"))
+    return [str(entry["tag_name"]) for page in pages for entry in page if not entry["draft"]]
 
 
 def tag_target(tag: str) -> str | None:
