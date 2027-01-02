@@ -8,6 +8,7 @@ __pycache__/
 build/
 dist/
 *.spec
+!scripts/application.spec
 *.egg-info/
 .coverage
 coverage.json

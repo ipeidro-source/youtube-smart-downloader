@@ -1,0 +1,64 @@
+name: Package
+# Builds, packages and tests the application on one system. CI calls it for each one.
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      artifact:
+        description: Name of the artifact with the package and its description
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The documented setup for a new computer. It leaves uv in .tools/uv.
+      - name: Bootstrap the environment on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./scripts/bootstrap.ps1 -SkipChecks
+          "$PWD\.tools\uv" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.os != 'Windows'
+        with:
+          # Same version and checksums as tools/uv.
+          version: '0.13.15'
+          enable-cache: true
+          checksum: ${{ runner.os == 'macOS' && 'fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21' || '0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab' }}
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Build the application
+        run: uv run --locked python scripts/build_application.py
+      - name: Package it with its notices
+        run: uv run --locked python scripts/package_release.py
+      # It extracts the package and starts the application, which needs a screen.
+      - name: Check the package
+        shell: bash
+        run: |
+          screen=()
+          if [ "$RUNNER_OS" = Linux ]; then screen=(xvfb-run --auto-servernum); fi
+          "${screen[@]}" uv run --locked python scripts/check_package.py
+      - name: Check the update of the executable
+        if: runner.os == 'Windows'
+        run: uv run --locked python scripts/check_update_windows.py
+      # Always the last step: an artifact means that its files passed every check.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: |
+            dist/YouTubeSmartDownloader.exe
+            dist/YouTubeSmartDownloader-*-Windows-x64.zip
+            dist/YouTubeSmartDownloader-*-Linux-x64.tar.gz
+            dist/YouTubeSmartDownloader-*-macOS-arm64-preview.zip
+            dist/PROVENANCE.json
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

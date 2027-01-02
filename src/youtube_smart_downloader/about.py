@@ -24,17 +24,22 @@ OPENER_SECONDS = 10.0
 OPENER_POLL_MILLISECONDS = 100
 """Interval to look at whether xdg-open has failed."""
 
+SOURCE_NOTE = (
+    "The application is running from its source code, which does not include other components. "
+    "The installed Python and each of its packages have their own license."
+)
+"""Instead of the notices, which each package has for what it includes."""
+
 
 def license_text() -> str:
-    """Return the license and the third-party notices."""
+    """Return the license and, in a package, the notices of the components that it includes."""
     if getattr(sys, "frozen", False):
         folder = Path(sys._MEIPASS) / "release-docs"  # type: ignore[attr-defined]
-        files = (folder / "LICENSE.txt", folder / "THIRD_PARTY_NOTICES.txt")
+        files, note = [folder / "LICENSE.txt", folder / "THIRD_PARTY_NOTICES.txt"], []
     else:
-        root = Path(__file__).resolve().parents[2]
-        files = (root / "LICENSE", root / "docs/THIRD_PARTY.md")
+        files, note = [Path(__file__).resolve().parents[2] / "LICENSE"], [SOURCE_NOTE]
     try:
-        return "\n\n".join(path.read_text(encoding="utf-8") for path in files)
+        return "\n\n".join([*(path.read_text(encoding="utf-8") for path in files), *note])
     except OSError as exc:
         return f"License notices could not be read: {exc}\n\nSee {PROJECT_URL}/blob/main/LICENSE"
 

@@ -293,9 +293,6 @@ def test_no_text_names_windows_on_another_system(
     app._show_about()
     assert app._tools_window is not None and app._about_window is not None
     app._tools_window.toggle_advanced()
-    # The notices are legal documents, and each package has its own ones.
-    app._about_window.notices.configure(state="normal")
-    app._about_window.notices.delete("1.0", "end")
     dialogs = [
         str(argument)
         for name in ("showinfo", "showerror", "askyesno", "askretrycancel")
@@ -307,6 +304,23 @@ def test_no_text_names_windows_on_another_system(
     shown = [text.replace(WINGET_PATH, "") for text in (*texts(app), *dialogs)]
     assert any("Tools" in text for text in shown)
     assert not [text for text in shown if re.search(r"\bWindows\b|winget", text, re.IGNORECASE)]
+
+
+def test_notices_of_the_source_code_do_not_describe_a_package() -> None:
+    text = about.license_text()
+    assert "Permission is hereby granted" in text and about.SOURCE_NOTE in text
+    assert not re.search(r"\bWindows\b|winget", text, re.IGNORECASE)
+
+
+def test_notices_of_a_package_are_its_own(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert "could not be read" in about.license_text()
+    (tmp_path / "release-docs").mkdir()
+    for name in ("LICENSE.txt", "THIRD_PARTY_NOTICES.txt"):
+        (tmp_path / "release-docs" / name).write_text(f"Text of {name}", encoding="utf-8")
+    text = about.license_text()
+    assert text == "Text of LICENSE.txt\n\nText of THIRD_PARTY_NOTICES.txt"
 
 
 def test_origin_of_a_winget_copy_is_only_for_windows(monkeypatch: pytest.MonkeyPatch) -> None:

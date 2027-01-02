@@ -5,6 +5,8 @@ import runpy
 import unittest
 from pathlib import Path
 
+from package_release import PACKAGES
+
 from youtube_smart_downloader.tool_releases import APPLICATION_DISTRIBUTION, Release
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,7 +22,8 @@ class WorkflowTests(unittest.TestCase):
         assert gate
         self.assertEqual(set(gate[1].split(", ")), {"changes", *policy.jobs})
         jobs = set(re.findall(r"^  ([a-z-]+):$", ci.split("\njobs:\n")[1], re.MULTILINE))
-        self.assertEqual(jobs, {"changes", "ci-result", "macos", *policy.jobs})
+        optional = {"macos", "macos-application", "release-files"}
+        self.assertEqual(jobs, {"changes", "ci-result", *optional, *policy.jobs})
 
     def test_documents_shipped_with_the_executable_need_full_validation(self) -> None:
         text = (ROOT / ".github/ci-policy.toml").read_text(encoding="utf-8")
@@ -35,7 +38,7 @@ class WorkflowTests(unittest.TestCase):
         text = (ROOT / ".github/ci-policy.toml").read_text(encoding="utf-8")
         jobs = POLICY["parse_policy"](text).jobs
         self.assertEqual([jobs["test"], jobs["coverage"]], ["full", "full"])
-        self.assertEqual(jobs["windows-executable"], "heavy")
+        self.assertEqual(jobs["application"], "heavy")
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         reduced = "fromJSON(needs.changes.outputs.heavy == 'false' && "
         self.assertIn(f"""python-version: ${{{{ {reduced}'["3.12"]' || """, ci)
@@ -43,8 +46,10 @@ class WorkflowTests(unittest.TestCase):
 
     def test_macos_does_not_block_a_pull_request_but_stops_a_release(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        for needs in re.findall(r"needs: (.*)", ci):
-            self.assertNotIn("macos", needs)
+        needs = dict(re.findall(r"^  ([a-z-]+):\n(?:    .*\n)*?    needs: (.*)", ci, re.MULTILINE))
+        waiting = {job for job, needed in needs.items() if "macos" in needed}
+        self.assertEqual(waiting, {"macos-application", "release-files"})
+        self.assertFalse(waiting & set(re.findall(r"[a-z-]+", needs["ci-result"])))
         job = ci.split("\n  macos:\n")[1].split("\n\n")[0]
         self.assertIn("os: macos-15", job)
         self.assertNotIn("github.event_name", job)
@@ -61,7 +66,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("value: ${{ jobs.macos.outputs.passed }}", ci)
         first_step = release.split("\n  publish:\n")[1].split("      - ")[1]
         self.assertIn("MACOS_PASSED: ${{ needs.build.outputs.macos-passed }}", first_step)
-        self.assertIn("""run: test "$MACOS_PASSED" = 'true'""", first_step)
+        self.assertIn(
+            "RELEASE_ARTIFACT: ${{ needs.build.outputs.release-artifact-id }}", first_step
+        )
+        self.assertIn(
+            """run: test "$MACOS_PASSED" = 'true' && test -n "$RELEASE_ARTIFACT"\n""", first_step
+        )
+
+    def test_a_release_needs_the_tested_packages_of_every_system(self) -> None:
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        package = (ROOT / ".github/workflows/package.yml").read_text(encoding="utf-8")
+        job = ci.split("\n  release-files:\n")[1].split("\n\n")[0]
+        self.assertIn("needs: [application, macos-application]\n", job)
+        # Without its own condition, the job only runs if all the ones that it needs succeeded.
+        self.assertNotIn("if:", job)
+        self.assertIn("python scripts/combine_release.py parts release", job)
+        systems = {"windows-2025": "Windows-x64", "ubuntu-24.04": "Linux-x64"}
+        systems["macos-15"] = "macOS-arm64"
+        for system, name in systems.items():
+            self.assertRegex(ci, rf"os: {system}\n +artifact: YouTubeSmartDownloader-{name}\n")
+        self.assertIn("pattern: YouTubeSmartDownloader-*\n", job)
+        # The files are only uploaded after every check.
+        self.assertIn("uses: actions/upload-artifact@", package.split("      - ")[-1])
+        self.assertNotRegex(package, r"continue-on-error|always\(\)")
 
     def test_a_chosen_test_is_never_part_of_ci(self) -> None:
         tests = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
@@ -88,35 +115,30 @@ class WorkflowTests(unittest.TestCase):
     def test_workflow_contracts(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         tests = (ROOT / ".github/workflows/tests.yml").read_text()
+        package = (ROOT / ".github/workflows/package.yml").read_text()
         release = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertNotIn("paths-ignore:", ci)
         self.assertNotIn("pull_request_target:", ci)
-        self.assertIn("value: ${{ jobs.windows-executable.outputs.artifact-id }}", ci)
+        self.assertIn("value: ${{ jobs.release-files.outputs.artifact-id }}", ci)
         self.assertIn("uses: ./.github/workflows/ci.yml", release)
-        self.assertIn(
-            "needs: [changes, workflows, openspec, test, coverage, windows-executable]", ci
-        )
+        self.assertIn("needs: [changes, workflows, openspec, test, coverage, application]", ci)
         self.assertIn("CI_REUSABLE: ${{ toJSON(inputs) != '{}' }}", ci)
-        for command in (
-            "build_windows",
-            "check_windows_exe",
-            "smoke_windows",
-            "check_update_windows",
-            "package_release",
-        ):
-            self.assertIn(f"python scripts/{command}.py", ci)
-        # Published executables do not include another address for their updates.
-        self.assertNotIn("--update-origin", ci + release)
+        self.assertEqual(
+            re.findall(r"python scripts/(\w+)\.py", package),
+            ["build_application", "package_release", "check_package", "check_update_windows"],
+        )
+        # Published applications do not include another address for their updates.
+        self.assertNotIn("--update-origin", ci + package + release)
         # Installed versions look for these files.
         application = Release("stable", "1.2.3", APPLICATION_DISTRIBUTION)
         for name in (application.file, application.checksums):
             self.assertIn(name, release)
-            self.assertIn(f"dist/{name}", ci)
+            self.assertIn(f"dist/{name}", package)
         # The release publishes the files that CI tested, without rebuilding them.
-        self.assertIn("artifact-ids: ${{ needs.build.outputs.windows-artifact-id }}", release)
-        for script in ("build_windows", "package_release"):
+        self.assertIn("artifact-ids: ${{ needs.build.outputs.release-artifact-id }}", release)
+        for script in ("build_application", "package_release"):
             self.assertNotIn(script, release)
-        for workflow in (ci, tests, release):
+        for workflow in (ci, tests, package, release):
             actions = re.findall(r"uses: (?!\./)(\S+)(.*)", workflow)
             self.assertTrue(actions)
             for action, comment in actions:
@@ -131,12 +153,16 @@ class WorkflowTests(unittest.TestCase):
         names = {
             "YouTubeSmartDownloader.exe",
             "YouTubeSmartDownloader-*-Windows-x64.zip",
+            "YouTubeSmartDownloader-*-Linux-x64.tar.gz",
+            "YouTubeSmartDownloader-*-macOS-arm64-preview.zip",
             "PROVENANCE.json",
             "SHA256SUMS.txt",
         }
-        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        package = (ROOT / ".github/workflows/package.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        self.assertEqual(set(re.findall(r"^ +dist/(\S+)$", ci, re.MULTILINE)), names)
+        self.assertEqual(set(re.findall(r"^ +dist/(\S+)$", package, re.MULTILINE)), names)
+        for pattern in PACKAGES.values():
+            self.assertIn(pattern.format(version="*"), names)
         # All in the command that creates the release: an immutable one accepts no more files.
         command = release.split("gh release create ")[1]
         self.assertTrue(command.startswith('"$TAG" --target "$GITHUB_SHA" '))
@@ -144,11 +170,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(set(files.splitlines()[-1].split()), names)
         for change in ("gh release upload", "gh release edit", "--draft", "--prerelease"):
             self.assertNotIn(change, release)
+        notes = release.split("          NOTES: |\n")[1].split("        run: |\n")[0]
+        for text in ("preview", "macOS can block it", "has not been tested by hand"):
+            self.assertIn(text, notes)
 
     def test_only_the_publishing_job_can_write(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         tests = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        tests += (ROOT / ".github/workflows/package.yml").read_text(encoding="utf-8")
         before, publish = release.split("\n  publish:\n")
         self.assertNotRegex(ci + tests + before, r":\s*write")
         self.assertEqual(re.findall(r"(\S+): write", publish), ["contents"])
@@ -176,7 +206,7 @@ class WorkflowTests(unittest.TestCase):
         version = (ROOT / "tools/uv/version").read_text().strip()
         pins = {line.split()[0] for line in (ROOT / "tools/uv/SHA256SUMS").read_text().splitlines()}
         used = set()
-        for name in ("ci.yml", "tests.yml", "release.yml"):
+        for name in ("ci.yml", "tests.yml", "package.yml", "release.yml"):
             workflow = (ROOT / ".github/workflows" / name).read_text()
             self.assertEqual(
                 workflow.count("uses: astral-sh/setup-uv@"),

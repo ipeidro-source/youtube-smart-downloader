@@ -52,7 +52,7 @@
     {
       "label": "Build",
       "type": "shell",
-      "command": "uv run --locked python scripts/build_windows.py",
+      "command": "uv run --locked python scripts/build_application.py",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": []
     }

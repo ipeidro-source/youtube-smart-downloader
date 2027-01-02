@@ -5,6 +5,7 @@ Every module asks here, so that a difference between systems is a short conditio
 
 from __future__ import annotations
 
+import ctypes
 import os
 import platform
 import re
@@ -70,6 +71,23 @@ def tool_environment() -> dict[str, str] | None:
     if system() != "macos":
         return None
     return {"SSL_CERT_FILE": _MACOS_CERTIFICATES, **os.environ}
+
+
+def release_library_path() -> None:
+    """Let the programs that a package starts use the libraries of the user, not its own ones.
+
+    PyInstaller changes where the process looks for libraries, and its children inherit it. The
+    libraries of the application itself are already located.
+    """
+    if not getattr(sys, "frozen", False):
+        return
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    if system() == "linux":
+        original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        os.environ.pop("LD_LIBRARY_PATH", None)
+        if original is not None:
+            os.environ["LD_LIBRARY_PATH"] = original
 
 
 def create_folder(folder: Path) -> None:

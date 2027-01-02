@@ -1,6 +1,6 @@
 """Publish an executable as a new version on a local server, to test the update without GitHub.
 
-Only executables built with "build_windows.py --update-origin" and the address of this server
+Only executables built with "build_application.py --update-origin" and the address of this server
 use it.
 """
 
