@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from youtube_smart_downloader import platforms
 from youtube_smart_downloader.app import App
 from youtube_smart_downloader.core import PLAYER_CHALLENGE_HINT
 from youtube_smart_downloader.managed_tools import ManagedTool, ToolChanges
@@ -218,7 +219,7 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Any:
     dialog, box = Mock(), Mock()
     monkeypatch.setattr("youtube_smart_downloader.app.DamagedCopyDialog", dialog)
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox", box)
-    monkeypatch.setattr("youtube_smart_downloader.app.windows_supported", lambda: True)
+    monkeypatch.setattr(platforms, "can_download_tools", lambda: True)
     result: Any = SimpleNamespace(
         closing=False,
         worker=None,
@@ -304,7 +305,7 @@ def test_missing_tools_are_listed_before_downloading_them(app: Any, accept: bool
     App._confirm_install(app, [STABLE, FFMPEG])
     text = app.box.askyesno.call_args.args[1]
     assert "missing" in text and "yt-dlp 2026.12.12 (about 23 MB)" in text
-    assert "FFmpeg 9.1 (2026-11-30) (about 94 MB)\ngithub.com/BtbN/FFmpeg-Builds" in text
+    assert "FFmpeg 9.1 (2026-11-30) (about 94 MB)\ngithub.com/FFmpeg-Builds/FFmpeg-Builds" in text
     assert app._install.called is accept
     app._close.assert_not_called()
 
@@ -318,6 +319,48 @@ def test_missing_tools_are_offered_once_and_stay_accessible(app: Any) -> None:
     assert button["text"] == "Download tools"
     button["command"]()
     assert app._request_install.call_count == 2
+
+
+@pytest.fixture
+def no_downloads(app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A computer for which the tools are not published."""
+    monkeypatch.setattr(platforms, "can_download_tools", lambda: False)
+
+
+def test_missing_tool_is_explained_on_a_computer_without_downloads(
+    app: Any, no_downloads: None
+) -> None:
+    app._request_install = lambda distributions: App._request_install(app, distributions)
+    found = [status_of(origin="other"), ToolStatus(SPECS[2], error="Not found")]
+    App._tools_local(app, found, UpdateState())
+    assert not app.tools_ready
+    text = app.box.showerror.call_args.args[1]
+    assert "cannot download ffprobe for this computer" in text and "restart the app" in text
+    assert text in tool_notices(found, UpdateState())
+    app.install_button.pack.assert_not_called()
+    window = refresh(ToolsContent(found, UpdateState()))
+    window.action_row.pack.assert_not_called()
+
+
+def test_working_copies_are_enough_on_a_computer_without_downloads(
+    app: Any, no_downloads: None
+) -> None:
+    found = [ToolStatus(spec, "/tool", "1.0") for spec in SPECS]
+    App._tools_local(app, found, UpdateState())
+    App._tools_updates(app, found, UpdateState())
+    assert app.tools_ready and not app._offer_pending
+    window = refresh(ToolsContent(found, UpdateState()))
+    window.switch_button.pack.assert_not_called()
+    assert {button_state(row.latest) for row in window.rows.values()} == {"disabled"}
+
+
+def test_damaged_copy_is_not_downloaded_again_without_downloads(no_downloads: None) -> None:
+    actions = RepairActions(Mock(), Mock())
+    previous = status_of("2026.01.01", origin="other")
+    state = UpdateState(recovery=Recovery(None, (previous,)))
+    (option,) = repair_options(DAMAGED, state, actions)
+    option.run()
+    mocked(actions.reinstall).assert_not_called()
 
 
 @pytest.mark.parametrize("retry", [True, False])

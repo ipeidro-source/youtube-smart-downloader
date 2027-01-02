@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from youtube_smart_downloader import platforms
 from youtube_smart_downloader.processes import Cancelled, ProcessRunner
 
 
@@ -14,6 +15,27 @@ def test_error_text_is_failure_even_if_child_returns_zero() -> None:
     runner = ProcessRunner(threading.Event())
     with pytest.raises(RuntimeError, match="fixture"):
         runner.run([sys.executable, "-c", "print('ERROR: fixture')"])
+
+
+@pytest.mark.parametrize(
+    "system,variable,expected",
+    [
+        ("macos", None, "/etc/ssl/cert.pem"),
+        ("macos", "/own.pem", "/own.pem"),
+        ("linux", None, "None"),
+        ("windows", None, "None"),
+    ],
+)
+def test_tools_receive_the_certificates_of_macos(
+    monkeypatch: pytest.MonkeyPatch, system: str, variable: str | None, expected: str
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: system)
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    if variable:
+        monkeypatch.setenv("SSL_CERT_FILE", variable)
+    code = "import os; print(os.environ.get('SSL_CERT_FILE'))"
+    runner = ProcessRunner(threading.Event())
+    assert runner.run([sys.executable, "-c", code]) == expected
 
 
 def test_nonzero_return_is_failure() -> None:

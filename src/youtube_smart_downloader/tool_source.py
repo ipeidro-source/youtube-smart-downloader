@@ -6,7 +6,8 @@ import hashlib
 import json
 import re
 import shutil
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -22,9 +23,29 @@ SCHEMA = 2
 SCHEMA_SINGLE_FILE = 1
 # Names that this application creates in its folder; nothing else is ever deleted.
 STAGING_PREFIX = "download-"
-# Windows Explorer can create these anywhere, and no tool reads them.
-IGNORED_FILES = frozenset({"desktop.ini", "thumbs.db"})
+# Windows Explorer and Finder can create these anywhere, and no tool reads them.
+IGNORED_FILES = frozenset({"desktop.ini", "thumbs.db", ".ds_store"})
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+.-]*")
+
+
+@dataclass(frozen=True)
+class Download:
+    """What a project publishes on GitHub for one system."""
+
+    repository: str
+    # Name of the program or archive, with {version} and {branch}, which is 9.1 for 9.1.2.
+    file: str
+    # Name of the file with the checksums, with {file}.
+    checksums: str
+    # What goes before the version in the tag. None if the tag names a daily build instead.
+    tag_prefix: str | None = ""
+    # The files to extract, by their full name in the archive. The group that matches is the name
+    # of the stored file. None if the download is the program itself.
+    content: re.Pattern[str] | None = None
+    # Regular expression of what its programs report after the version.
+    reported_suffix: str = ""
+    # Whether only the releases that cannot be changed after they are published are valid.
+    immutable: bool = False
 
 
 @dataclass(frozen=True)
@@ -36,26 +57,94 @@ class Distribution:
     label: str
     # Strict, because the version becomes part of a folder name and of addresses.
     version: re.Pattern[str]
-    # File names of its programs on Windows; the first one is the main program.
-    executables: tuple[str, ...]
+    # The first one is the main program.
+    programs: tuple[str, ...]
+    downloads: Mapping[platforms.System, Download] = field(compare=False, repr=False)
+
+    @property
+    def executables(self) -> tuple[str, ...]:
+        """File names of its programs on the system in use."""
+        suffix = ".exe" if platforms.on_windows() else ""
+        return tuple(name + suffix for name in self.programs)
+
+    @property
+    def download(self) -> Download:
+        """What is published for the system in use, without checking its processor."""
+        return self.downloads[platforms.system()]
+
+
+def _yt_dlp(file: str) -> Download:
+    return Download("yt-dlp/yt-dlp", file, "SHA2-256SUMS")
+
+
+def _deno(target: str, program: str) -> Download:
+    return Download(
+        "denoland/deno",
+        f"deno-{target}.zip",
+        "{file}.sha256sum",
+        tag_prefix="v",
+        content=re.compile(f"({re.escape(program)})"),
+    )
+
+
+def _ffmpeg_build(file: str, programs: str) -> Download:
+    """Describe a daily build, whose programs also report its date."""
+    return Download(
+        "FFmpeg-Builds/FFmpeg-Builds",
+        file,
+        "checksums.sha256",
+        tag_prefix=None,
+        content=re.compile(rf"[^/]+/(?:bin/({programs})|(LICENSE\.txt))"),
+        reported_suffix="(?:-[0-9]{8})?",
+    )
 
 
 YT_DLP_DISTRIBUTION = Distribution(
     "yt-dlp",
     "yt-dlp",
     re.compile(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?:\.[0-9]+)?"),
-    ("yt-dlp.exe",),
+    ("yt-dlp",),
+    {
+        "windows": _yt_dlp("yt-dlp.exe"),
+        "linux": _yt_dlp("yt-dlp_linux"),
+        "macos": _yt_dlp("yt-dlp_macos"),
+    },
 )
 DENO_DISTRIBUTION = Distribution(
-    "deno", "Deno", re.compile(r"[0-9]+\.[0-9]+\.[0-9]+"), ("deno.exe",)
+    "deno",
+    "Deno",
+    re.compile(r"[0-9]+\.[0-9]+\.[0-9]+"),
+    ("deno",),
+    {
+        "windows": _deno("x86_64-pc-windows-msvc", "deno.exe"),
+        "linux": _deno("x86_64-unknown-linux-gnu", "deno"),
+        "macos": _deno("aarch64-apple-darwin", "deno"),
+    },
 )
 # Stable builds only: the version, then the commits added to its branch, such as
-# n9.1-7-gb19b76de55. Development builds start with "N".
+# n9.1-7-gb19b76de55, or 9.1 on macOS. Development builds start with "N". ffplay is never
+# extracted, because the application does not use it.
 FFMPEG_DISTRIBUTION = Distribution(
     "ffmpeg",
     "FFmpeg",
-    re.compile(r"n[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9]+-g[0-9a-f]+)?"),
-    ("ffmpeg.exe", "ffprobe.exe"),
+    re.compile(r"n?[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9]+-g[0-9a-f]+)?"),
+    ("ffmpeg", "ffprobe"),
+    {
+        "windows": _ffmpeg_build(
+            "ffmpeg-{version}-win64-gpl-shared-{branch}.zip",
+            r"ffmpeg\.exe|ffprobe\.exe|[a-z]+-[0-9]+\.dll",
+        ),
+        # Without separate libraries, which would be links in another folder.
+        "linux": _ffmpeg_build("ffmpeg-{version}-linux64-gpl-{branch}.tar.xz", "ffmpeg|ffprobe"),
+        "macos": Download(
+            "jauderho/ffmpeg4apple",
+            "ffmpeg-{version}-macos-arm64.tar.gz",
+            "SHA256SUMS.txt",
+            content=re.compile(r"(?:\./)?(ffmpeg|ffprobe)-[0-9.]+-macos-arm64"),
+            reported_suffix="-jauderho/ffmpeg4apple",
+            immutable=True,
+        ),
+    },
 )
 
 

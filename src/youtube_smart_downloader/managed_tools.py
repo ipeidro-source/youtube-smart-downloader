@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import lzma
 import os
-import re
 import shutil
+import stat
+import tarfile
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PureWindowsPath
+from typing import IO
 
+from . import platforms
 from .tool_releases import DOWNLOAD_LIMIT_BYTES, ManagedError, Release, ReleaseClient
 from .tool_source import (
-    DENO_DISTRIBUTION,
-    FFMPEG_DISTRIBUTION,
     STAGING_PREFIX,
     YT_DLP_DISTRIBUTION,
     Distribution,
@@ -25,53 +29,82 @@ from .tool_source import (
     file_sha256,
 )
 from .tool_updates import UpdateErrors, short_error
-from .tools import Recovery, ToolManager, ToolSpec, ToolStatus, windows_supported
+from .tools import Recovery, ToolManager, ToolSpec, ToolStatus
 
 # Far above the current size of the largest one, which is 200 MB for FFmpeg.
 UNPACKED_LIMIT_BYTES = 800 * 1024 * 1024
 # The first run of a new executable can wait for the antivirus.
 FIRST_RUN_TIMEOUT_SECONDS = 60.0
+COPY_CHUNK_BYTES = 1024 * 1024
 
-# Files that are extracted, by their full name in the archive. ffplay is left out, because the
-# application does not use it.
-ARCHIVE_FILES = {
-    DENO_DISTRIBUTION: re.compile(r"deno\.exe"),
-    FFMPEG_DISTRIBUTION: re.compile(
-        r"[^/]+/(?:bin/(?:ffmpeg\.exe|ffprobe\.exe|[a-z]+-[0-9]+\.dll)|LICENSE\.txt)"
-    ),
-}
+# Full name of an entry of an archive, and how to read it. None unless it is a normal file.
+Entry = tuple[str, Callable[[], IO[bytes] | None] | None]
+
+
+def _zip_entries(archive: Path) -> Iterator[Entry]:
+    with zipfile.ZipFile(archive) as content:
+        for entry in content.infolist():
+            # Zero in the archives that do not record the type.
+            kind = stat.S_IFMT(entry.external_attr >> 16)
+            normal = kind in (0, stat.S_IFREG) and not entry.is_dir()
+            yield entry.filename, partial(content.open, entry) if normal else None
+
+
+def _tar_entries(archive: Path) -> Iterator[Entry]:
+    with tarfile.open(archive) as content:
+        for entry in content:
+            yield entry.name, partial(content.extractfile, entry) if entry.isfile() else None
 
 
 def extract(archive: Path, distribution: Distribution, folder: Path) -> None:
-    """Unpack the needed files of a verified archive, without its folders.
+    """Unpack the needed files of a verified archive, without its folders, owners or permissions.
 
-    Nothing is written with a name taken from the archive unless it matches the expected ones.
+    Nothing is written with a name taken from the archive unless it matches the expected ones, and
+    links are never created. After a failure, the folder can have some of the files.
     """
-    label = distribution.label
+    label, download = distribution.label, distribution.download
+    assert download.content is not None
+    entries = _zip_entries if download.file.endswith(".zip") else _tar_entries
+    written: set[str] = set()
+    # The size that an archive declares is not reliable, so what is read is counted.
+    size = 0
     try:
-        with zipfile.ZipFile(archive) as content:
-            wanted: dict[str, zipfile.ZipInfo] = {}
-            for entry in content.infolist():
-                path = PureWindowsPath(entry.filename)
-                if path.anchor or ".." in path.parts:
-                    raise ManagedError(f"The {label} archive contains an unsafe path")
-                if ARCHIVE_FILES[distribution].fullmatch(entry.filename) is None:
-                    continue
-                if path.name in wanted:
-                    raise ManagedError(f"The {label} archive contains a repeated file")
-                wanted[path.name] = entry
-            if not set(distribution.executables) <= wanted.keys():
-                raise ManagedError(f"The {label} archive does not contain the expected files")
-            # zipfile never writes more than the size declared for each entry.
-            if sum(entry.file_size for entry in wanted.values()) > UNPACKED_LIMIT_BYTES:
-                raise ManagedError(f"The {label} archive is larger than expected")
-            for name, entry in wanted.items():
-                with content.open(entry) as source, (folder / name).open("xb") as target:
-                    shutil.copyfileobj(source, target, 1024 * 1024)
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
-        if isinstance(exc, ManagedError):
-            raise
+        for full_name, read in entries(archive):
+            path = PureWindowsPath(full_name)
+            if path.anchor or ".." in path.parts:
+                raise ManagedError(f"The {label} archive contains an unsafe path")
+            match = download.content.fullmatch(full_name)
+            if match is None:
+                continue
+            name = next(group for group in match.groups() if group)
+            if name in written:
+                raise ManagedError(f"The {label} archive contains a repeated file")
+            source = read() if read is not None else None
+            if source is None:
+                raise ManagedError(f"The {label} archive contains {name}, but not as a normal file")
+            written.add(name)
+            with source, (folder / name).open("xb") as target:
+                while chunk := source.read(COPY_CHUNK_BYTES):
+                    size += len(chunk)
+                    if size > UNPACKED_LIMIT_BYTES:
+                        raise ManagedError(f"The {label} archive is larger than expected")
+                    target.write(chunk)
+    except ManagedError:
+        raise
+    except (
+        zipfile.BadZipFile,
+        tarfile.TarError,
+        gzip.BadGzipFile,
+        lzma.LZMAError,
+        zlib.error,
+        EOFError,
+        NotImplementedError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         raise ManagedError(f"The {label} archive cannot be read") from exc
+    if not set(distribution.executables) <= written:
+        raise ManagedError(f"The {label} archive does not contain the expected files")
 
 
 class ManagedTool:
@@ -98,8 +131,8 @@ class ManagedTool:
             raise ValueError("The release belongs to another tool")
         if not self.distribution.version.fullmatch(release.version):
             raise ManagedError(f"That {label} version is not recognized")
-        if not windows_supported():
-            raise ManagedError(f"The app cannot download {label} on this system")
+        if not platforms.can_download_tools():
+            raise ManagedError(f"The app cannot download {label} for this computer")
         source = Source("managed", release.channel, release.version)
         stored = self._check(source)
         if all(status.usable for status in stored):
@@ -116,7 +149,7 @@ class ManagedTool:
     def _download(self, release: Release, log: Callable[[str], None]) -> ManagedCopy:
         """Store a release that matches its checksum and whose programs report its version."""
         expected = self.client.expected_sha256(release)
-        self.store.folder.mkdir(parents=True, exist_ok=True)
+        platforms.create_folder(self.store.folder)
         descriptor, name = tempfile.mkstemp(prefix=STAGING_PREFIX, dir=self.store.folder)
         staged = Path(name)
         reported = 0
@@ -158,12 +191,14 @@ class ManagedTool:
         folder = self.store.copy_folder(Source("managed", release.channel, release.version))
         if folder.exists():
             shutil.rmtree(folder)
-        folder.mkdir()
+        platforms.create_folder(folder)
         try:
-            if self.distribution in ARCHIVE_FILES:
+            if self.distribution.download.content is not None:
                 extract(staged, self.distribution, folder)
             else:
                 staged.replace(folder / self.distribution.executables[0])
+            for path in folder.iterdir():
+                path.chmod(0o755 if path.name in self.distribution.executables else 0o644)
             files = tuple((p.name, file_sha256(p)) for p in sorted(folder.iterdir()))
             for spec, executable in self.manager.programs(self.distribution):
                 self._check_first_run(release, spec, str(folder / executable))

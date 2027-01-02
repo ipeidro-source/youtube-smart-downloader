@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
 
+from . import platforms
 from .settings import config_file
 from .storage import atomic_text
 from .tool_releases import ManagedError, Release, ReleaseCatalog, version_number
@@ -76,11 +77,14 @@ def shown_version(status: ToolStatus) -> str:
 
 
 def find_releases(statuses: list[ToolStatus], catalog: ReleaseCatalog) -> list[ToolStatus]:
-    """Look for newer releases of the managed copies; the other ones are not queried."""
+    """Look for newer releases of the managed copies; the other ones are not queried.
+
+    Nothing is queried on a computer for which there are no downloads.
+    """
     found: dict[Distribution, ToolStatus] = {}
     result = []
     for status in statuses:
-        if status.origin != "managed":
+        if status.origin != "managed" or not platforms.can_download_tools():
             if status.update_message == "Not checked":
                 status = replace(status, update_message=NOT_MANAGED)
             result.append(status)

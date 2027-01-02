@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from youtube_smart_downloader import managed_tools, tool_releases
+from youtube_smart_downloader import managed_tools, platforms, tool_releases
 from youtube_smart_downloader.managed_tools import ManagedTool, install_releases, recovery_options
 from youtube_smart_downloader.processes import Cancelled
 from youtube_smart_downloader.tool_releases import (
@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def github() -> Iterator[FakeGitHub]:
+def github(windows: None) -> Iterator[FakeGitHub]:
     with FakeGitHub() as server:
         yield server
 
@@ -257,6 +257,7 @@ def test_release_is_installed_and_activated(
         f"{'0' * 64}  yt-dlp.exe\n",
         f"{sha256(STABLE)}  yt-dlp_x86.exe\n",
         f"{sha256(STABLE)}  other/yt-dlp.exe\n",
+        f"{sha256(STABLE)}  .././yt-dlp.exe\n",
         "short  yt-dlp.exe\n",
         f"{sha256(STABLE)}  yt-dlp.exe\n{'0' * 64}  yt-dlp.exe\n",
     ],
@@ -371,11 +372,11 @@ def test_unreachable_github_is_explained_without_addresses(managed: Managed) -> 
     assert "127.0.0.1" not in str(error.value)
 
 
-def test_download_is_only_available_on_windows(
+def test_download_is_not_available_without_files_for_the_computer(
     managed: Managed, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(managed_tools, "windows_supported", lambda: False)
-    with pytest.raises(ManagedError, match="on this system"):
+    monkeypatch.setattr(platforms, "can_download_tools", lambda: False)
+    with pytest.raises(ManagedError, match="for this computer"):
         managed.install(STABLE, Mock())
     assert github.requests == []
 

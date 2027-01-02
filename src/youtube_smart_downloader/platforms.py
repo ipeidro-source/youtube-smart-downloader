@@ -6,6 +6,7 @@ Every module asks here, so that a difference between systems is a short conditio
 from __future__ import annotations
 
 import os
+import platform
 import re
 import sys
 from pathlib import Path
@@ -35,6 +36,12 @@ _FOLDERS: dict[System, dict[FolderKind, tuple[str, str]]] = {
     },
 }
 
+# Processors with external tools to download. Windows is not here because it is not checked: the
+# ones with ARM also run programs for x64.
+_TOOL_PROCESSORS: dict[System, str] = {"linux": "x86_64", "macos": "arm64"}
+# FFmpeg for macOS verifies the servers, but does not find the certificates of the system.
+_MACOS_CERTIFICATES = "/etc/ssl/cert.pem"
+
 # xdg-user-dirs writes this file for a shell: a folder of the user, or an absolute one.
 _DOWNLOADS = re.compile(
     r'^[ \t]*XDG_DOWNLOAD_DIR=(?:"(\$HOME)?(/(?:[^"\\$`\n]|\\.)*)")[ \t]*$', re.MULTILINE
@@ -51,6 +58,25 @@ def system() -> System:
 def on_windows() -> bool:
     """Tell whether the system in use is Windows."""
     return system() == "windows"
+
+
+def can_download_tools() -> bool:
+    """Tell whether the external tools are published for the system and processor in use."""
+    return on_windows() or platform.machine() == _TOOL_PROCESSORS[system()]
+
+
+def tool_environment() -> dict[str, str] | None:
+    """Return the environment of the external tools, or None to use the one of the application."""
+    if system() != "macos":
+        return None
+    return {"SSL_CERT_FILE": _MACOS_CERTIFICATES, **os.environ}
+
+
+def create_folder(folder: Path) -> None:
+    """Create a folder and its missing parents, which only the current user can change."""
+    if not folder.parent.exists():
+        create_folder(folder.parent)
+    folder.mkdir(mode=0o755, exist_ok=True)
 
 
 def _base_folder(kind: FolderKind) -> Path:

@@ -75,8 +75,7 @@ class FakeWinget:
 
 
 @pytest.fixture
-def updater(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> WingetMaintenance:
-    monkeypatch.setattr("youtube_smart_downloader.winget.windows_supported", lambda: True)
+def updater(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, windows: None) -> WingetMaintenance:
     monkeypatch.setattr("shutil.which", lambda name, **kwargs: name + ".exe")
     return WingetMaintenance(
         ToolManager(threading.Event()),

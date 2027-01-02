@@ -85,6 +85,14 @@ def external_distributions(statuses: list[ToolStatus]) -> list[Distribution]:
     ]
 
 
+def no_download_text(names: list[str]) -> str:
+    """Explain what to do on a computer for which the tools cannot be downloaded."""
+    return (
+        f"This app cannot download {', '.join(names)} for this computer. Install what is missing "
+        "yourself, so that it is in PATH, and restart the app."
+    )
+
+
 def shadow_notice(status: ToolStatus) -> str:
     """Explain why winget updates do not change the yt-dlp in use."""
     return MANAGED_NOTICE if status.origin == "managed" else SHADOWED_NOTICE
@@ -149,6 +157,8 @@ def tool_notices(statuses: list[ToolStatus], state: UpdateState) -> list[str]:
             f"Missing or not working: {', '.join(unusable)}. Downloads are blocked until "
             "this is fixed."
         )
+        if not platforms.can_download_tools():
+            notices.append(no_download_text(unusable))
     if state.pins is None and (external := external_distributions(statuses)):
         notices.append(
             f"This app uses copies of {join_labels(external)} that it did not download, so it "
@@ -337,6 +347,7 @@ class ToolsWindow(ctk.CTkToplevel):
         self.notices.configure(text="\n\n".join(tool_notices(statuses, state)))
         self.result.configure(text=content.result)
         ready = bool(statuses) and not content.busy
+        can_download = platforms.can_download_tools()
         for status in main_statuses(statuses):
             distribution = status.spec.distribution
             row = self.rows[distribution]
@@ -345,13 +356,13 @@ class ToolsWindow(ctk.CTkToplevel):
                 if status.usable
                 else f"{distribution.label}: not available"
             )
-            row.latest.configure(state="normal" if ready else "disabled")
+            row.latest.configure(state="normal" if ready and can_download else "disabled")
             can_go_back = ready and distribution in state.previous
             row.back.configure(state="normal" if can_go_back else "disabled")
         needed = [
             (self.repair_button, any(s.damaged for s in statuses)),
-            (self.install_button, bool(broken_distributions(statuses))),
-            (self.switch_button, bool(external_distributions(statuses))),
+            (self.install_button, can_download and bool(broken_distributions(statuses))),
+            (self.switch_button, can_download and bool(external_distributions(statuses))),
         ]
         for button, shown in needed:
             button.configure(state="normal" if ready else "disabled")
@@ -482,12 +493,13 @@ def repair_options(
                 preselected=True,
             )
         )
-    options.append(
-        RepairOption(
-            f"Download {damaged_label(status)} again from GitHub",
-            lambda: actions.reinstall(distribution, source),
+    if platforms.can_download_tools():
+        options.append(
+            RepairOption(
+                f"Download {damaged_label(status)} again from GitHub",
+                lambda: actions.reinstall(distribution, source),
+            )
         )
-    )
     options += [
         RepairOption(f"Use {in_use_text(other)}", partial(actions.use, distribution, other.source))
         for other in state.recovery.others
@@ -505,10 +517,13 @@ class DamagedCopyDialog(ModalWindow):
         ctk.CTkLabel(self, text=title, font=ctk.CTkFont(size=20, weight="bold")).pack(
             anchor="w", padx=16, pady=(14, 6)
         )
+        advice = (
+            f"Downloads are blocked until you choose which {label} to use. "
+            "If you close this window, nothing changes and you can choose later in Tools."
+        )
         ctk.CTkLabel(
             self,
-            text=f"{status.error}.\n\nDownloads are blocked until you choose which {label} to use. "
-            "If you close this window, nothing changes and you can choose later in Tools.",
+            text=f"{status.error}.\n\n{advice if options else no_download_text([label])}",
             wraplength=480,
             justify="left",
             anchor="w",

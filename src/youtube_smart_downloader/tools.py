@@ -81,11 +81,6 @@ YT_DLP_TIMEOUT_SECONDS = 30.0
 IMPERSONATION_TIMEOUT_SECONDS = 10
 
 
-def windows_supported() -> bool:
-    """Check whether automatic tool maintenance is available on this system."""
-    return platforms.on_windows()
-
-
 @dataclass(frozen=True)
 class ToolCopy:
     """An installed copy of a tool that is not the one in use."""

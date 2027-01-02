@@ -28,7 +28,6 @@ pytestmark = pytest.mark.usefixtures("windows")
 
 @pytest.fixture
 def manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> WingetMaintenance:
-    monkeypatch.setattr("youtube_smart_downloader.winget.windows_supported", lambda: True)
     monkeypatch.setattr("youtube_smart_downloader.winget.shutil.which", lambda name: name + ".exe")
     return WingetMaintenance(
         ToolManager(threading.Event()),
@@ -243,7 +242,6 @@ def test_startup_only_runs_winget_when_its_maintenance_is_enabled(
 
     monkeypatch.setattr(ProcessRunner, "run", run)
     monkeypatch.setattr("shutil.which", lambda name, **kwargs: paths.get(name, name))
-    monkeypatch.setattr("youtube_smart_downloader.winget.windows_supported", lambda: True)
     monkeypatch.setattr("youtube_smart_downloader.app.WINGET_MAINTENANCE", enabled)
     app: Any = SimpleNamespace(
         closing=False, check_worker=None, status_label=Mock(), events=queue.Queue()
