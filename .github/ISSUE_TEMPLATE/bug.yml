@@ -30,6 +30,6 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Application version, Windows version and the tool versions shown in Tools.
+      description: Application version, system and its version (Windows, Linux with its distribution or WSL, or macOS) and the tool versions shown in Tools.
     validations:
       required: true
