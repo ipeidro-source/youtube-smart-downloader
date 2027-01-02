@@ -45,7 +45,7 @@ uv run --locked mypy
 uv run --locked pytest -q
 ```
 
-`tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
+`tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. Its synthetic media are in `tests/media`; to replace them, change `scripts/create_test_media.py` and run `uv run --locked python scripts/create_test_media.py`. The tests only create, once in each run, the files that depend on how the installed FFmpeg divides the media. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
 
 Add `--cov` to the pytest command to measure line and branch coverage of `src`.
 

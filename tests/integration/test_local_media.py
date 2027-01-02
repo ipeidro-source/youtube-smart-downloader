@@ -36,6 +36,31 @@ pytestmark = pytest.mark.skipif(
 )
 URL = "https://www.youtube.com/watch?v=abcdefghijk"
 
+# Created by scripts/create_test_media.py.
+STORED_MEDIA = Path(__file__).resolve().parents[1] / "media"
+# How often the local server looks if it has to stop. The default adds half a second to each test.
+SERVER_POLL_SECONDS = 0.01
+
+# What FFmpeg created in this run, for each command: the name and content of each file.
+_created: dict[tuple[str, ...], dict[str, bytes]] = {}
+
+
+def ffmpeg(folder: Path, *arguments: str) -> None:
+    """Run FFmpeg in a folder with stored media. The same command runs once in each run.
+
+    These files are not stored because they check how the installed FFmpeg divides the media.
+    """
+    if arguments not in _created:
+        previous = set(folder.iterdir())
+        command = ["ffmpeg", "-v", "error", *arguments]
+        subprocess.run(command, cwd=folder, check=True, capture_output=True, timeout=30)
+        new = set(folder.iterdir()) - previous
+        _created[arguments] = {path.name: path.read_bytes() for path in new}
+        return
+    for name, content in _created[arguments].items():
+        (folder / name).write_bytes(content)
+
+
 # Metadata, its file, and the name and first byte of each request.
 Media = tuple[dict[str, Any], Path, list[tuple[str, int]]]
 
@@ -86,43 +111,8 @@ def media(
     cut_files: set[str],
     short_files: set[str],
 ) -> Iterator[Media]:
-    def ffmpeg(arguments: list[str]) -> None:
-        subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", *arguments], check=True, capture_output=True, timeout=30
-        )
-
-    ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=size=640x360:rate=24",
-            "-t",
-            "3",
-            "-an",
-            "-c:v",
-            "libx264",
-            "-g",
-            "12",
-            "-preset",
-            "ultrafast",
-            str(tmp_path / "video.mp4"),
-        ]
-    )
-    for language, frequency in (("es", "440"), ("en", "880")):
-        ffmpeg(
-            [
-                "-f",
-                "lavfi",
-                "-i",
-                f"sine=frequency={frequency}",
-                "-t",
-                "3",
-                "-c:a",
-                "aac",
-                str(tmp_path / f"{language}.m4a"),
-            ]
-        )
+    for name in ("video.mp4", "es.m4a", "en.m4a"):
+        shutil.copyfile(STORED_MEDIA / name, tmp_path / name)
 
     for language in ("es", "en"):
         (tmp_path / f"{language}.srt").write_text(
@@ -212,7 +202,7 @@ def media(
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(Handler, directory=str(tmp_path))
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(SERVER_POLL_SECONDS,), daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_port}"
     info = {
@@ -1066,50 +1056,8 @@ def test_real_mp4_converts_incompatible_codecs(
     monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, languages: tuple[str, ...]
 ) -> None:
     # Serve WebM/Ogg content through the existing fixture URLs.
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=size=160x120:rate=24",
-            "-t",
-            "3",
-            "-c:v",
-            "libvpx",
-            "-f",
-            "webm",
-            str(tmp_path / "video.mp4"),
-        ],
-        check=True,
-        capture_output=True,
-        timeout=30,
-    )
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440",
-            "-t",
-            "3",
-            "-c:a",
-            "libvorbis",
-            "-f",
-            "ogg",
-            str(tmp_path / "es.m4a"),
-        ],
-        check=True,
-        capture_output=True,
-        timeout=30,
-    )
+    shutil.copyfile(STORED_MEDIA / "video-vp8.webm", tmp_path / "video.mp4")
+    shutil.copyfile(STORED_MEDIA / "es-vorbis.ogg", tmp_path / "es.m4a")
     media[0]["formats"][0].update(vcodec="vp8", ext="webm")
     media[0]["formats"][1].update(acodec="vorbis", ext="ogg")
     report = local_engine(monkeypatch, media).download(
@@ -1125,16 +1073,9 @@ def test_real_mp4_converts_incompatible_codecs(
 
 def add_hls(media: Media, folder: Path) -> dict[str, Any]:
     """Offer the same video also as HLS, with packets that have no timestamps."""
-    # FFmpeg can guess the missing timestamps unless the frames are reordered (B-frames).
-    command = ["ffmpeg", "-v", "error", "-i", "video.mp4", "-c:v", "libx264", "-bf", "2"]
-    command += ["-preset", "ultrafast", "-f", "hls"]
-    subprocess.run(
-        [*command, "-hls_time", "10", "hls.m3u8"],
-        cwd=folder,
-        check=True,
-        capture_output=True,
-        timeout=30,
-    )
+    shutil.copyfile(STORED_MEDIA / "video-reordered.ts", folder / "reordered.ts")
+    arguments = ["-i", "reordered.ts", "-c", "copy", "-f", "hls", "-hls_time", "10"]
+    ffmpeg(folder, *arguments, "hls.m3u8")
     segment = folder / "hls0.ts"
     data = bytearray(segment.read_bytes())
     frames = 0
@@ -1168,9 +1109,8 @@ def add_hls(media: Media, folder: Path) -> dict[str, Any]:
 
 def use_hls_parts(media: Media, folder: Path) -> None:
     """Offer the video only as HLS, in three valid parts of one second."""
-    command = ["ffmpeg", "-v", "error", "-i", "video.mp4", "-c", "copy", "-f", "hls"]
-    command += ["-hls_time", "1", "-hls_list_size", "0", "parts.m3u8"]
-    subprocess.run(command, cwd=folder, check=True, capture_output=True, timeout=30)
+    arguments = ["-i", "video.mp4", "-c", "copy", "-f", "hls", "-hls_time", "1"]
+    ffmpeg(folder, *arguments, "-hls_list_size", "0", "parts.m3u8")
     assert len(list(folder.glob("parts*.ts"))) == 3
     video = media[0]["formats"][0]
     video["url"] = video["url"].replace("video.mp4", "parts.m3u8")
@@ -1301,18 +1241,18 @@ def use_parts(media: Media, folder: Path, kind: str, track: str = "v") -> str:
     base, _, source = media_format["url"].rpartition("/")
     suffix = "ts" if kind == "hls" else "m4s"
     names = [f"{track}-part{number}.{suffix}" for number in range(1, PARTS + 1)]
-    command = ["ffmpeg", "-v", "error", "-i", source, "-c", "copy", "-f", kind]
+    arguments = ["-i", source, "-c", "copy", "-f", kind]
     if kind == "hls":
         playlist = f"{track}-hls.m3u8"
-        command += ["-hls_time", "1", "-hls_list_size", "0", "-start_number", "1"]
-        command += ["-hls_segment_filename", f"{track}-part%d.ts", playlist]
+        arguments += ["-hls_time", "1", "-hls_list_size", "0", "-start_number", "1"]
+        arguments += ["-hls_segment_filename", f"{track}-part%d.ts", playlist]
         media_format["protocol"] = "m3u8_native"
     else:
         playlist = f"{track}-dash.mpd"
-        command += ["-seg_duration", "1", "-init_seg_name", f"{track}-init.m4s"]
-        command += ["-media_seg_name", f"{track}-part$Number$.m4s", playlist]
+        arguments += ["-seg_duration", "1", "-init_seg_name", f"{track}-init.m4s"]
+        arguments += ["-media_seg_name", f"{track}-part$Number$.m4s", playlist]
         media_format["protocol"] = "http_dash_segments"
-    subprocess.run(command, cwd=folder, check=True, capture_output=True, timeout=30)
+    ffmpeg(folder, *arguments)
     # The last audio packets can make one more part.
     names += sorted({path.name for path in folder.glob(f"{track}-part*.{suffix}")} - {*names})
     assert all((folder / name).is_file() for name in names)
@@ -1664,11 +1604,7 @@ def add_opus(media: Media, folder: Path, *, only: bool = False) -> None:
     formats = media[0]["formats"]
     for audio in formats[1:]:
         name = audio["format_id"]
-        command = ["ffmpeg", "-v", "error", "-i", f"{name}.m4a", "-c:a", "libopus"]
-        command += ["-metadata", "title=Source", "-metadata:s:a:0", "title=Source track"]
-        subprocess.run(
-            [*command, f"{name}.webm"], cwd=folder, check=True, capture_output=True, timeout=30
-        )
+        shutil.copyfile(STORED_MEDIA / f"{name}.webm", folder / f"{name}.webm")
         opus = {"format_id": f"{name}-opus", "acodec": "opus", "ext": "webm", "abr": 160}
         formats.append({**audio, **opus, "url": audio["url"].replace(".m4a", ".webm")})
     if only:
@@ -1896,8 +1832,7 @@ def test_real_rejected_result_is_acquired_again(
     monkeypatch.setattr("youtube_smart_downloader.engine._DURATION_TOLERANCE_SECONDS", 1)
     names = ("es.m4a",) if content == AUDIO else ("video.mp4", "es.m4a")
     for name in names:
-        command = ["ffmpeg", "-v", "error", "-i", name, "-t", "0.5", "-c", "copy", f"short-{name}"]
-        subprocess.run(command, cwd=tmp_path, check=True, capture_output=True, timeout=30)
+        ffmpeg(tmp_path, "-i", name, "-t", "0.5", "-c", "copy", f"short-{name}")
     short_files.update(names)
     source = DownloadRequest(URL, time_range)
     prefs = Preferences(content=content, audio_languages=("es",))
