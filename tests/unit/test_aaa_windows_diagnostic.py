@@ -22,11 +22,10 @@ def test_window(number{fixture}):
 @pytest.mark.skipif(sys.platform != "win32", reason="It looks for a failure of Windows")
 def test_diagnostic(tmp_path: Path) -> None:
     variants = {
-        "plain": ("", "tkinter.Tk()"),
         "retry": (", new_window", "new_window(tkinter.Tk)"),
     }
     running = {}
-    for attempt in range(4):
+    for attempt in range(8):
         for name, (fixture, create) in variants.items():
             folder = tmp_path / f"{name}{attempt}"
             folder.mkdir()
@@ -35,7 +34,7 @@ def test_diagnostic(tmp_path: Path) -> None:
             (folder / "test_window.py").write_text(
                 PROGRAM.format(fixture=fixture, create=create), "utf-8"
             )
-            command = [sys.executable, "-m", "pytest", "-q", "--tb=no"]
+            command = [sys.executable, "-m", "pytest", "-q", "--tb=short"]
             running[folder.name] = subprocess.Popen(
                 [*command, "-p", "no:cacheprovider", "--rootdir", str(folder), str(folder)],
                 cwd=folder,
@@ -47,6 +46,6 @@ def test_diagnostic(tmp_path: Path) -> None:
     lines = []
     for name, process in running.items():
         output = process.communicate(timeout=400)[0]
-        last = output.strip().splitlines()[-1:]
+        last = output if process.returncode else output.strip().splitlines()[-1:]
         lines.append(f"{name}: exit {process.returncode} {last}")
     pytest.fail("\n".join(lines))
