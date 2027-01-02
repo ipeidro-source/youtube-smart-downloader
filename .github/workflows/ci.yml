@@ -109,7 +109,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.heavy != 'false') }}
     uses: ./.github/workflows/tests.yml
     with:
-      os: macos-15
+      os: macos-26
       python-version: '3.12'
 
   coverage:
@@ -187,7 +187,7 @@ jobs:
     if: ${{ !cancelled() && needs.macos.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.heavy != 'false') }}
     uses: ./.github/workflows/package.yml
     with:
-      os: macos-15
+      os: macos-26
       artifact: YouTubeSmartDownloader-macOS-arm64
 
   # The files of a release, which publishes them without changes. Without a package there are none.

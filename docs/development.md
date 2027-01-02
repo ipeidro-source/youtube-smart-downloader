@@ -152,7 +152,7 @@ OpenSpec installation copies only the standalone installer, version and SHA-256 
 
 ### Actions and runners
 
-Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 and macOS 15 on Apple Silicon (arm64) instead of the moving latest aliases; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms that both are available.
+Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 and macOS 26 on Apple Silicon (arm64), the minimum that the FFmpeg for macOS declares, instead of the moving latest aliases; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms that both are available.
 
 ### Branch protection
 

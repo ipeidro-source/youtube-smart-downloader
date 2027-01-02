@@ -51,7 +51,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(waiting, {"macos-application", "release-files"})
         self.assertFalse(waiting & set(re.findall(r"[a-z-]+", needs["ci-result"])))
         job = ci.split("\n  macos:\n")[1].split("\n\n")[0]
-        self.assertIn("os: macos-15", job)
+        self.assertIn("os: macos-26", job)
         self.assertNotIn("github.event_name", job)
         self.assertNotIn("continue-on-error", ci)
         # A job that fails, is cancelled, is skipped or never starts has no output.
@@ -82,7 +82,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("if:", job)
         self.assertIn("python scripts/combine_release.py parts release", job)
         systems = {"windows-2025": "Windows-x64", "ubuntu-24.04": "Linux-x64"}
-        systems["macos-15"] = "macOS-arm64"
+        systems["macos-26"] = "macOS-arm64"
         for system, name in systems.items():
             self.assertRegex(ci, rf"os: {system}\n +artifact: YouTubeSmartDownloader-{name}\n")
         self.assertIn("pattern: YouTubeSmartDownloader-*\n", job)
