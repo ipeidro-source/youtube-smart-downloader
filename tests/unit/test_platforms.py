@@ -1,6 +1,8 @@
 """Folders of each system. They do not depend on the system that runs the tests."""
 
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -234,3 +236,27 @@ def test_windows_does_not_read_preferences_from_another_folder(computer: Compute
     use_another_folder(computer, "windows")
     leave_earlier_preferences(computer, '{"quality": "720"}')
     assert settings.load()["quality"] == "best"
+
+
+@pytest.mark.parametrize("original", [None, "", "/user/libraries"])
+def test_programs_do_not_get_the_libraries_of_the_package(
+    monkeypatch: pytest.MonkeyPatch, original: str | None
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: "linux")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/package:/user/libraries")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "")
+    if original is None:
+        monkeypatch.delenv("LD_LIBRARY_PATH_ORIG")
+    else:
+        monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", original)
+    platforms.release_library_path()
+    assert os.environ.get("LD_LIBRARY_PATH") == original
+    assert "LD_LIBRARY_PATH_ORIG" not in os.environ
+
+
+def test_source_code_keeps_the_library_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: "linux")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/user/libraries")
+    platforms.release_library_path()
+    assert os.environ["LD_LIBRARY_PATH"] == "/user/libraries"

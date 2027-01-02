@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "youtube-smart-downloader"
 version = "0.5.0"
-description = "Windows desktop downloader with multiple audio tracks and embedded subtitles"
+description = "Desktop downloader with multiple audio tracks and embedded subtitles"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -63,6 +63,7 @@ convention = "google"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]
 addopts = [
     "--strict-config",
     "--strict-markers",

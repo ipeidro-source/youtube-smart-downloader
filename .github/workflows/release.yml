@@ -57,10 +57,11 @@ jobs:
     steps:
       # "CI result" does not need macOS. The result of a job that never got a runner is not
       # documented, so this requires the proof that the tests finished.
-      - name: Require the tests on macOS
+      - name: Require the tests on macOS and the packages of every system
         env:
           MACOS_PASSED: ${{ needs.build.outputs.macos-passed }}
-        run: test "$MACOS_PASSED" = 'true'
+          RELEASE_ARTIFACT: ${{ needs.build.outputs.release-artifact-id }}
+        run: test "$MACOS_PASSED" = 'true' && test -n "$RELEASE_ARTIFACT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -70,7 +71,7 @@ jobs:
       # The same files that CI built and tested in this run. Nothing is rebuilt here.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.windows-artifact-id }}
+          artifact-ids: ${{ needs.build.outputs.release-artifact-id }}
           path: release
           merge-multiple: true
           digest-mismatch: error
@@ -79,7 +80,8 @@ jobs:
         run: |
           sha256sum --check --strict SHA256SUMS.txt
           jq --exit-status --arg tag "$TAG" --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
-            '"v" + .version == $tag and .commit == $commit and .run_id == $run' PROVENANCE.json
+            '"v" + .version == $tag and .commit == $commit and .run_id == $run
+              and (.systems | keys) == ["linux", "macos", "windows"]' PROVENANCE.json
       # The CI takes minutes and this job can be run again days later.
       - name: Check version, tag and release again
         env:
@@ -89,9 +91,19 @@ jobs:
       # is published. It fails if the release exists, so files are never replaced.
       - name: Publish the release
         working-directory: release
+        env:
+          NOTES: |
+            | System | File |
+            |---|---|
+            | Windows x64 | `YouTubeSmartDownloader.exe`, or the ZIP with its documents |
+            | Linux x64 | The `tar.gz`, checked on Ubuntu 24.04 |
+            | macOS with Apple Silicon (arm64) | The ZIP, **only a preview** |
+
+            The macOS package is a preview without an Apple signature: macOS can block it, and it has not been tested by hand, only automatically.
+
+            The packages include the application, licenses, privacy policy and uninstallation instructions. `SHA256SUMS.txt` covers the other files. `PROVENANCE.json` identifies the commit, the CI run and the build tools.
         run: |
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes \
-            --notes "The portable ZIP includes the executable, licenses, privacy policy and uninstallation instructions. SHA256SUMS.txt covers the other files. PROVENANCE.json identifies the commit, the CI run and the build tools." \
-            YouTubeSmartDownloader.exe YouTubeSmartDownloader-*-Windows-x64.zip PROVENANCE.json SHA256SUMS.txt
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes --notes "$NOTES" \
+            YouTubeSmartDownloader.exe YouTubeSmartDownloader-*-Windows-x64.zip YouTubeSmartDownloader-*-Linux-x64.tar.gz YouTubeSmartDownloader-*-macOS-arm64-preview.zip PROVENANCE.json SHA256SUMS.txt
       - name: Check that the tag points to this commit
         run: python scripts/check_release.py verify-tag

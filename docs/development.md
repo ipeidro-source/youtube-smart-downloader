@@ -1,6 +1,6 @@
 # Development
 
-Python 3.11+. Windows is the only system with a published package; the tests, including the ones of the interface, also run on Linux x64 and macOS arm64.
+Python 3.11+. The application is packaged for Windows x64, Linux x64 and, as a preview, macOS arm64. The tests, including the ones of the interface, run on the three systems.
 
 ## Environment
 
@@ -31,7 +31,7 @@ Media integration tests also need FFmpeg and ffprobe in PATH and use local synth
 ### Updates
 
 - **Packages and GitHub Actions:** Dependabot opens weekly Pull Requests, with the same CI and review as any other. By hand: `uv lock --upgrade-package <name>`, then `uv sync --locked`.
-- **Python:** change `.python-version`. The executable includes that interpreter, so review `docs/THIRD_PARTY.md` and test the executable.
+- **Python:** change `.python-version`. The packages include that interpreter: review the tables of `scripts/third_party.py` with the `PYTHON.json` and the licenses of the complete archives of [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases), update `licenses/` and `docs/THIRD_PARTY.md`, and test the packages.
 - **uv:** change `tools/uv/version`, `tools/uv/SHA256SUMS` and the version and checksums in the workflows; a test checks that they match. `required-version` in `pyproject.toml` is a range because Dependabot runs its own uv, usually a few releases older. If Dependabot reports an unsupported uv version, widen the range.
 - **actionlint:** change `tools/actionlint/version` and `tools/actionlint/SHA256SUMS`.
 - **FFmpeg of the macOS tests:** change `tools/ffmpeg-macos/version` and `tools/ffmpeg-macos/SHA256SUMS`, with the checksum of the [release](https://github.com/jauderho/ffmpeg4apple/releases) and without the `./` before the name. Homebrew's FFmpeg does not serve: it has neither the DASH demuxer nor libvorbis.
@@ -60,24 +60,23 @@ bash scripts/install-openspec.sh
 python scripts/validate_openspec.py
 ```
 
-## Windows executable
+## Application packages
 
 ```powershell
-uv run --locked python scripts/build_windows.py
-uv run --locked python scripts/check_windows_exe.py
-uv run --locked python scripts/smoke_windows.py
-uv run --locked python scripts/check_update_windows.py
+uv run --locked python scripts/build_application.py
 uv run --locked python scripts/package_release.py
+uv run --locked python scripts/check_package.py
+uv run --locked python scripts/check_update_windows.py  # Only on Windows
 ```
 
-These commands do not publish anything. `check_update_windows.py` builds small temporary executables that replace themselves, correctly and with each failure, and checks that the packaged application can take the place of an earlier version.
+These commands build the package of the system in use, in `dist`, and do not publish anything. `build_application.py` uses the recipe `scripts/application.spec` and writes the notices of what it includes: it stops if a library is unknown or its license is missing. `check_package.py` extracts the package as a user does, checks its documents, version and, on macOS, its signature, starts the application, and checks that an external program does not receive its libraries. It opens a window: on Linux without a screen, run it with `xvfb-run --auto-servernum`. `check_update_windows.py` builds small temporary executables that replace themselves, correctly and with each failure, and checks that the packaged application can take the place of an earlier version.
 
 ### Test the update by hand
 
-An executable built with `--update-origin` looks for new versions in a local server instead of GitHub. `check_windows_exe.py` rejects it, so it cannot be published. Change the version in `pyproject.toml` only in a temporary copy, and run `uv sync` in it before each build:
+An executable built with `--update-origin` looks for new versions in a local server instead of GitHub. `check_package.py` rejects it, so it cannot be published. Change the version in `pyproject.toml` only in a temporary copy, and run `uv sync` in it before each build:
 
 ```powershell
-uv run python scripts/build_windows.py --update-origin http://127.0.0.1:8765 --dist-dir <folder>
+uv run python scripts/build_application.py --update-origin http://127.0.0.1:8765 --dist-dir <folder>
 uv run --locked python scripts/serve_update.py <new executable> <its version> --download-seconds 20
 ```
 
@@ -93,13 +92,13 @@ Only the owner publishes, once the Pull Request that changes the version in `pyp
 The release workflow then:
 
 1. checks that the version entered is the one of the project, that the run is on `main` and that neither the release nor its `vX.Y.Z` tag exists, and shows in the run summary the commit and the changes since the last release, so that the run can still be cancelled;
-2. runs the full CI on that commit, which builds, tests and packages the executable;
-3. requires that the tests passed on macOS, checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release;
+2. runs the full CI on that commit, which builds, packages and tests the application on the three systems;
+3. requires that the tests passed on macOS and that the packages of the three systems exist, checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release;
 4. checks that the tag points to that commit.
 
 Do not merge anything into `main` until it finishes. GitHub can refuse to create the tag if the commit is no longer the last one of `main` and it changes a workflow.
 
-Each release contains the executable, the portable ZIP, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv). Installed versions update themselves from the releases, so they depend on these names, on the `vX.Y.Z` tag and on immutable releases, a setting of the repository.
+Each release contains the executable and the portable ZIP of Windows, the `tar.gz` of Linux, the ZIP of the macOS preview, `SHA256SUMS.txt` and `PROVENANCE.json` (commit, CI run and versions of Python, PyInstaller and uv, also for each system). Installed versions update themselves from the releases, so they depend on these names, on the `vX.Y.Z` tag and on immutable releases, a setting of the repository.
 
 Do not push tags or create the release by hand from **Releases**: a tag starts nothing, and the workflow stops if the tag or the release exists.
 
@@ -111,7 +110,7 @@ Do not push tags or create the release by hand from **Releases**: a tag starts n
 
 The CI workflow runs on pull requests to main, pushes to main, manual runs and reusable calls. `changes` runs standard-library policy regression tests before emitting a plan. It checks full Git history, uses the PR merge base against the PR head (or push before/after), and reads a NUL-delimited diff with rename detection disabled so both rename paths are classified. Added, modified and deleted paths share the same conservative rules. Empty comparisons, missing commits, shallow history, invalid events or detection errors require full validation. If the detection job itself fails, full downstream validation is attempted and the final gate fails.
 
-| Changes / invocation | Policy tests | OpenSpec | Test environments and coverage | Windows executable, startup and packaging |
+| Changes / invocation | Policy tests | OpenSpec | Test environments and coverage | Packages of Windows and Linux |
 |---|---|---|---|---|
 | Only README.md, AGENTS.md, docs/architecture.md, docs/claude-project.md, docs/development.md, docs/product-requirements.md, docs/roadmap-agent.md, docs/status.md, docs/usage.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
 | Only recognized OpenSpec documents (approved config/schema/templates, capability spec.md, Change proposal/design/tasks/.openspec.yaml and delta specs, including archives) | Yes | Yes | No | No |
@@ -121,13 +120,15 @@ The CI workflow runs on pull requests to main, pushes to main, manual runs and r
 | Mixed with any full-validation path, detection uncertainty or empty comparison | Yes | Yes | Yes | Yes |
 | Manual, reusable (including release), tags or unsupported event | Yes | Yes | Yes | Yes |
 
-A push to `main` follows the same table, but only runs the test environment that measures coverage (Windows with Python 3.12) and does not build the executable. The Pull Request already checked the rest on the same content, because the ruleset requires an up-to-date branch. To repeat everything on `main`, run the CI workflow by hand.
+A push to `main` follows the same table, but only runs the test environment that measures coverage (Windows with Python 3.12) and does not build the packages. The Pull Request already checked the rest on the same content, because the ruleset requires an up-to-date branch. To repeat everything on `main`, run the CI workflow by hand.
 
-README.md is an explicit exception: the package build reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
+README.md is an explicit exception: the package build reads it as package description, but the packages consume notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
 
 The tests of each environment are in `tests.yml`, which the CI workflow calls for Windows with Python 3.11, 3.12 and 3.13, Linux and macOS. The fast tests run first, one at a time, and then the integration tests in parallel.
 
-`CI result` does not wait for the `macos` job, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. A release does require it: nothing is published unless the tests finish correctly on macOS in that run. If GitHub has no runner, use **Re-run all jobs** later: GitHub may not count that job as failed. Look at it before each merge too, because nothing else warns of a failure on macOS.
+`package.yml` builds, packages and tests the application on one system, after its tests. `release-files` joins the three packages, with one `SHA256SUMS.txt` and one `PROVENANCE.json`, after checking that all come from the same commit and run.
+
+`CI result` does not wait for the jobs `macos`, `macos-application` and `release-files`, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. A release does require it: nothing is published unless the tests and the package finish correctly on macOS in that run. If GitHub has no runner, use **Re-run all jobs** later: GitHub may not count that job as failed. Look at it before each merge too, because nothing else warns of a failure on macOS.
 
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 
@@ -151,7 +152,7 @@ OpenSpec installation copies only the standalone installer, version and SHA-256 
 
 ### Actions and runners
 
-Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 and macOS 15 on Apple Silicon (arm64) instead of the moving latest aliases; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms that both are available.
+Every Action is pinned by commit SHA with its version in a comment, and Dependabot updates both. A policy test rejects tags. Check that a new version runs on a supported Node.js runtime. Checkouts do not keep the token (`persist-credentials: false`). Ubuntu remains 24.04. CI pins Windows Server 2025 and macOS 26 on Apple Silicon (arm64), the minimum that the FFmpeg for macOS declares, instead of the moving latest aliases; the [runner image support table](https://github.com/actions/runner-images#available-images) confirms that both are available.
 
 ### Branch protection
 

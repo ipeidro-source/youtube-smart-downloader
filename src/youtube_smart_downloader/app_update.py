@@ -65,7 +65,7 @@ _POLL_SECONDS = 0.1
 _CLEANING_POLL_SECONDS = 0.5
 """Interval between two attempts to clean."""
 
-# Only the test executables of scripts/build_windows.py --update-origin include this file.
+# Only the test executables of scripts/build_application.py --update-origin include this file.
 ORIGIN_FILE = "update-origin.txt"
 
 _BLOCKED = "Windows or the antivirus may be blocking it."

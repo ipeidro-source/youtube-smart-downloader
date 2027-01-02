@@ -1630,6 +1630,7 @@ def main() -> None:
     for option in (SMOKE_TEST_OPTION, AFTER_UPDATE_OPTION):
         parser.add_argument(option, type=Path, metavar="RESULT_JSON", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    platforms.release_library_path()
     instances = None
     if supported() and args.smoke_test is None:
         instances = Instances()
