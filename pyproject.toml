@@ -62,7 +62,13 @@ convention = "google"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-config", "--strict-markers"]
+addopts = [
+    "--strict-config",
+    "--strict-markers",
+    # The default replaces the standard output of the process in each test. On Windows, Tcl then
+    # fails now and then to open its own files, and the tests that create windows fail.
+    "--capture=sys",
+]
 
 [tool.coverage.run]
 branch = true
