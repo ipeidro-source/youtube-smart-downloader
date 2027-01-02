@@ -1,6 +1,53 @@
 # Usage
 
-How to use the Windows application. Installation is in the [README](../README.md#quick-start), what it cannot do in the [current limitations](status.md#operational-limitations), and removal in [uninstallation](UNINSTALL.md).
+How to install and use the application on Windows, Linux and macOS. It has the same functions on the three systems, except the [update of the application](#update-the-application) on macOS. What it cannot do is in the [current limitations](status.md#operational-limitations), and how to remove it in [uninstallation](UNINSTALL.md).
+
+## Install
+
+Download the file for your system from the [latest release](https://github.com/ipeidro-source/youtube-smart-downloader/releases/latest). There is no installer, and the application needs neither Python nor administrator permission. The packages for Linux and macOS exist since version 0.6.0.
+
+`SHA256SUMS.txt`, in the same release, has the checksum of each file. It shows that the download is complete, but not who published it.
+
+### Windows
+
+For Windows x64. Extract `YouTubeSmartDownloader-X.Y.Z-Windows-x64.zip`, or download only `YouTubeSmartDownloader.exe`, and open the executable. Keep it in a folder in which you can write, so that it can update itself. It is not signed, so SmartScreen can ask you to confirm its origin.
+
+### Linux
+
+For Linux x64. It is checked on Ubuntu 24.04; other distributions can work, but are not checked. In the folder of the download:
+
+```bash
+tar -xzf YouTubeSmartDownloader-*-Linux-x64.tar.gz
+./YouTubeSmartDownloader/YouTubeSmartDownloader
+```
+
+The executable already has permission to run. Keep the folder where you can write, so that the application can update itself. <!-- #127 --> It does not add an entry to the menu of applications, and some desktops show a generic icon in their bar.
+
+### WSL
+
+On Windows, use the Windows application. The Linux one also opens on WSL 2, with [Windows 11 or Windows 10 build 19044 or later](https://learn.microsoft.com/windows/wsl/tutorials/gui-apps), and is installed as on [Linux](#linux), inside the distribution. Things to know:
+
+- It is a separate installation: it shares neither preferences nor tools with the Windows one.
+- The default destination is inside the distribution. To open it from Windows, use `\\wsl.localhost\<distribution>` in File Explorer. To save in a Windows disk, choose a folder inside `/mnt/c`.
+- If it cannot open the browser, it shows the address so that you can copy it.
+
+### macOS
+
+Only for Apple Silicon (arm64), and **only a preview**: it is tested automatically, but nobody has tested it by hand. The FFmpeg that it downloads declares macOS 26 as its minimum, so earlier versions are not supported.
+
+Extract `YouTubeSmartDownloader-X.Y.Z-macOS-arm64-preview.zip` and open `YouTubeSmartDownloader.app`. It has no Apple signature, so macOS blocks it. If you trust its origin, try to open it once, and then use **System Settings > Privacy & Security > Open Anyway**, as [Apple explains](https://support.apple.com/102445). Some versions may not allow it: in [tests by others with macOS 26.6](https://eclecticlight.co/2026/08/11/how-can-you-run-code-that-hasnt-been-notarised/), an application of this kind did not open without changing the security settings of the system. We do not recommend changing them for this application.
+
+### Folders of the application
+
+The application keeps its own data in folders called `YouTubeSmartDownloader`, inside these ones:
+
+| Content | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Preferences | `%APPDATA%` | `~/.config` | `~/Library/Application Support` |
+| Releases found on GitHub | `%APPDATA%` | `~/.cache` | `~/Library/Caches` |
+| Downloaded tools | `%LOCALAPPDATA%` | `~/.local/share` | `~/Library/Application Support` |
+
+On Linux, the variables `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` replace them if they are defined. The first destination of the downloads is the `Downloads` folder of the user or, on Linux, the downloads folder of the desktop, such as `~/Descargas`.
 
 ## Choose the source
 
@@ -187,7 +234,9 @@ If the folder still has `.ytsd-archive.txt` or `.ytsd-clips.txt`, remove the lin
 
 ## Tools
 
-yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the application offers to download it. The **Tools** window has:
+yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the application offers to download it from GitHub, on Windows, Linux x64 and macOS with Apple Silicon. On other computers, such as Linux on ARM, install them yourself so that they are in PATH. The application does not use package managers such as winget, APT or Homebrew. On macOS, an application opened from Finder does not see the tools installed with Homebrew, so it offers its own download.
+
+The **Tools** window has:
 
 - **Try latest:** the newest version of a tool, without the usual wait of three days.
 - **Go back:** the copy used before the last change.
@@ -199,24 +248,29 @@ yt-dlp, FFmpeg/ffprobe and Deno do the real work. If one is missing, the applica
 At startup, the application asks GitHub whether there is a newer version. If so, a notice shows both versions and the size. **What is new** opens its page.
 
 - **Update now** downloads the new version, checks it, starts it once to test it and puts it in the place of the current one, with the same name and folder. The application closes and opens again in the new version, with your preferences. You can cancel until the replacement begins.
+- **Open download page**, on macOS, takes the place of **Update now**: the application does not replace itself there. Download the new version, close the application and replace `YouTubeSmartDownloader.app`. <!-- #127 -->
 - **Later** changes nothing. The notice appears again at the next start.
 
 To check at any time, use **About > Check for updates**. To stop the check at startup, turn off **Look for new versions at startup** in the [advanced settings](#advanced-settings).
 
 If something fails, the version that you have continues to work. If the new version does not open, the previous one is restored. Things to know:
 
-- **Other windows:** close the other windows of the application before updating, also the ones of copies in other folders. The application does not detect the ones that another Windows user has open from a shared folder; close them too.
+- **Other windows:** close the other windows of the application before updating, also the ones of copies in other folders. The application does not detect the ones that another user of the computer has open from a shared folder; close them too.
 - **Protected folder:** if the application cannot write in its own folder, it explains it and offers to open the page of the version. It never asks for administrator permission.
-- **Windows or the antivirus** can block the new version, because it is not signed. In that case nothing is replaced.
-- **Extracted documents:** the ones that came in the ZIP are not updated. **About** has the current license and links.
-- **Interrupted update:** if the computer turned off during the replacement, the previous version may be next to the executable, as `YouTubeSmartDownloader.ytsd-previous.exe`. See [how to recover it](UNINSTALL.md#recover-the-previous-version-after-an-interrupted-update).
+- **The system** can block the new version: on Windows, also the antivirus, because it is not signed. In that case nothing is replaced. <!-- #127 -->
+- **A link to the executable**, on Linux, is still valid: the real file is replaced. <!-- #127 -->
+- **Extracted documents:** the ones that came in the package are not updated. **About > Licenses** has the license and the notices of the version in use, and the package of each release has all its documents.
+- **Interrupted update:** if the computer turned off during the replacement, the previous version may be next to the executable, as `YouTubeSmartDownloader.ytsd-previous.exe`, without `.exe` on Linux. <!-- #127 --> See [how to recover it](UNINSTALL.md#recover-the-previous-version-after-an-interrupted-update).
 
-Version 0.4.2 and earlier ones do not have this function: download the new version yourself once.
+Version 0.4.2 and earlier ones for Windows do not have this function: download the new version yourself once.
 
 ## Common problems
 
 | Problem | What to do |
 | --- | --- |
+| The application does not open on Linux | Open it from a terminal to see the reason. "Cannot load default config file" means that the system has no configuration of fonts: on Ubuntu, `sudo apt install fontconfig` |
+| macOS blocks the application | See [macOS](#macos) |
+| "This app cannot download ... for this computer" | There are no downloads for its processor. Install those tools yourself, so that they are in PATH, and restart the application |
 | Downloads stop working, or the message mentions the player challenge | yt-dlp is usually outdated: use **Update tools** and, if nothing is offered, **Tools > Try latest** |
 | The video is skipped because of the audio | The message lists the available languages. Check the requested variant, try "any region" or change **If no requested audio** in **Advanced settings** |
 | "FFmpeg could not process the media" | The message includes the reason. With "unknown timestamp", YouTube offered that quality only in a format that cannot always be merged: choose a lower quality |
@@ -230,5 +284,5 @@ Version 0.4.2 and earlier ones do not have this function: download the new versi
 | "Impersonation profile unavailable" | Choose **Automatic** in **Advanced settings > Impersonation**, or update yt-dlp |
 | "YouTube is rejecting requests" | Wait, from some minutes to some hours, and repeat the download. See [Limits of YouTube](#limits-of-youtube) |
 | "Another window ... is open" when updating | Close every other window of the application and try again |
-| "The new version does not start" | Windows or the antivirus may be blocking it. Your version has not changed. Download the new one from its page and check the message of Windows |
+| "The new version does not start" | The system may be blocking it; on Windows, also the antivirus. Your version has not changed. Download the new one from its page and check the message of the system <!-- #127 --> |
 | The video needs to sign in, such as a private one | Not supported |

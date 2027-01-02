@@ -4,7 +4,7 @@ Requirements are normative; they do not prove that something is implemented or a
 
 ## Problem and users
 
-YouTube offers many videos with several dubbed audio tracks, regional variants of a language and published or automatic subtitles. Ordinary downloaders take the default audio, and choosing tracks with yt-dlp needs commands and knowledge of its formats. Windows users who want to keep videos that they are authorized to download need to choose languages by name, repeat that choice for a whole list, and know what they really got.
+YouTube offers many videos with several dubbed audio tracks, regional variants of a language and published or automatic subtitles. Ordinary downloaders take the default audio, and choosing tracks with yt-dlp needs commands and knowledge of its formats. People who want to keep videos that they are authorized to download need to choose languages by name, repeat that choice for a whole list, and know what they really got.
 
 The core is **choose the source, languages and quality; download exactly those tracks; validate the file; report what was missing**. Everything runs on the user's computer, without accounts or telemetry.
 
@@ -47,7 +47,7 @@ Active live streams, channels and searches as a source, several downloads at onc
 - **FR-10:** When the video is downloaded, produce one MKV or MP4 file per video or fragment, with the video, the selected audio tracks and the embedded subtitles. Copy the streams when the container admits them and convert only what is necessary.
 - **FR-11:** In a video, label every track with its language, including the region, and mark one default audio. In an audio or subtitle file, the name includes the language with its region. Two different audio tracks never compete for the same name.
 - **FR-12:** Validate the file before publishing it. Never overwrite a file of the user.
-- **FR-13:** Save to the chosen folder, optionally in a subfolder named after the source, with safe Windows names and numbered entries for lists.
+- **FR-13:** Save to the chosen folder, optionally in a subfolder named after the source, with names that are valid on the three systems and numbered entries for lists.
 - **FR-14:** Remember what was already downloaded to each folder, so that repeating a list only downloads what is missing. Keep one record for each kind of content (video, audio and subtitles), with whole videos and fragments, and respect the records of earlier versions.
 - **FR-24:** Let the user download only the subtitles, as one SRT file for each language, without requesting video or audio. A video already downloaded does not prevent it. A subtitle already recorded is not downloaded again to the same folder, also if its file was deleted.
 - **FR-25:** Let the user download only the audio, as one file for each different track of the selected languages, without requesting video and without converting it, in the most compatible format or with the best quality. Neither the audio nor the video prevents downloading the other one later.

@@ -1,21 +1,29 @@
 # YouTube Smart Downloader
 
-<p align="center"><img src="img/social-preview-github.jpg" alt="YouTube Smart Downloader — Windows app for video, multi-language audio tracks and embedded subtitles" width="100%"></p>
+<p align="center"><img src="img/social-preview-github.jpg" alt="YouTube Smart Downloader — app for video, multi-language audio tracks and embedded subtitles" width="100%"></p>
 
 **Download YouTube videos and playlists with the audio tracks and subtitles you choose.**
 
-A free, open-source Windows desktop application powered by yt-dlp, FFmpeg and CustomTkinter.
+A free, open-source desktop application for Windows and Linux, with a preview for macOS. Powered by yt-dlp, FFmpeg and CustomTkinter.
 
 [![Latest release](https://img.shields.io/github/v/release/ipeidro-source/youtube-smart-downloader)](https://github.com/ipeidro-source/youtube-smart-downloader/releases/latest)
 [![CI](https://github.com/ipeidro-source/youtube-smart-downloader/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ipeidro-source/youtube-smart-downloader/actions/workflows/ci.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**[Download the latest Windows release](https://github.com/ipeidro-source/youtube-smart-downloader/releases/latest)** · [Report an issue](https://github.com/ipeidro-source/youtube-smart-downloader/issues)
+**[Download the latest release](https://github.com/ipeidro-source/youtube-smart-downloader/releases/latest)** · [Report an issue](https://github.com/ipeidro-source/youtube-smart-downloader/issues)
 
 ## Quick start
-1. Download and extract the Windows x64 portable ZIP, or use the standalone EXE. No Python installation is needed for the executable. It is unsigned; SmartScreen may prompt you to verify its origin.
-2. Launch the application. It needs yt-dlp, FFmpeg/ffprobe and Deno, which are external tools: if they are missing, it offers to download them from their GitHub releases, after showing versions and sizes, and keeps them in `%LOCALAPPDATA%\YouTubeSmartDownloader\tools`. If you already have them installed, it uses your copies and offers once to replace them with its own, which it can update. If updates are available, a notice lists them once per session and nothing changes unless you choose **Update now**. Only stable versions that have been public for at least three days are offered. **Tools** shows the copies in use: **Try latest** downloads the newest version of a tool without waiting those days, for example if YouTube downloads stop working, and **Go back** returns to the previous one. Nightly versions of yt-dlp are under **Show advanced**.
-   The application also announces its own new versions at startup, and installs them only if you choose **Update now**. See [Update the application](docs/usage.md#update-the-application). Version 0.4.2 and earlier ones have to be replaced by hand.
+1. Download the file for your system from the [latest release](https://github.com/ipeidro-source/youtube-smart-downloader/releases/latest). It needs neither an installer nor Python.
+
+   | System | File |
+   | --- | --- |
+   | Windows x64 | `YouTubeSmartDownloader.exe`, or the `Windows-x64.zip` with its documents |
+   | Linux x64, checked on Ubuntu 24.04 | `Linux-x64.tar.gz` |
+   | macOS with Apple Silicon, **only a preview** | `macOS-arm64-preview.zip` |
+
+   The files have no signature that identifies their author, so Windows can ask you to confirm their origin and macOS blocks the application at first. See how to [install it on each system](docs/usage.md#install), also on WSL.
+2. Launch the application. It needs yt-dlp, FFmpeg/ffprobe and Deno, which are external tools: if they are missing, it offers to download them from their GitHub releases, after showing versions and sizes, and keeps them in [your user folder](docs/usage.md#folders-of-the-application). If you already have them installed, it uses your copies and offers once to replace them with its own, which it can update. If updates are available, a notice lists them once per session and nothing changes unless you choose **Update now**. Only stable versions that have been public for at least three days are offered. **Tools** shows the copies in use: **Try latest** downloads the newest version of a tool without waiting those days, for example if YouTube downloads stop working, and **Go back** returns to the previous one. Nightly versions of yt-dlp are under **Show advanced**.
+   The application also announces its own new versions at startup, and installs them only if you choose **Update now**. On macOS, it only links to their page. <!-- #127 --> See [Update the application](docs/usage.md#update-the-application). Version 0.4.2 and earlier ones have to be replaced by hand.
 3. Paste a YouTube video/playlist URL or import a TXT file. Resolve ambiguous video/playlist links when prompted.
 4. Choose audio languages and their order, preferred playback audio, optional subtitles, quality, MKV or MP4, destination and optional subfolder. Click Download.
 
