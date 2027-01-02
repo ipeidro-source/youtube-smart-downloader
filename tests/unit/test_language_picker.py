@@ -2,7 +2,7 @@
 
 import gc
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,7 +13,7 @@ from youtube_smart_downloader.app import language_options
 from youtube_smart_downloader.desktop import LINES_PER_STEP
 from youtube_smart_downloader.language_picker import LanguagePicker
 
-pytestmark = pytest.mark.usefixtures("screen")
+NewWindow = Callable[[Callable[[], ctk.CTk]], ctk.CTk]
 
 
 @pytest.fixture(autouse=True)
@@ -34,8 +34,8 @@ def settle(root: Any) -> None:
         time.sleep(0.01)
 
 
-def test_repeated_keyboard_search_across_both_pickers() -> None:
-    root = ctk.CTk()
+def test_repeated_keyboard_search_across_both_pickers(new_window: NewWindow) -> None:
+    root = new_window(ctk.CTk)
     root.attributes("-alpha", 0.0)
     selected: list[str] = []
     pickers = [
@@ -86,8 +86,8 @@ def test_repeated_keyboard_search_across_both_pickers() -> None:
         root.destroy()
 
 
-def test_list_moves_with_the_wheel_and_the_keyboard() -> None:
-    root = ctk.CTk()
+def test_list_moves_with_the_wheel_and_the_keyboard(new_window: NewWindow) -> None:
+    root = new_window(ctk.CTk)
     selected: list[str] = []
     picker = LanguagePicker(root, language_options(True), selected.append)
     picker.pack()
@@ -112,8 +112,8 @@ def test_list_moves_with_the_wheel_and_the_keyboard() -> None:
         root.destroy()
 
 
-def test_list_uses_the_font_of_the_theme() -> None:
-    root = ctk.CTk()
+def test_list_uses_the_font_of_the_theme(new_window: NewWindow) -> None:
+    root = new_window(ctk.CTk)
     picker = LanguagePicker(root, language_options(True), lambda label: None)
     try:
         picker._open()

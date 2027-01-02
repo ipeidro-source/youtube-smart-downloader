@@ -39,11 +39,13 @@ def collect_windows() -> Iterator[None]:
 
 
 @pytest.fixture
-def app(screen: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[App]:
+def app(
+    new_window: Callable[[Callable[[], App]], App], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[App]:
     """The main window, which does not look for tools."""
     for name in ("showinfo", "showerror", "askyesno", "askretrycancel"):
         monkeypatch.setattr(f"youtube_smart_downloader.dialogs.messagebox.{name}", Mock())
-    window = App(hidden=True)
+    window = new_window(lambda: App(hidden=True))
     window.deiconify()
     yield window
     if not window.closing:

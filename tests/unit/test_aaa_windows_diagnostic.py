@@ -13,7 +13,7 @@ import pytest
 
 @pytest.mark.parametrize("number", range(150))
 def test_window(number{fixture}):
-    window = tkinter.Tk()
+    window = {create}
     window.update()
     window.destroy()
 """
@@ -22,19 +22,20 @@ def test_window(number{fixture}):
 @pytest.mark.skipif(sys.platform != "win32", reason="It looks for a failure of Windows")
 def test_diagnostic(tmp_path: Path) -> None:
     variants = {
-        "fd": ("", "fd"),
-        "sys": ("", "sys"),
-        "fd-fixed": (", tcl_without_console", "fd"),
+        "plain": ("", "tkinter.Tk()"),
+        "retry": (", new_window", "new_window(tkinter.Tk)"),
     }
     running = {}
-    for attempt in range(2):
-        for name, (fixture, capture) in variants.items():
+    for attempt in range(4):
+        for name, (fixture, create) in variants.items():
             folder = tmp_path / f"{name}{attempt}"
             folder.mkdir()
             conftest = Path(__file__).parents[1] / "conftest.py"
             (folder / "conftest.py").write_text(conftest.read_text("utf-8"), "utf-8")
-            (folder / "test_window.py").write_text(PROGRAM.format(fixture=fixture), "utf-8")
-            command = [sys.executable, "-m", "pytest", "-q", "--tb=no", f"--capture={capture}"]
+            (folder / "test_window.py").write_text(
+                PROGRAM.format(fixture=fixture, create=create), "utf-8"
+            )
+            command = [sys.executable, "-m", "pytest", "-q", "--tb=no"]
             running[folder.name] = subprocess.Popen(
                 [*command, "-p", "no:cacheprovider", "--rootdir", str(folder), str(folder)],
                 cwd=folder,
