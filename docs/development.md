@@ -45,7 +45,9 @@ uv run --locked mypy
 uv run --locked pytest -q
 ```
 
-`tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. Its synthetic media are in `tests/media`; to replace them, change `scripts/create_test_media.py` and run `uv run --locked python scripts/create_test_media.py`. The tests only create, once in each run, the files that depend on how the installed FFmpeg divides the media. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
+`tests/unit` needs no external tools and takes a few seconds: use `uv run --locked pytest -q tests/unit` while editing. `tests/integration` downloads synthetic media with the real yt-dlp and FFmpeg. Its synthetic media are in `tests/media`; to replace them, change `scripts/create_test_media.py` and run `uv run --locked python scripts/create_test_media.py`. The tests only create, once in each test process, the files that depend on how the installed FFmpeg divides the media. `tests/test_ci_policy.py` stays at the root because CI runs it on its own, with only the standard library.
+
+`uv run --locked pytest -q -n auto tests/integration` runs the integration tests in parallel, as CI does. Do not use `-n` with the others: they open windows, which take the focus from each other.
 
 Add `--cov` to the pytest command to measure line and branch coverage of `src`.
 
@@ -121,13 +123,17 @@ A push to `main` follows the same table, but only runs the test environment that
 
 README.md is an explicit exception: the package build reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
 
-The tests of each environment are in `tests.yml`, which the CI workflow calls for Windows with Python 3.11, 3.12 and 3.13, Linux and macOS.
+The tests of each environment are in `tests.yml`, which the CI workflow calls for Windows with Python 3.11, 3.12 and 3.13, Linux and macOS. The fast tests run first, one at a time, and then the integration tests in parallel.
 
-`CI result` does not wait for the `macos` job, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. A release does require it: nothing is published unless the tests finish correctly on macOS in that run. If GitHub has no runner, use **Re-run failed jobs** later.
+`CI result` does not wait for the `macos` job, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. A release does require it: nothing is published unless the tests finish correctly on macOS in that run. If GitHub has no runner, use **Re-run all jobs** later: GitHub may not count that job as failed. Look at it before each merge too, because nothing else warns of a failure on macOS.
 
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 
 The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving the results of all the environments. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
+
+### Run one test on one system
+
+To find the cause of a failure that only happens on one system, use **Actions > Tests > Run workflow** instead of the complete CI. Choose the branch, and enter the file or test, the system, the version of Python and the repetitions, for a failure that is not constant. Use a branch without a Pull Request, because each push to one starts the complete CI. The result does not count for `CI result`: push the correction to the Pull Request when the test passes.
 
 ### Coverage
 

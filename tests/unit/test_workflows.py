@@ -63,6 +63,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("MACOS_PASSED: ${{ needs.build.outputs.macos-passed }}", first_step)
         self.assertIn("""run: test "$MACOS_PASSED" = 'true'""", first_step)
 
+    def test_a_chosen_test_is_never_part_of_ci(self) -> None:
+        tests = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        called, by_hand = tests.split("  workflow_dispatch:\n")
+        self.assertNotIn("      test:", called)
+        self.assertIn("      test:", by_hand)
+        # What was entered is not trusted: no expression goes in a command.
+        commands = [step.split("run: ")[1] for step in tests.split("\n      - ") if "run: " in step]
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertNotIn("${{", command)
+        # Without a valid number, the loop would run no test and succeed.
+        (chosen,) = (command for command in commands if "REPETITIONS" in command)
+        check, loop = chosen.split("          failures=0\n")
+        self.assertIn("for ((", loop)
+        self.assertIn("exit 1", check)
+        pattern = re.search(r'"\$REPETITIONS" =~ (\S+) ]]', check)
+        assert pattern
+        for valid in ("1", "50", "9999"):
+            self.assertRegex(valid, pattern[1])
+        for invalid in ("", "0", "-1", "1.5", "1e3", "x[$(date)]", "1 2"):
+            self.assertNotRegex(invalid, pattern[1])
+
     def test_workflow_contracts(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         tests = (ROOT / ".github/workflows/tests.yml").read_text()

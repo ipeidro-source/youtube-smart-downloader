@@ -41,12 +41,12 @@ STORED_MEDIA = Path(__file__).resolve().parents[1] / "media"
 # How often the local server looks if it has to stop. The default adds half a second to each test.
 SERVER_POLL_SECONDS = 0.01
 
-# What FFmpeg created in this run, for each command: the name and content of each file.
+# What FFmpeg created in this process, for each command: the name and content of each file.
 _created: dict[tuple[str, ...], dict[str, bytes]] = {}
 
 
 def ffmpeg(folder: Path, *arguments: str) -> None:
-    """Run FFmpeg in a folder with stored media. The same command runs once in each run.
+    """Run FFmpeg in a folder with stored media. The same command runs once in each process.
 
     These files are not stored because they check how the installed FFmpeg divides the media.
     """
