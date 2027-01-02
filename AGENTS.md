@@ -147,7 +147,7 @@ Apply this policy to private and public repositories alike. Publish only the min
 
 ### Validation boundaries
 - Prefer local synthetic media fixtures to YouTube requests. Media integration requires yt-dlp, FFmpeg and ffprobe.
-- GUI, executable, packaging and startup checks require Windows; Linux success does not establish them. Local validation does not replace Windows runner evidence or human review.
+- GUI, executable, packaging and startup checks run on each system; success on one does not establish the others. Local validation does not replace Windows runner evidence or human review.
 - Keep the conservative allowlist in `.github/ci-policy.toml` and the stable `CI result` gate. `scripts/ci_policy.py` and its tests are copied from engineering-standards: never edit them here. Unknown files, incomplete comparisons and distributed notices never skip full checks.
 - Reviewers do not run the application against real media sites.
 - Never run real AI inference or agent experiments that consume quota without explicit authorization.
