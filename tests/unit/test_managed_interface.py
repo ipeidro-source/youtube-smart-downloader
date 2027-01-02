@@ -215,7 +215,8 @@ def test_advanced_details_include_every_tool() -> None:
 
 
 @pytest.fixture
-def app(monkeypatch: pytest.MonkeyPatch) -> Any:
+def app(monkeypatch: pytest.MonkeyPatch, windows: None) -> Any:
+    """The application with the releases of Windows, because each system has its own ones."""
     dialog, box = Mock(), Mock()
     monkeypatch.setattr("youtube_smart_downloader.app.DamagedCopyDialog", dialog)
     monkeypatch.setattr("youtube_smart_downloader.app.messagebox", box)
@@ -296,6 +297,18 @@ def test_same_build_of_ffmpeg_is_recognized_despite_its_date(app: Any) -> None:
     app.tool_statuses = [ToolStatus(SPECS[1], "/ffmpeg", FFMPEG.version + "-20261130")]
     App._confirm_latest(app, FFMPEG)
     app.box.askyesno.assert_not_called()
+
+
+def test_installed_ffmpeg_of_macos_is_not_downloaded_again(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: "macos")
+    app.tool_statuses = [ToolStatus(SPECS[1], "/ffmpeg", "9.1-jauderho/ffmpeg4apple")]
+    App._confirm_latest(app, Release("stable", "9.1", FFMPEG_DISTRIBUTION, **OLD))  # type: ignore[arg-type]
+    app.box.askyesno.assert_not_called()
+    assert "already have the latest version: FFmpeg 9.1." in app.box.showinfo.call_args.args[1]
+    App._confirm_latest(app, Release("stable", "9.2", FFMPEG_DISTRIBUTION, **OLD))  # type: ignore[arg-type]
+    app.box.askyesno.assert_called_once()
 
 
 @pytest.mark.parametrize("accept", [True, False])
