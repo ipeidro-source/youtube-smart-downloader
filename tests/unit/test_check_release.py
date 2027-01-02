@@ -26,6 +26,7 @@ class GitHub:
     """Answers of the GitHub API, and the files that the workflow gives to the script."""
 
     def __init__(self, directory: Path) -> None:
+        self.drafts: list[str] = []
         self.published = [OLD]
         self.tags = {OLD: "0" * 40}
         self.hidden_reads = 0
@@ -34,7 +35,9 @@ class GitHub:
 
     def api(self, path: str, *options: str) -> str:
         if path.startswith("releases"):
-            return "".join(f"{tag}\n" for tag in self.published)
+            drafts = [{"tag_name": tag, "draft": True} for tag in self.drafts]
+            published = [{"tag_name": tag, "draft": False} for tag in self.published]
+            return json.dumps([drafts, published])
         if self.hidden_reads:
             self.hidden_reads -= 1
             return "[]"
@@ -116,6 +119,13 @@ def test_a_published_version_is_rejected(github: GitHub, step: str) -> None:
     with pytest.raises(SystemExit, match=f"The release {TAG} already exists"):
         MAIN([step])
     assert not github.output.exists()
+
+
+def test_the_draft_of_a_failed_attempt_is_ignored(github: GitHub) -> None:
+    github.drafts.append(TAG)
+    MAIN(["validate"])
+    assert github.output.read_text(encoding="utf-8") == f"tag={TAG}\n"
+    assert f"Changes since {OLD}:" in github.summary.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("step", ["validate", "recheck"])
