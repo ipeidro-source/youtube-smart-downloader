@@ -20,7 +20,7 @@ class WorkflowTests(unittest.TestCase):
         assert gate
         self.assertEqual(set(gate[1].split(", ")), {"changes", *policy.jobs})
         jobs = set(re.findall(r"^  ([a-z-]+):$", ci.split("\njobs:\n")[1], re.MULTILINE))
-        self.assertEqual(jobs, {"changes", "ci-result", *policy.jobs})
+        self.assertEqual(jobs, {"changes", "ci-result", "macos", *policy.jobs})
 
     def test_documents_shipped_with_the_executable_need_full_validation(self) -> None:
         text = (ROOT / ".github/ci-policy.toml").read_text(encoding="utf-8")
@@ -41,8 +41,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(f"""python-version: ${{{{ {reduced}'["3.12"]' || """, ci)
         self.assertIn(f"include: ${{{{ {reduced}'[]' || ", ci)
 
+    def test_macos_does_not_block_a_pull_request_but_stops_a_release(self) -> None:
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for needs in re.findall(r"needs: (.*)", ci):
+            self.assertNotIn("macos", needs)
+        job = ci.split("\n  macos:\n")[1].split("\n\n")[0]
+        self.assertIn("os: macos-15", job)
+        # The publishing job needs the whole workflow, so its failure must count there.
+        self.assertNotIn("continue-on-error", ci)
+        self.assertNotIn("github.event_name", job)
+
     def test_workflow_contracts(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        tests = (ROOT / ".github/workflows/tests.yml").read_text()
         release = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertNotIn("paths-ignore:", ci)
         self.assertNotIn("pull_request_target:", ci)
@@ -71,7 +82,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("artifact-ids: ${{ needs.build.outputs.windows-artifact-id }}", release)
         for script in ("build_windows", "package_release"):
             self.assertNotIn(script, release)
-        for workflow in (ci, release):
+        for workflow in (ci, tests, release):
             actions = re.findall(r"uses: (?!\./)(\S+)(.*)", workflow)
             self.assertTrue(actions)
             for action, comment in actions:
@@ -103,10 +114,11 @@ class WorkflowTests(unittest.TestCase):
     def test_only_the_publishing_job_can_write(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        tests = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         before, publish = release.split("\n  publish:\n")
-        self.assertNotRegex(ci + before, r":\s*write")
+        self.assertNotRegex(ci + tests + before, r":\s*write")
         self.assertEqual(re.findall(r"(\S+): write", publish), ["contents"])
-        for text in (ci, before):
+        for text in (ci, tests, before):
             self.assertIn("\npermissions:\n  contents: read\n", text)
         self.assertIn("needs: [validate, build]", publish)
         self.assertNotRegex(publish, r"\n    if:|continue-on-error|always\(\)")
@@ -130,7 +142,7 @@ class WorkflowTests(unittest.TestCase):
         version = (ROOT / "tools/uv/version").read_text().strip()
         pins = {line.split()[0] for line in (ROOT / "tools/uv/SHA256SUMS").read_text().splitlines()}
         used = set()
-        for name in ("ci.yml", "release.yml"):
+        for name in ("ci.yml", "tests.yml", "release.yml"):
             workflow = (ROOT / ".github/workflows" / name).read_text()
             self.assertEqual(
                 workflow.count("uses: astral-sh/setup-uv@"),

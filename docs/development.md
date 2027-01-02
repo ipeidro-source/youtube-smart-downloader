@@ -107,7 +107,7 @@ Do not push tags or create the release by hand from **Releases**: a tag starts n
 
 The CI workflow runs on pull requests to main, pushes to main, manual runs and reusable calls. `changes` runs standard-library policy regression tests before emitting a plan. It checks full Git history, uses the PR merge base against the PR head (or push before/after), and reads a NUL-delimited diff with rename detection disabled so both rename paths are classified. Added, modified and deleted paths share the same conservative rules. Empty comparisons, missing commits, shallow history, invalid events or detection errors require full validation. If the detection job itself fails, full downstream validation is attempted and the final gate fails.
 
-| Changes / invocation | Policy tests | OpenSpec | Five test environments and coverage | Windows executable, startup and packaging |
+| Changes / invocation | Policy tests | OpenSpec | Test environments and coverage | Windows executable, startup and packaging |
 |---|---|---|---|---|
 | Only README.md, AGENTS.md, docs/architecture.md, docs/claude-project.md, docs/development.md, docs/product-requirements.md, docs/roadmap-agent.md, docs/status.md, docs/usage.md, CLAUDE.md, SECURITY.md | Yes | No | No | No |
 | Only recognized OpenSpec documents (approved config/schema/templates, capability spec.md, Change proposal/design/tasks/.openspec.yaml and delta specs, including archives) | Yes | Yes | No | No |
@@ -121,9 +121,13 @@ A push to `main` follows the same table, but only runs the test environment that
 
 README.md is an explicit exception: the package build reads it as package description, but the Windows build consumes notices from LICENSE and docs/{PRIVACY,THIRD_PARTY,UNINSTALL}. Changes to README prose do not affect runtime or the portable release contract. No blanket docs/, openspec/ or Markdown extension exemption exists. Unrecognized files even inside openspec/ require full CI; recognized documentary paths are explicit contract files or the standard capability/Change layouts. Reusable calls are recognized by the presence of the declared input context, even if a caller supplies `full-validation: false`; they always run fully.
 
+The tests of each environment are in `tests.yml`, which the CI workflow calls for Windows with Python 3.11, 3.12 and 3.13, Linux and macOS.
+
+`CI result` does not wait for the `macos` job, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. It does stop a release, which needs every job of the CI workflow. Check it before starting one.
+
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 
-The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving all five environment results. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
+The `CI result` job runs with `always()` after all jobs. It requires successful detection, valid plan outputs and success from every required job. A required failure, cancellation, missing result or skip fails the gate. Optional jobs may succeed or be skipped; optional failures/cancellations also fail. Matrix fail-fast remains disabled, preserving the results of all the environments. A failed OpenSpec or final gate prevents the reusable workflow from succeeding and blocks publication.
 
 ### Coverage
 
