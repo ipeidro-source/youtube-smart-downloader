@@ -30,9 +30,10 @@ The application does not bundle or re-sign [yt-dlp](https://github.com/yt-dlp/yt
 | --- | --- | --- |
 | yt-dlp | [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp/releases), or [yt-dlp/yt-dlp-nightly-builds](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases) if the user chooses it | Unlicense; its official executables include GPLv3+ components |
 | Deno | [denoland/deno](https://github.com/denoland/deno/releases) | MIT |
-| FFmpeg and ffprobe | [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases), `win64-gpl-shared` variant, linked by ffmpeg.org | GPL; the `LICENSE.txt` of the build is kept next to the programs |
+| FFmpeg and ffprobe, on Windows and Linux | [FFmpeg-Builds/FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases), the address to which GitHub redirects the builds of BtbN linked by ffmpeg.org; `win64-gpl-shared` variant on Windows and `linux64-gpl` on Linux | GPL; the `LICENSE.txt` of the build is kept next to the programs |
+| FFmpeg and ffprobe, on macOS | [jauderho/ffmpeg4apple](https://github.com/jauderho/ffmpeg4apple/releases), a personal repository; only its immutable releases. They declare macOS 26 as their minimum | GPL v3; the download does not include its text |
 
-The SHA-256 of each file is compared with the checksum published in the same release, which proves integrity but not authorship. The application asks GitHub for new releases at startup; see [Privacy](PRIVACY.md).
+The SHA-256 of each file is compared with the checksum published in the same release, which proves integrity but not authorship: it does not protect from somebody who controls the account that publishes it. The application asks GitHub for new releases at startup; see [Privacy](PRIVACY.md).
 
 ## Sources of supplementary texts
 

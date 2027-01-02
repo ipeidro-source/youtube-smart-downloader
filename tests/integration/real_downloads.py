@@ -7,7 +7,6 @@ changes: see docs/development.md. It downloads about 200 MB, and never uses YouT
 
 import os
 import threading
-from collections.abc import Iterator
 
 import pytest
 from test_https import (
@@ -45,10 +44,10 @@ def manager(tmp_path_factory: pytest.TempPathFactory) -> ToolManager:
 
 
 @pytest.fixture
-def statuses(manager: ToolManager, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[ToolStatus]]:
+def statuses(manager: ToolManager, monkeypatch: pytest.MonkeyPatch) -> list[ToolStatus]:
     with monkeypatch.context() as patch:
         patch.setenv("PATH", "")
-        yield manager.probe()
+        return manager.probe()
 
 
 @pytest.fixture
