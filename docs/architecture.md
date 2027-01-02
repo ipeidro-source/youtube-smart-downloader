@@ -103,13 +103,15 @@ Concurrent writers to one destination are not coordinated by an interprocess arc
 
 ## Update of the application
 
-Only the Windows executable updates itself (`app_update.supported()`). Its worker downloads the new version next to the current one, compares its SHA-256 and runs it with `--smoke-test`. Then it cancels the background checks, closes the gate of the instances, asks the window to save the preferences and stop accepting actions, and renames both executables. The new version is started with `--after-update` and writes a file when its window is open; if it does not, the previous one gets its name back.
+The published packages look for newer versions (`app_update.can_look_for_versions()`), but only the ones of Windows and Linux, which are one file, replace themselves (`app_update.can_replace_itself()`). On macOS, the notice only opens the page of the release. The worker downloads the new version next to the current one and compares its SHA-256. On Linux the download is the `tar.gz`: only its executable is extracted, to another file there, with the permissions of the current one. Then it runs the new version with `--smoke-test`, cancels the background checks, closes the gate of the instances, asks the window to save the preferences and stop accepting actions, and renames both executables. The new version is started with `--after-update` and writes a file when its window is open; if it does not, the previous one gets its name back.
 
 A one-file executable reads its modules from its own file, so nothing can be imported between the first renaming and the end of the process or of the restoration. `app_update` imports at its beginning what it needs, and the progress window creates all its controls before.
 
-`--smoke-test <file>` and `--after-update <file>` are a contract with the versions already installed: each writes `{"status": "ok", "version": "X.Y.Z"}` completely or not at all. Do not change them, the names of the published files, the `vX.Y.Z` tags or the immutable releases. The reasons are in the archived Change [`update-application-from-github`](../openspec/changes/archive/2026-12-29-update-application-from-github/design.md).
+`--smoke-test <file>` and `--after-update <file>` are a contract with the versions already installed: each writes `{"status": "ok", "version": "X.Y.Z"}` completely or not at all. Do not change them, the names of the published files, the `vX.Y.Z` tags or the immutable releases. The reasons are in the archived Change [`update-application-from-github`](../openspec/changes/archive/2026-12-29-update-application-from-github/design.md), and the ones of Linux and macOS in [`update-application-on-linux`](../openspec/changes/archive/2027-01-02-update-application-on-linux/design.md).
 
-`instances.lock` has 65 bytes: a gate, which is locked while a process starts, cleans or updates, and one for each open window. Windows releases them at the end of the process.
+`instances.lock` has 65 bytes: a gate, which is locked while a process starts, cleans or updates, and one for each open window. The system releases them at the end of the process. Outside Windows they are `fcntl` locks, which belong to the process: closing the file anywhere in it releases all of them, so only the `Instances` object of the process can open it. On a disk without locks, the application works but does not update itself.
+
+The temporary files are `<name>.ytsd-previous` and `<name>.ytsd-update-<random>`, with `.exe` at the end if the executable has it. The cleaning deletes only those.
 
 ## Media policy
 
