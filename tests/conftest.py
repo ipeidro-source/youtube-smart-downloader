@@ -1,12 +1,9 @@
 """Shared fixtures."""
 
-import ctypes
 import os
 import shutil
 import subprocess
 import sys
-import tkinter
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -40,45 +37,8 @@ def pytest_unconfigure() -> None:
         _virtual_screen.wait()
 
 
-@pytest.fixture(scope="session")
-def tcl_output() -> Iterator[None]:
-    """Give Tcl its own standard handles on Windows, which are open until the end.
-
-    Tcl keeps the ones that the process has when it starts. pytest closes and replaces those in
-    each test to capture the output, and Windows gives the number of a closed one to another file.
-    When it is a file that Tcl opens, Tcl believes that it is already open and fails: now and then
-    it "can't find a usable init.tcl", or cannot read an image. The application does not replace
-    its output, so it is not affected.
-    """
-    if sys.platform != "win32":
-        yield
-        return
-    import msvcrt
-
-    kernel32 = ctypes.WinDLL("kernel32")
-    kernel32.GetStdHandle.restype = ctypes.c_void_p
-    kernel32.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
-    with (
-        open(os.devnull, "rb") as stdin,
-        open(os.devnull, "wb") as out,
-        open(os.devnull, "wb") as err,
-    ):
-        # The numbers of Windows for the input, the output and the errors.
-        own = {2**32 - 10: stdin, 2**32 - 11: out, 2**32 - 12: err}
-        previous = {number: kernel32.GetStdHandle(number) for number in own}
-        try:
-            for number, file in own.items():
-                kernel32.SetStdHandle(number, msvcrt.get_osfhandle(file.fileno()))
-            interpreter = tkinter.Tcl()
-        finally:
-            for number, handle in previous.items():
-                kernel32.SetStdHandle(number, handle)
-        yield
-        del interpreter
-
-
 @pytest.fixture
-def screen(tcl_output: None) -> None:
+def screen() -> None:
     """Skip a GUI test without a screen. In CI that is a failure: the three systems have one."""
     if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
         if os.environ.get("CI"):
