@@ -1,0 +1,51 @@
+"""Temporary: confirm why Tcl cannot open its files on Windows. Removed before the review."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PROGRAM = """
+import tkinter
+import pytest
+
+@pytest.mark.parametrize("number", range(150))
+def test_window(number{fixture}):
+    window = tkinter.Tk()
+    window.update()
+    window.destroy()
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="It looks for a failure of Windows")
+def test_diagnostic(tmp_path: Path) -> None:
+    variants = {
+        "fd": ("", "fd"),
+        "sys": ("", "sys"),
+        "fd-fixed": (", tcl_without_console", "fd"),
+    }
+    running = {}
+    for attempt in range(2):
+        for name, (fixture, capture) in variants.items():
+            folder = tmp_path / f"{name}{attempt}"
+            folder.mkdir()
+            conftest = Path(__file__).parents[1] / "conftest.py"
+            (folder / "conftest.py").write_text(conftest.read_text("utf-8"), "utf-8")
+            (folder / "test_window.py").write_text(PROGRAM.format(fixture=fixture), "utf-8")
+            command = [sys.executable, "-m", "pytest", "-q", "--tb=no", f"--capture={capture}"]
+            running[folder.name] = subprocess.Popen(
+                [*command, "-p", "no:cacheprovider", "--rootdir", str(folder), str(folder)],
+                cwd=folder,
+                env={**os.environ, "COVERAGE_PROCESS_START": ""},
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+    lines = []
+    for name, process in running.items():
+        output = process.communicate(timeout=400)[0]
+        last = output.strip().splitlines()[-1:]
+        lines.append(f"{name}: exit {process.returncode} {last}")
+    pytest.fail("\n".join(lines))

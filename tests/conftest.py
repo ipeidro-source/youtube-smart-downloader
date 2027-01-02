@@ -1,9 +1,11 @@
 """Shared fixtures."""
 
+import ctypes
 import os
 import shutil
 import subprocess
 import sys
+import tkinter
 from pathlib import Path
 
 import pytest
@@ -37,8 +39,31 @@ def pytest_unconfigure() -> None:
         _virtual_screen.wait()
 
 
+@pytest.fixture(scope="session")
+def tcl_without_console() -> None:
+    """Start Tcl on Windows without the standard handles of the process.
+
+    Tcl keeps them for ever, but pytest closes and replaces them in each test to capture the
+    output. When Windows gives the number of a closed one to a file, Tcl cannot open that file, and
+    the creation of a window fails now and then because it "can't find a usable init.tcl".
+    """
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetStdHandle.restype = ctypes.c_void_p
+        kernel32.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        identifiers = [2**32 - number for number in (10, 11, 12)]  # Input, output and error.
+        handles = [kernel32.GetStdHandle(identifier) for identifier in identifiers]
+        try:
+            for identifier in identifiers:
+                kernel32.SetStdHandle(identifier, None)
+            tkinter.Tcl()
+        finally:
+            for identifier, handle in zip(identifiers, handles, strict=True):
+                kernel32.SetStdHandle(identifier, handle)
+
+
 @pytest.fixture
-def screen() -> None:
+def screen(tcl_without_console: None) -> None:
     """Skip a GUI test without a screen. In CI that is a failure: the three systems have one."""
     if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
         if os.environ.get("CI"):
