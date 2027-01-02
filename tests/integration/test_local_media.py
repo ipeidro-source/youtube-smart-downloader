@@ -318,6 +318,35 @@ def test_real_local_download_selects_only_requested_audio(
     assert len(again["archived"]) == 1 and not again["downloaded"]
 
 
+@pytest.mark.parametrize("content", [VIDEO, AUDIO, SUBTITLES])
+def test_real_long_title_is_published_on_every_system(
+    monkeypatch: pytest.MonkeyPatch, media: Media, tmp_path: Path, content: str
+) -> None:
+    """100 characters are 300 bytes, and Linux and macOS only admit 255 in a name."""
+    title = "日本語の長い題名" * 13
+    media[0]["title"] = title
+    add_subtitles(media)
+    prefs = Preferences(
+        content=content,
+        audio_languages=("es",),
+        subtitle_languages=("es",),
+        video_pause_seconds=0,
+    )
+    source = DownloadRequest(URL, TimeRange(1, 2))
+    requests = {"video": URL, "fragment": source, "list": [source]}
+    for name, request in requests.items():
+        engine = local_engine(monkeypatch, media)
+        report = engine.download(request, tmp_path / name, False, prefs, batch_name=title)  # type: ignore[arg-type]
+        assert report["downloaded"] and not report["failed"], report
+        item = report["items"][0]
+        files = item.get("audio_files") or item.get("subtitle_files") or [item]
+        output = Path(files[0]["output"])
+        assert output.stat().st_size and "[abcdefghijk]" in output.name
+        assert output.parent.name.startswith("日本語の長い題名")
+        assert ("[1-2s]" in output.name) is (name != "video")
+        assert output.name.startswith("001 - ") is (name == "list")
+
+
 def cancel_download(
     monkeypatch: pytest.MonkeyPatch,
     media: Media,

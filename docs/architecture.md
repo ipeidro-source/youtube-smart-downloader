@@ -2,7 +2,7 @@
 
 ## Scope and stack
 
-Local Windows desktop acquisition application, with no backend, accounts, application database or telemetry. Media assembly/conversion is limited to producing the requested download; general-purpose media editing belongs to other tools such as MediaTrack Forge. Python 3.11+, CustomTkinter/Tkinter, uv, yt-dlp, FFmpeg/ffprobe, Deno, pytest, Ruff, mypy, PyInstaller and GitHub Actions. Linux is a secondary shared-logic testing environment, not a supported desktop distribution.
+Local Windows desktop acquisition application, with no backend, accounts, application database or telemetry. Media assembly/conversion is limited to producing the requested download; general-purpose media editing belongs to other tools such as MediaTrack Forge. Python 3.11+, CustomTkinter/Tkinter, uv, yt-dlp, FFmpeg/ffprobe, Deno, pytest, Ruff, mypy, PyInstaller and GitHub Actions. The code is the same for Windows, Linux and macOS; only Windows has a published package for now.
 
 ```text
 app, dialogs, tools_view, app_update_view, about ... interface, on the Tk thread
@@ -15,6 +15,8 @@ engine --- tools, tool_source                        one download job; copy of e
  |      processes, storage                           external programs; local files
  |
 core, inputs, requests, subtitles, languages         pure rules, without network, processes or interface
+ |
+platforms                                            system in use and its folders
 ```
 
 The pure modules only import each other. The interface decides nothing about formats or tracks: it collects the choices and shows the results.
@@ -37,6 +39,8 @@ The pure modules only import each other. The interface decides nothing about for
 | media_parts.py | Recognition of a part of the media that yt-dlp or FFmpeg could not acquire, and of the tracks that are certainly complete |
 | storage.py | Atomic local persistence and output publication |
 | settings.py | Preference normalization and migration |
+| platforms.py | System in use and the folders that it reserves for each user |
+| desktop.py | Icon, font of the lists, wheel and Quit command of each desktop |
 | tool_source.py | Chosen source of each tool, state files, integrity and retention of managed copies |
 | tool_releases.py | Releases on GitHub of yt-dlp, Deno, FFmpeg and the application: discovery, waiting period, cache, files and checksums |
 | managed_tools.py | Verification, extraction, activation, rollback and alternatives to damaged copies |
@@ -48,7 +52,7 @@ The pure modules only import each other. The interface decides nothing about for
 | tool_updates.py | Updates of the managed copies, pending updates and last update error |
 | winget.py | winget maintenance and pins, disabled by the `WINGET_MAINTENANCE` constant |
 | tools_view.py | Update notice, tool window and damaged copy dialog |
-| about.py / release_metadata.py | Identity, notices and build metadata |
+| about.py / release_metadata.py | Identity, notices, links and build metadata |
 
 All modules reside under `src/youtube_smart_downloader/`. Pure planning is independent of GUI/network operations.
 
@@ -63,7 +67,7 @@ All modules reside under `src/youtube_smart_downloader/`. Pure planning is indep
 7. **Acquire.** yt-dlp downloads those formats, from the inspected metadata, into a private work folder. That metadata does not include the page of the video, so yt-dlp cannot extract it again after a failure. The intermediate file is always MKV. If the download of a whole video does not end well, a track finished in that attempt is kept only if the application had read that yt-dlp continued with the next step, because FFmpeg can finish a file with a gap before its message is read. Partial files are resumed.
 8. **Assemble.** Subtitles are downloaded, converted to SubRip and, for fragments, clipped. One that cannot be downloaded is left out of the plan and reported. FFmpeg creates the final container with its labels.
 9. **Validate.** ffprobe checks the result against the plan. If it rejects a file just assembled, its video and audio are deleted and the next attempt requests them again. Media that cannot be deleted is marked in the work folder, and no attempt continues until it is deleted.
-10. **Publish.** The file is renamed to its final name without replacing another one, the archive is updated and the work folder deleted.
+10. **Publish.** The file gets its final name without replacing another one, the archive is updated and the work folder deleted.
 11. **Report.** The session report is written after each video and at the end, also when the job fails or is cancelled.
 
 With only the subtitles, steps 6 to 10 are different: `resolve_subtitles` plans only the subtitles, and each one is downloaded, checked, published as an SRT file and recorded in the archive of subtitles before requesting the next one. No format is tested or requested, and the work folder is always deleted, because nothing is resumed.
@@ -93,7 +97,7 @@ Requests, preferences, plans and tool states are frozen dataclasses. The report 
 
 Tk runs on the main thread. A download or a tool operation runs in one worker thread, the tool check in another, and the check of new versions of the application in another. The files of an earlier update are deleted in a short thread at startup. They only communicate through an event queue that the window reads every 100 ms.
 
-Each job has its own cancellation event and is never reused. `ProcessRunner` checks the event while a program runs and, when it is set, stops the whole process tree. Closing the window cancels the work and waits for the threads to finish.
+Each job has its own cancellation event and is never reused. `ProcessRunner` checks the event while a program runs and, when it is set, stops the whole process tree. Outside Windows, each program has its own process group, which is also stopped when the program ends, because one that it started could still be running. Closing the window cancels the work and waits for the threads to finish.
 
 Concurrent writers to one destination are not coordinated by an interprocess archive lock.
 
@@ -136,9 +140,27 @@ In a video, the language of each track is written twice: the ISO 639-2 code for 
 - Download or change a tool, or the application, only after the user confirms it.
 - When a program fails, the error names it without its path. The errors of FFmpeg are shown without folders or URLs.
 
+## Differences between systems
+
+`platforms.system()` is the only place that decides the system for folders, names and texts. The rest of the code has short conditions, not a version of each function for each system.
+
+| Folder of `YouTubeSmartDownloader` | Windows | Linux | macOS |
+|---|---|---|---|
+| Preferences and last update errors | `%APPDATA%` | `$XDG_CONFIG_HOME` or `~/.config` | `~/Library/Application Support` |
+| Caches of releases | `%APPDATA%` | `$XDG_CACHE_HOME` or `~/.cache` | `~/Library/Caches` |
+| Tools and `instances.lock` | `%LOCALAPPDATA%` | `$XDG_DATA_HOME` or `~/.local/share` | `~/Library/Application Support` |
+
+- The default destination on Linux is the downloads folder in `user-dirs.dirs`, which is read as text and never executed.
+- Outside Windows, preferences that version 0.5.0 left in `~/.config` are copied to the new folder if it has none.
+- Names avoid the characters and reserved names of Windows on the three systems. `core.FileName` joins their parts: outside Windows, the title is also shortened until the complete name has 255 bytes in UTF-8.
+- Windows publishes with a rename, which fails if the name exists. The others use a hard link and, on a disk that does not have them, reserve the name with an empty file and then replace it. If the computer stops between both steps, the empty file remains.
+- winget copies are only recognized on Windows.
+
+The reasons are in the Change [`support-linux-and-macos`](../openspec/changes/support-linux-and-macos/design.md).
+
 ## Persistence
 
-`%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-releases.json` stores the releases of the tools found on GitHub (six hours), `application-release.json` the ones of the application (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/` has one folder per download (`yt-dlp`, `deno`, `ffmpeg`), each with its own `state.json` (chosen and previous source, SHA-256 of every file of each managed copy) and one folder per channel and version. The yt-dlp state of version 0.3, with a single SHA-256 per copy, is still read. `%LOCALAPPDATA%/YouTubeSmartDownloader/instances.lock` has the locks of the open windows. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-video.txt` (whole videos and ranges), `.ytsd-audio.txt` and `.ytsd-subtitles.txt` (by video or range and requested language; the audio also by quality, with `best` at the end of the line for the best one and nothing for the most compatible one), and `download-reports/` (one report for each session, always in the destination chosen by the user). `.ytsd-archive.txt` and `.ytsd-clips.txt` of version 0.4.1 or earlier are read together with `.ytsd-video.txt`. When a video is recorded, that file is saved with every entry and only then the old ones are deleted. `.ytsd-reports/` and `download-report.json` of those versions are not used. Report schema 3; `content` says what was requested and `subtitle_files` and `audio_files` the result of each file. Archives do not distinguish other output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
+These are the folders of Windows; the previous section has the ones of the other systems. `%APPDATA%/YouTubeSmartDownloader/settings.json` stores normalized preferences; `tool-releases.json` stores the releases of the tools found on GitHub (six hours), `application-release.json` the ones of the application (six hours) and `tool-update-errors.json` the last failed update of each package. `%LOCALAPPDATA%/YouTubeSmartDownloader/tools/` has one folder per download (`yt-dlp`, `deno`, `ffmpeg`), each with its own `state.json` (chosen and previous source, SHA-256 of every file of each managed copy) and one folder per channel and version. The yt-dlp state of version 0.3, with a single SHA-256 per copy, is still read. `%LOCALAPPDATA%/YouTubeSmartDownloader/instances.lock` has the locks of the open windows. An unreadable state blocks downloads until the user chooses, instead of falling back to PATH. Destination contains `.ytsd-work/` (partial work/metadata), `.ytsd-video.txt` (whole videos and ranges), `.ytsd-audio.txt` and `.ytsd-subtitles.txt` (by video or range and requested language; the audio also by quality, with `best` at the end of the line for the best one and nothing for the most compatible one), and `download-reports/` (one report for each session, always in the destination chosen by the user). `.ytsd-archive.txt` and `.ytsd-clips.txt` of version 0.4.1 or earlier are read together with `.ytsd-video.txt`. When a video is recorded, that file is saved with every entry and only then the old ones are deleted. `.ytsd-reports/` and `download-report.json` of those versions are not used. Report schema 3; `content` says what was requested and `subtitle_files` and `audio_files` the result of each file. Archives do not distinguish other output variants. No application database. Local writes use temporary files and replacement for each report or archive; media publication and archive update are separate operations.
 
 ## Tools and distribution
 

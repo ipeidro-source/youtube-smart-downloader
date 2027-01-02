@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from . import platforms
 from .core import (
     AUDIO_QUALITIES,
     LANGUAGES,
@@ -20,8 +21,7 @@ from .storage import atomic_text
 
 def config_file() -> Path:
     """Return the path of the settings file of the user."""
-    base = Path(os.environ.get("APPDATA") or Path.home() / ".config")
-    return base / "YouTubeSmartDownloader" / "settings.json"
+    return platforms.user_folder("config") / "settings.json"
 
 
 def normalize(data: dict[str, Any]) -> dict[str, Any]:
@@ -86,17 +86,33 @@ def normalize(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(result.get("managed_tools_offered"), bool):
         result["managed_tools_offered"] = False
     if not isinstance(result.get("destination"), str) or not result["destination"].strip():
-        result["destination"] = str(Path.home() / "Downloads")
+        result["destination"] = str(platforms.downloads_folder())
     return result
 
 
-def load() -> dict[str, Any]:
-    """Read the settings. Use the defaults if the file is missing or damaged."""
+def _read(path: Path) -> dict[str, Any] | None:
     try:
-        data = json.loads(config_file().read_text(encoding="utf-8"))
-        return normalize(data if isinstance(data, dict) else {})
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return normalize({})
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def load() -> dict[str, Any]:
+    """Read the settings. Use the defaults if the file is missing or damaged.
+
+    Outside Windows, the ones of version 0.5.0 are copied first to the folder of the system.
+    """
+    earlier = platforms.earlier_config_folder()
+    if earlier is not None and not os.path.exists(config_file()):
+        data = _read(earlier / config_file().name)
+        if data is not None:
+            try:
+                save(data)
+            except OSError:
+                pass  # They are used anyway, and saved with the next change.
+            return normalize(data)
+    return normalize(_read(config_file()) or {})
 
 
 def save(settings: dict[str, Any]) -> None:

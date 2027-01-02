@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 import customtkinter as ctk
 
@@ -22,6 +20,7 @@ from .core import (
     MISSING_AUDIO_LABEL,
     Preferences,
 )
+from .desktop import set_icon
 from .limits import RETRY_WAIT, VIDEO_PAUSE, WaitSetting
 
 RETRY_WAIT_LABEL = "Wait before trying again"
@@ -78,8 +77,7 @@ class AdvancedWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.on_save = on_save
         self.title(ADVANCED_SETTINGS_LABEL)
-        if os.name == "nt":
-            self.iconbitmap(str(Path(__file__).with_name("assets") / "app-icon.ico"))
+        set_icon(self)
         self.geometry("540x545")
         self.minsize(520, 535)
         self.transient(master)

@@ -15,8 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path, PureWindowsPath
 from typing import IO, Any
 
-from . import APP_NAME, PROJECT_URL
-from .settings import config_file
+from . import APP_NAME, PROJECT_URL, platforms
 from .storage import atomic_text
 from .tool_source import (
     DENO_DISTRIBUTION,
@@ -321,7 +320,7 @@ class ReleaseCatalog:
 
     def __init__(self, client: ReleaseClient, cache_path: Path | None = None) -> None:
         self.client = client
-        self.cache_path = cache_path or config_file().with_name("tool-releases.json")
+        self.cache_path = cache_path or platforms.user_folder("cache") / "tool-releases.json"
 
     def eligible(self, distribution: Distribution, channel: Channel) -> Release | None:
         """Return the newest release that has passed the waiting period."""

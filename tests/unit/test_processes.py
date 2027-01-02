@@ -93,6 +93,63 @@ def test_cancellation_also_stops_descendants(tmp_path: Path) -> None:
     assert not survivor.exists(), "A descendant process survived cancellation"
 
 
+# Starts a program that outlives it, and writes its identifier.
+ORPHAN = (
+    "import subprocess,sys; child = subprocess.Popen([sys.executable, '-c', "
+    "'import time; time.sleep(30)']{options}); print(child.pid, flush=True)"
+)
+
+
+def running(pid: int) -> bool:
+    """Tell whether a process is running. One that has ended can still be listed."""
+    command = ["ps", "-o", "stat=", "-p", str(pid)]
+    state = subprocess.run(command, capture_output=True, text=True, check=False).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def assert_stopped(pid: int) -> None:
+    deadline = time.monotonic() + 5
+    while running(pid):
+        assert time.monotonic() < deadline, "A program survived its parent"
+        time.sleep(0.05)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no process groups")
+@pytest.mark.parametrize("options", ["", ", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL"])
+def test_program_without_its_parent_is_stopped(options: str) -> None:
+    """Also if it keeps the output of its parent open, which would never end."""
+    started = time.monotonic()
+    command = [sys.executable, "-c", ORPHAN.format(options=options)]
+    output = ProcessRunner(threading.Event()).run(command)
+    assert time.monotonic() - started < 15
+    assert_stopped(int(output))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no process groups")
+def test_cancellation_stops_a_program_without_its_parent() -> None:
+    event = threading.Event()
+    found: list[int] = []
+
+    def cancel(line: str) -> None:
+        found.append(int(line))
+        assert running(found[0])
+        event.set()
+
+    with pytest.raises(Cancelled):
+        ProcessRunner(event).run([sys.executable, "-c", ORPHAN.format(options="")], on_line=cancel)
+    assert_stopped(found[0])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no process groups")
+@pytest.mark.parametrize("error", [ProcessLookupError, PermissionError])
+def test_group_that_has_ended_is_not_an_error(
+    monkeypatch: pytest.MonkeyPatch, error: type[OSError]
+) -> None:
+    """macOS denies the permission while it still lists the processes of the group."""
+    monkeypatch.setattr("os.killpg", Mock(side_effect=error))
+    assert ProcessRunner(threading.Event()).run([sys.executable, "-c", "print('ok')"]) == "ok"
+
+
 def test_timeout_stops_a_silent_process() -> None:
     with pytest.raises(TimeoutError, match="within"):
         ProcessRunner(threading.Event()).run(

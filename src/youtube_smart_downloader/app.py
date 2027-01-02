@@ -1,14 +1,12 @@
-"""English-language, Windows desktop GUI."""
+"""English-language desktop GUI."""
 
 from __future__ import annotations
 
 import argparse
-import os
 import queue
 import threading
 import time
 import tkinter as tk
-import webbrowser
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -18,8 +16,8 @@ from typing import Any, TypeVar
 
 import customtkinter as ctk
 
-from . import APP_NAME, __version__
-from .about import AboutWindow
+from . import APP_NAME, __version__, platforms
+from .about import AboutWindow, open_link
 from .advanced_view import AdvancedSettings, AdvancedWindow
 from .app_update import (
     AFTER_UPDATE_OPTION,
@@ -50,6 +48,7 @@ from .core import (
     VIDEO,
     Preferences,
 )
+from .desktop import list_font, set_close_action, set_icon
 from .dialogs import dialog_open, filedialog, messagebox
 from .engine import Cancelled, DownloadEngine
 from .inputs import classify_url, parse_text_links
@@ -234,8 +233,7 @@ class App(ctk.CTk):
         icon_directory = Path(__file__).with_name("assets")
         self._app_icon = tk.PhotoImage(file=str(icon_directory / "app-icon.png"))
         self.iconphoto(True, self._app_icon)
-        if os.name == "nt":
-            self.iconbitmap(str(icon_directory / "app-icon.ico"))
+        set_icon(self)
         self.geometry("840x700")
         self.minsize(780, 660)
         ctk.set_appearance_mode("System")
@@ -246,9 +244,7 @@ class App(ctk.CTk):
         self.url = tk.StringVar(value="")
         self.range_start = tk.StringVar(value="")
         self.range_end = tk.StringVar(value="")
-        self.destination = tk.StringVar(
-            value=str(data.get("destination") or Path.home() / "Downloads")
-        )
+        self.destination = tk.StringVar(value=data["destination"])
         self.imported_links: list[DownloadRequest] = []
         self.imported_name: str | None = None
         # It is not a preference: it could go unnoticed the next time.
@@ -272,7 +268,7 @@ class App(ctk.CTk):
         self._build()
         self.url.trace_add("write", self._input_changed)
         self.after(POLL_MILLISECONDS, self._poll)
-        self.protocol("WM_DELETE_WINDOW", self._close)
+        set_close_action(self, self._close)
         self.start_button.configure(state="disabled")
         if not hidden:
             self.after(TOOL_CHECK_DELAY_MILLISECONDS, self._begin_tool_check)
@@ -390,7 +386,7 @@ class App(ctk.CTk):
             listing = tk.Listbox(
                 panel,
                 height=4,
-                font=("Segoe UI", 11),
+                font=list_font(picker),
                 exportselection=False,
                 activestyle="none",
                 borderwidth=0,
@@ -1151,7 +1147,7 @@ class App(ctk.CTk):
         if not windows_supported():
             messagebox.showerror(
                 "Required tools",
-                f"This app can only download {join_labels(distributions)} on Windows. "
+                f"This app cannot download {join_labels(distributions)} on this system. "
                 "Install them yourself and restart the app.",
             )
             return
@@ -1194,10 +1190,11 @@ class App(ctk.CTk):
             if any(release.distribution in missing for release in releases)
             else ""
         )
+        profile = "Windows user profile" if platforms.on_windows() else "user folder"
         if messagebox.askyesno(
             "Download tools",
             f"{reason}Download these tools and use them in this app?\n\n{details}\n\n"
-            "Only this app uses them. They are stored in your Windows user profile, not next to "
+            f"Only this app uses them. They are stored in your {profile}, not next to "
             "the app or in your downloads. Other copies installed on this computer do not change.",
         ):
             self._install(releases)
@@ -1455,7 +1452,7 @@ class App(ctk.CTk):
             # Nothing can be imported any more, so the window can only be closed.
             self._log(str(error))
             self._application_progress.show_fatal(str(error), self._end)
-            self.protocol("WM_DELETE_WINDOW", self._end)
+            set_close_action(self, self._end)
             return
         self._replacing = False
         if self._application_progress is not None:
@@ -1477,7 +1474,7 @@ class App(ctk.CTk):
                 "Update",
                 f"{error}\n\nOpen the page of the new version to download it yourself?",
             ):
-                webbrowser.open_new_tab(self._update_page)
+                open_link(self, self._update_page)
         elif error is not None:
             messagebox.showerror("Update", text[:700])
 

@@ -8,6 +8,8 @@ from typing import Any
 
 import customtkinter as ctk
 
+from .desktop import list_font, wheel_lines
+
 
 class LanguagePicker(ctk.CTkButton):
     """Button that opens a searchable list of languages."""
@@ -70,7 +72,7 @@ class LanguagePicker(ctk.CTkButton):
             activestyle="none",
             borderwidth=0,
             highlightthickness=0,
-            font=("Segoe UI", 11),
+            font=list_font(self),
             background=self._apply_appearance_mode(ctk.ThemeManager.theme["CTkFrame"]["fg_color"]),
             foreground=self._apply_appearance_mode(
                 ctk.ThemeManager.theme["CTkLabel"]["text_color"]
@@ -84,9 +86,8 @@ class LanguagePicker(ctk.CTkButton):
         self.listing.pack(side="left", fill="both", expand=True)
         self.search.trace_add("write", self._filter)
         self._filter()
-        self.listing.bind("<MouseWheel>", self._wheel)
-        self.listing.bind("<Button-4>", lambda event: self._scroll(-3))
-        self.listing.bind("<Button-5>", lambda event: self._scroll(3))
+        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.listing.bind(event, self._wheel)
         self.listing.bind("<ButtonRelease-1>", self._choose)
         self.listing.bind("<Return>", self._choose)
         entry.bind("<Return>", self._choose)
@@ -112,16 +113,9 @@ class LanguagePicker(ctk.CTkButton):
         if self.listing.size():
             self.listing.selection_set(0)
 
-    def _scroll(self, units: int) -> str:
-        self.listing.yview_scroll(units, "units")
-        return "break"
-
     def _wheel(self, event: Any) -> str:
-        # Windows typically sends multiples of 120; touchpads/macOS may send smaller deltas.
-        if not event.delta:
-            return "break"
-        steps = max(1, abs(event.delta) // 120)
-        return self._scroll(-steps * 3 if event.delta > 0 else steps * 3)
+        self.listing.yview_scroll(wheel_lines(event), "units")
+        return "break"
 
     def _choose(self, _event: Any = None) -> str:
         selected = self.listing.curselection()  # type: ignore[no-untyped-call]

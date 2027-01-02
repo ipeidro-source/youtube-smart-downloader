@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from . import platforms
 from .languages import LANGUAGE_NAMES
 from .limits import FRAGMENT_RETRY_SECONDS, RETRY_WAIT, VIDEO_PAUSE
 from .requests import TimeRange
@@ -27,6 +28,8 @@ SUBTITLE_FORMATS = frozenset({"srt", "vtt", "ttml", "srv3", "json3"})
 FRAGMENT_RETRY_ARGS = ("--retry-sleep", f"fragment:{FRAGMENT_RETRY_SECONDS}")
 # Characters of a title in a file or folder name, with the range of a fragment included.
 MAX_NAME_LENGTH = 100
+# Bytes in UTF-8 of a complete name, with its extension, that Linux and macOS admit.
+MAX_NAME_BYTES = 255
 NO_AUDIO_TRACKS = "No independent audio tracks"
 IN_A_SUPPORTED_FORMAT = "in a supported format (AAC or Opus)"
 NARRATOR_IGNORED = "Its narrator tracks are ignored"
@@ -196,10 +199,16 @@ def valid_youtube_url(url: str) -> bool:
         return False
 
 
-def safe_name(value: str, suffix: str = "") -> str:
-    """Convert text into a valid Windows file or folder name.
+def safe_name(value: str, suffix: str = "", *, reserved_bytes: int = 0) -> str:
+    """Convert text into a file or folder name that is valid on the three systems.
 
     The suffix must be valid in a name. It is always complete: only the text is shortened.
+
+    Args:
+        value: Text, such as a title.
+        suffix: End of the name.
+        reserved_bytes: Size of what the caller adds to the name. It is only used outside
+            Windows, whose names have no limit in bytes.
     """
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value + suffix).strip(" .")
     if len(name) > MAX_NAME_LENGTH:
@@ -207,7 +216,28 @@ def safe_name(value: str, suffix: str = "") -> str:
     name = name or "Playlist"
     if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name, re.I):
         name = "_" + name
+    limit = MAX_NAME_BYTES - reserved_bytes
+    if not platforms.on_windows() and len(name.encode()) > limit:
+        room = max(0, limit - len(suffix.encode()))
+        text = name.removesuffix(suffix).encode()[:room].decode(errors="ignore")
+        name = text.rstrip(" .") + suffix
     return name
+
+
+@dataclass(frozen=True)
+class FileName:
+    """Parts of the names of the files of a video."""
+
+    title: str
+    video_id: str
+    prefix: str = ""  # Position in a list.
+    suffix: str = ""  # Range of a fragment.
+
+    def complete(self, ending: str) -> str:
+        """Return the name with its ending, such as ".es.srt". Only the title is shortened."""
+        ending = f" [{self.video_id}]{ending}"
+        reserved = len((self.prefix + ending).encode())
+        return self.prefix + safe_name(self.title, self.suffix, reserved_bytes=reserved) + ending
 
 
 def _is_hls(track: dict[str, Any]) -> bool:

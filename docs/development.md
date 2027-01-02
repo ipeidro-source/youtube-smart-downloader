@@ -1,6 +1,6 @@
 # Development
 
-Python 3.11+. Windows is the supported desktop platform; Linux x64 and macOS arm64 run the shared-logic tests only.
+Python 3.11+. Windows is the only system with a published package; the tests, including the ones of the interface, also run on Linux x64 and macOS arm64.
 
 ## Environment
 
@@ -26,7 +26,7 @@ Both scripts are copies from engineering-standards, named with their version in 
 
 Run the application with `uv run --locked python -m youtube_smart_downloader`.
 
-Media integration tests also need FFmpeg and ffprobe in PATH and use local synthetic media; the environment includes the yt-dlp version that they validate. Windows GUI tests require Windows.
+Media integration tests also need FFmpeg and ffprobe in PATH and use local synthetic media; the environment includes the yt-dlp version that they validate. The tests of the interface open real windows. On Linux without a screen they need `Xvfb` in PATH, which the tests start by themselves; without it they are skipped, and in CI they fail.
 
 ### Updates
 
@@ -145,4 +145,4 @@ Every Action is pinned by commit SHA with its version in a comment, and Dependab
 
 The active repository ruleset [Protect main branch](https://github.com/ipeidro-source/youtube-smart-downloader/rules/27265192) requires a Pull Request and the `CI result` check from GitHub Actions, and prevents deletion and force-push (read on 2026-12-20). The individual test and build jobs are not required directly, because documentation-only Pull Requests skip them intentionally; `CI result` evaluates them against the plan. Do not rename that job without updating the ruleset.
 
-Linux and macOS checks do not establish Windows GUI/build correctness. Syntax validation and policy tests supplement actual hosted runner evidence.
+Linux and macOS checks do not establish Windows GUI/build correctness, and the virtual screen of CI does not represent a window manager. Syntax validation and policy tests supplement actual hosted runner evidence.

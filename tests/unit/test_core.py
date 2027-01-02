@@ -3,8 +3,11 @@ from typing import Any
 
 import pytest
 
+from youtube_smart_downloader import platforms
 from youtube_smart_downloader.core import (
+    MAX_NAME_BYTES,
     MAX_NAME_LENGTH,
+    FileName,
     Preferences,
     describe_format,
     download_args,
@@ -185,6 +188,68 @@ def test_safe_name_without_suffix_is_cut_at_the_limit() -> None:
     assert safe_name("x" * MAX_NAME_LENGTH) == "x" * MAX_NAME_LENGTH
     assert safe_name("x" * (MAX_NAME_LENGTH + 1)) == "x" * MAX_NAME_LENGTH
     assert safe_name("x" * (MAX_NAME_LENGTH - 1) + " y") == "x" * (MAX_NAME_LENGTH - 1)
+
+
+ENDINGS = [".mkv", ".mp4", ".es-419.srt", ".es-ES.original.opus", ".en.automatic.m4a"]
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+@pytest.mark.parametrize("prefix,suffix", [("", ""), ("001 - ", ""), ("012 - ", " [75-90s]")])
+@pytest.mark.parametrize("character", ["あ", "ж", "😀", "か\u3099"])
+def test_long_title_outside_windows_fits_in_bytes(
+    monkeypatch: pytest.MonkeyPatch, ending: str, prefix: str, suffix: str, character: str
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: "linux")
+    end = f"{suffix} [abcdefghijk]{ending}"
+    name = FileName(character * 150, "abcdefghijk", prefix, suffix).complete(ending)
+    assert name.startswith(prefix) and name.endswith(end)
+    title = name.removeprefix(prefix).removesuffix(end)
+    assert title and (character * 150).startswith(title)
+    size = len(name.encode())
+    assert size <= MAX_NAME_BYTES
+    # Nothing is removed if it is not necessary.
+    assert len(title + suffix) == MAX_NAME_LENGTH or size > MAX_NAME_BYTES - 4
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_name_is_only_shortened_over_the_limit_in_bytes(
+    monkeypatch: pytest.MonkeyPatch, extra: int
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: "macos")
+    end = " [abcdefghijk].mkv"
+    title = "あ" * ((MAX_NAME_BYTES - len(end)) // 3)
+    title += "x" * (MAX_NAME_BYTES - len(end) - len(title.encode()) + extra)
+    name = FileName(title, "abcdefghijk").complete(".mkv")
+    assert name == title[: len(title) - extra] + end
+
+
+def test_long_folder_name_fits_in_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: "linux")
+    assert safe_name("あ" * 100) == "あ" * 85
+    # The cut does not leave an ending that Windows would remove.
+    assert safe_name("あ" * 84 + " .あ") == "あ" * 84
+    # The prefix of a reserved name is included in the limit.
+    assert safe_name("CON." + "あ" * 90) == "_CON." + "あ" * 83
+
+
+def test_names_on_windows_do_not_have_the_limit_in_bytes(windows: None) -> None:
+    title = "あ" * 150
+    assert safe_name(title) == "あ" * MAX_NAME_LENGTH
+    name = FileName(title, "abcdefghijk", "001 - ", " [1-2s]").complete(".es.srt")
+    assert name == f"001 - {'あ' * (MAX_NAME_LENGTH - 7)} [1-2s] [abcdefghijk].es.srt"
+
+
+@pytest.mark.parametrize("system", ["windows", "linux", "macos"])
+@pytest.mark.parametrize(
+    "title,expected",
+    [("Season: 1 / Act?", "Season_ 1 _ Act_"), ("日本語", "日本語"), ("nul", "_nul")],
+)
+def test_short_names_are_the_same_on_every_system(
+    monkeypatch: pytest.MonkeyPatch, system: platforms.System, title: str, expected: str
+) -> None:
+    monkeypatch.setattr(platforms, "system", lambda: system)
+    name = FileName(title, "abcdefghijk", "001 - ").complete(".mkv")
+    assert name == f"001 - {expected} [abcdefghijk].mkv"
 
 
 @pytest.mark.parametrize(

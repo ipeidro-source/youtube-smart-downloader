@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from . import platforms
 from .storage import atomic_text
 
 Channel = Literal["stable", "nightly"]
@@ -99,8 +99,7 @@ UNREADABLE = SourceState(Source("managed"), Source())
 
 def managed_folder() -> Path:
     """Return the local, non-roaming folder of the managed tools."""
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
-    return base / "YouTubeSmartDownloader" / "tools"
+    return platforms.user_folder("data") / "tools"
 
 
 def file_sha256(path: Path) -> str:

@@ -7,7 +7,7 @@ Application version 0.5.0. Published builds and their notes are in [GitHub Relea
 Windows portable downloader for individual YouTube videos, playlists and reviewed TXT queues. Supports multiple audio and subtitle languages, preferred playback audio, MKV/MP4, video quality selection, optional fragments for individual/TXT requests, conditional resumption, local archives/reports, only the audio as M4A or Opus files with a choice of quality, only the subtitles as SRT files, persistent preferences, confirmed external tool maintenance and confirmed updates of the application itself. The [product requirements](product-requirements.md) define the scope and the consolidated Specifications the behavioral baseline.
 
 ## Operational limitations
-- Windows desktop is supported; Linux and macOS CI covers shared logic, not a supported distribution of them. Executable is unsigned. External yt-dlp, FFmpeg/ffprobe and Deno are not bundled.
+- Windows desktop is supported; the source code also uses the folders, names and controls of Linux and macOS, which CI tests, but there is no package for them yet. Executable is unsigned. External yt-dlp, FFmpeg/ffprobe and Deno are not bundled.
 - The application downloads and updates its tools only from GitHub and only on Windows x64. Failures of update discovery leave the status unknown. Working copies installed by the user remain usable, but are not updated.
 - The SHA-256 of a tool is published by the same release, so it does not protect from a compromised upstream account. The waiting period of three days reduces that risk.
 - winget maintenance is kept in the code but disabled in every build. Without it there is no equivalent of its pins to hold back a version.
