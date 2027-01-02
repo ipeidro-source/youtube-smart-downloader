@@ -99,7 +99,7 @@ class ManagedTool:
         if not self.distribution.version.fullmatch(release.version):
             raise ManagedError(f"That {label} version is not recognized")
         if not windows_supported():
-            raise ManagedError(f"The app can only download {label} on Windows")
+            raise ManagedError(f"The app cannot download {label} on this system")
         source = Source("managed", release.channel, release.version)
         stored = self._check(source)
         if all(status.usable for status in stored):

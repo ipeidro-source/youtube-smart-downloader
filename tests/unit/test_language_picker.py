@@ -1,7 +1,6 @@
-"""Windows regression: type through keyboard focus, rather than setting StringVar."""
+"""Real windows: type through the keyboard focus, rather than setting StringVar."""
 
 import gc
-import sys
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -11,9 +10,10 @@ import customtkinter as ctk
 import pytest
 
 from youtube_smart_downloader.app import language_options
+from youtube_smart_downloader.desktop import LINES_PER_STEP
 from youtube_smart_downloader.language_picker import LanguagePicker
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows desktop Tk")
+pytestmark = pytest.mark.usefixtures("screen")
 
 
 @pytest.fixture(autouse=True)
@@ -82,5 +82,41 @@ def test_repeated_keyboard_search_across_both_pickers() -> None:
                     popup.event_generate("<ButtonRelease-1>")
                 root.update()
                 assert picker.popup is None and root.grab_current() is None
+    finally:
+        root.destroy()
+
+
+def test_list_moves_with_the_wheel_and_the_keyboard() -> None:
+    root = ctk.CTk()
+    selected: list[str] = []
+    picker = LanguagePicker(root, language_options(True), selected.append)
+    picker.pack()
+    try:
+        picker._open()
+        settle(root)
+        listing = picker.listing
+        listing.event_generate("<MouseWheel>", delta=-240)
+        root.update()
+        assert listing.index("@0,0") == 2 * LINES_PER_STEP
+        listing.event_generate("<MouseWheel>", delta=120)
+        root.update()
+        assert listing.index("@0,0") == LINES_PER_STEP
+        root.focus_get().event_generate("<Down>")
+        root.update()
+        assert root.focus_get() is listing
+        listing.event_generate("<Down>")
+        listing.event_generate("<Return>")
+        root.update()
+        assert selected == [list(picker.options)[1]] and picker.popup is None
+    finally:
+        root.destroy()
+
+
+def test_list_uses_the_font_of_the_theme() -> None:
+    root = ctk.CTk()
+    picker = LanguagePicker(root, language_options(True), lambda label: None)
+    try:
+        picker._open()
+        assert ctk.CTkFont().cget("family") in str(picker.listing.cget("font"))
     finally:
         root.destroy()

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import webbrowser
 from collections.abc import Callable
 
 import customtkinter as ctk
 
 from . import APP_NAME, __version__
+from .about import open_link
 from .app_update import release_page
 from .tool_releases import Release
 from .tools_view import ModalWindow
@@ -32,7 +32,7 @@ class ApplicationNotice(ModalWindow):
             buttons,
             text="What is new",
             fg_color="#555",
-            command=lambda: webbrowser.open_new_tab(release_page(release)),
+            command=lambda: open_link(self, release_page(release)),
         )
         self.news_button.pack(side="left")
         self.update_button = ctk.CTkButton(

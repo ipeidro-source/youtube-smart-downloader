@@ -1,14 +1,72 @@
 """Shared fixtures."""
 
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
+
+from youtube_smart_downloader import platforms
+
+_virtual_screen: "subprocess.Popen[bytes] | None" = None
+
+
+def pytest_configure() -> None:
+    """Give the GUI tests a virtual screen on a Linux computer without one, such as in CI."""
+    global _virtual_screen
+    if not sys.platform.startswith("linux") or os.environ.get("DISPLAY"):
+        return
+    if not shutil.which("Xvfb"):
+        return
+    reader, writer = os.pipe()
+    command = ["Xvfb", "-displayfd", str(writer), "-screen", "0", "1280x1024x24"]
+    _virtual_screen = subprocess.Popen(command, pass_fds=[writer], stderr=subprocess.DEVNULL)
+    os.close(writer)
+    with os.fdopen(reader) as stream:
+        number = stream.readline().strip()  # Empty if it ends without starting.
+    if number:
+        os.environ["DISPLAY"] = f":{number}"
+
+
+def pytest_unconfigure() -> None:
+    """Stop the virtual screen."""
+    if _virtual_screen is not None:
+        _virtual_screen.terminate()
+        _virtual_screen.wait()
+
+
+@pytest.fixture
+def screen() -> None:
+    """Skip a GUI test without a screen. In CI that is a failure: the three systems have one."""
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+        if os.environ.get("CI"):
+            pytest.fail("The GUI tests need Xvfb")
+        pytest.skip("It needs a display or Xvfb")
 
 
 @pytest.fixture(autouse=True)
-def private_local_folder(
+def private_user_folders(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """Keep every test away from the yt-dlp source chosen by the real user."""
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path_factory.mktemp("localappdata")))
+    """Keep every test away from the preferences and the tools chosen by the real user."""
+    folder = tmp_path_factory.mktemp("user")
+    if sys.platform != "win32":
+        # Programs look for the permission to use the screen in the real folder.
+        authority = os.environ.get("XAUTHORITY", str(Path.home() / ".Xauthority"))
+        monkeypatch.setenv("XAUTHORITY", authority)
+        monkeypatch.setenv("HOME", str(folder))
+    for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("APPDATA", str(folder / "roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(folder / "local"))
+
+
+@pytest.fixture
+def windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use the folders, names, texts and origins of Windows on any system."""
+    monkeypatch.setattr(platforms, "system", lambda: "windows")
 
 
 @pytest.fixture(autouse=True)

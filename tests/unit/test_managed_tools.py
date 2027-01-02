@@ -169,9 +169,10 @@ class Managed(ManagedTool):
 
 
 @pytest.fixture
-def managed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub) -> Managed:
+def managed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, github: FakeGitHub, windows: None
+) -> Managed:
     """A computer with a foreign yt-dlp first in PATH and the winget one behind it."""
-    monkeypatch.setattr(managed_tools, "windows_supported", lambda: True)
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     (tmp_path / "cwd").mkdir()
     monkeypatch.chdir(tmp_path / "cwd")
@@ -374,7 +375,7 @@ def test_download_is_only_available_on_windows(
     managed: Managed, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(managed_tools, "windows_supported", lambda: False)
-    with pytest.raises(ManagedError, match="Windows"):
+    with pytest.raises(ManagedError, match="on this system"):
         managed.install(STABLE, Mock())
     assert github.requests == []
 

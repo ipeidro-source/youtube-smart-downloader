@@ -88,6 +88,7 @@ def app(monkeypatch: pytest.MonkeyPatch, box: Mock) -> Any:
         _offer_managed_tools=Mock(),
         status_label=Mock(),
         protocol=Mock(),
+        createcommand=Mock(),
         after=Mock(),
         destroy=Mock(),
     )
@@ -366,6 +367,7 @@ def test_page_is_offered_if_the_user_can_update_by_hand(
     accept: bool,
 ) -> None:
     browser = Mock()
+    monkeypatch.setattr("webbrowser.get", Mock())
     monkeypatch.setattr("webbrowser.open_new_tab", browser)
     updater.prepare_error = UpdateError("The folder is protected.", offer_page=True)
     box.askyesno.return_value = accept

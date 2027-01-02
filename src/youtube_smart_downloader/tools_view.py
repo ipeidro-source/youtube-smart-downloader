@@ -1,15 +1,14 @@
 """Tool state window and update notice: plain language, with technical details on request."""
 
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
-from pathlib import Path
 
 import customtkinter as ctk
 
-from . import APP_NAME
+from . import APP_NAME, platforms
+from .desktop import set_icon
 from .tool_source import (
     CHANNELS,
     FFMPEG_DISTRIBUTION,
@@ -184,10 +183,10 @@ def advanced_details(statuses: list[ToolStatus], state: UpdateState) -> str:
     """Describe every tool in use and its other copies."""
 
     def describe(title: str, version: str, origin: Origin, path: str) -> str:
-        return (
-            f"{title}\n  Version: {version or 'unknown'}\n"
-            f"  Origin: {ORIGIN_LABELS[origin]}\n  Path: {path}"
-        )
+        label = ORIGIN_LABELS[origin]
+        if origin == "other" and not platforms.on_windows():
+            label = "Other copy, not downloaded by this app"
+        return f"{title}\n  Version: {version or 'unknown'}\n  Origin: {label}\n  Path: {path}"
 
     sections = []
     for status in statuses:
@@ -246,8 +245,7 @@ class ToolsWindow(ctk.CTkToplevel):
     def __init__(self, master: ctk.CTk, content: ToolsContent, actions: ToolsActions) -> None:
         super().__init__(master)
         self.title(f"Tools - {APP_NAME}")
-        if os.name == "nt":
-            self.iconbitmap(str(Path(__file__).with_name("assets") / "app-icon.ico"))
+        set_icon(self)
         self.geometry("600x560")
         self.minsize(560, 420)
         self.transient(master)
@@ -385,8 +383,7 @@ class ModalWindow(ctk.CTkToplevel):
     def __init__(self, master: ctk.CTk, title: str, width: int, height: int) -> None:
         super().__init__(master)
         self.title(f"{title} - {APP_NAME}")
-        if os.name == "nt":
-            self.iconbitmap(str(Path(__file__).with_name("assets") / "app-icon.ico"))
+        set_icon(self)
         self.geometry(f"{width}x{height}")
         self.minsize(width - 60, height - 60)
         self.transient(master)
