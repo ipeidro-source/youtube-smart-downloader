@@ -3,7 +3,7 @@
 <!-- BEGIN engineering-standards v1.8.0 — generated, do not edit by hand -->
 
 ## 1. Purpose and scope
-Windows desktop application that acquires multimedia from YouTube according to user preferences: acquisition, track selection, download quality, temporal ranges, assembly for the requested output and local file management. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation are out of scope and belong to tools such as MediaTrack Forge. See `docs/architecture.md`.
+Desktop application for Windows, Linux and, as a preview, macOS that acquires multimedia from YouTube according to user preferences: acquisition, track selection, download quality, temporal ranges, assembly for the requested output and local file management. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation are out of scope and belong to tools such as MediaTrack Forge. See `docs/architecture.md`.
 
 ## 2. Sources of truth
 GitHub is the single source of truth. Read selectively, only what the task needs:
