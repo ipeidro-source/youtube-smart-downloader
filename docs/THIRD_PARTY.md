@@ -44,5 +44,5 @@ The SHA-256 of each file is compared with the checksum published in the same rel
 - Roboto: https://github.com/googlefonts/roboto/blob/main/LICENSE (Apache-2.0; the same standard text is also distributed by packaging).
 - CPython, bzip2, Expat, Fontconfig, FreeType, libffi, libuuid, libX11, libXau, libxcb, libXft, libXrender, mpdecimal, XZ and zlib: the `licenses` folder of the complete archives of [python-build-standalone 20261211](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211).
 - Tcl: https://github.com/tcltk/tcl/blob/core-8-6-branch/license.terms, the same text as in python-build-standalone. Tk: https://github.com/tcltk/tk/blob/core-9-0-branch/license.terms, the same text as in version 8.6.
-- OpenSSL 3.0: https://github.com/openssl/openssl/blob/openssl-3.0/LICENSE.txt.
+- OpenSSL: https://github.com/openssl/openssl/blob/master/LICENSE.txt, the same text in every version 3.
 - Other texts are read directly from the installed package distributions and the Python installation, without network access during the build.
