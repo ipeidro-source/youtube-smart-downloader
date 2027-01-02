@@ -32,7 +32,7 @@ else:
     for name in names:
         archive = fetch(name); folder = WORK / (archive.name + ".d"); folder.mkdir()
         with tarfile.open(archive) as t: t.extractall(folder, filter="data")
-        for p in [p for p in folder.rglob("ff*") if p.is_file() and p.name.startswith(("ffmpeg", "ffprobe"))]:
+        for p in [p for p in folder.rglob("ff*") if p.is_file() and os.access(p, os.X_OK) and p.name.startswith(("ffmpeg", "ffprobe"))]:
             p.rename(folder / p.name.split("-")[0])
         programs[archive.name] = folder / "ffmpeg"
 
