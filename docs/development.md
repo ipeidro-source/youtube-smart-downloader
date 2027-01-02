@@ -90,7 +90,7 @@ The release workflow then:
 
 1. checks that the version entered is the one of the project, that the run is on `main` and that neither the release nor its `vX.Y.Z` tag exists, and shows in the run summary the commit and the changes since the last release, so that the run can still be cancelled;
 2. runs the full CI on that commit, which builds, tests and packages the executable;
-3. checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release;
+3. requires that the tests passed on macOS, checks the hashes and origin of those same files, repeats the first checks and publishes the files, without rebuilding anything. GitHub creates the tag on that commit when the release is published, with all its files. If something fails before, there is no tag and no release;
 4. checks that the tag points to that commit.
 
 Do not merge anything into `main` until it finishes. GitHub can refuse to create the tag if the commit is no longer the last one of `main` and it changes a workflow.
@@ -123,7 +123,7 @@ README.md is an explicit exception: the package build reads it as package descri
 
 The tests of each environment are in `tests.yml`, which the CI workflow calls for Windows with Python 3.11, 3.12 and 3.13, Linux and macOS.
 
-`CI result` does not wait for the `macos` job, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. It does stop a release, which needs every job of the CI workflow. Check it before starting one.
+`CI result` does not wait for the `macos` job, because GitHub can take long to assign a macOS runner, or assign none: its failure is visible in the Pull Request, but does not block it. A release does require it: nothing is published unless the tests finish correctly on macOS in that run. If GitHub has no runner, use **Re-run failed jobs** later.
 
 `Workflow validation` checks the workflows with a checksum-verified actionlint on every run, whatever the plan says.
 

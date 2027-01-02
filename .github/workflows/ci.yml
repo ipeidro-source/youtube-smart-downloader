@@ -15,6 +15,9 @@ on:
       windows-artifact-id:
         description: ID of the tested release files
         value: ${{ jobs.windows-executable.outputs.artifact-id }}
+      macos-passed:
+        description: "'true' only if the tests passed on macOS"
+        value: ${{ jobs.macos.outputs.passed }}
 permissions:
   contents: read
 concurrency:
@@ -100,7 +103,7 @@ jobs:
       python-version: ${{ matrix.python-version }}
 
   # "CI result" does not need it, because GitHub can take long to assign a macOS runner. Its failure
-  # does not block a Pull Request, but it stops a release, which needs every job of this workflow.
+  # does not block a Pull Request, but a release requires its "passed" output.
   macos:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.heavy != 'false') }}

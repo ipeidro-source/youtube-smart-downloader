@@ -47,9 +47,21 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn("macos", needs)
         job = ci.split("\n  macos:\n")[1].split("\n\n")[0]
         self.assertIn("os: macos-15", job)
-        # The publishing job needs the whole workflow, so its failure must count there.
-        self.assertNotIn("continue-on-error", ci)
         self.assertNotIn("github.event_name", job)
+        self.assertNotIn("continue-on-error", ci)
+        # A job that fails, is cancelled, is skipped or never starts has no output.
+        tests = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        last_step = tests.split("      - ")[-1]
+        self.assertIn('echo "passed=true" >> "$GITHUB_OUTPUT"', last_step)
+        self.assertNotRegex(tests, r"continue-on-error|always\(\)")
+        self.assertNotIn("if:", last_step)
+        self.assertIn("passed: ${{ steps.passed.outputs.passed }}", tests)
+        self.assertIn("value: ${{ jobs.test.outputs.passed }}", tests)
+        self.assertIn("value: ${{ jobs.macos.outputs.passed }}", ci)
+        first_step = release.split("\n  publish:\n")[1].split("      - ")[1]
+        self.assertIn("MACOS_PASSED: ${{ needs.build.outputs.macos-passed }}", first_step)
+        self.assertIn("""run: test "$MACOS_PASSED" = 'true'""", first_step)
 
     def test_workflow_contracts(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text()

@@ -9,12 +9,18 @@ on:
       python-version:
         type: string
         required: true
+    outputs:
+      passed:
+        description: "'true' only if every step finished correctly"
+        value: ${{ jobs.test.outputs.passed }}
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ${{ inputs.os }}
     timeout-minutes: 20
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     env:
       # Takes precedence over .python-version, which pins the development interpreter.
       UV_PYTHON: ${{ inputs.python-version }}
@@ -77,3 +83,8 @@ jobs:
           name: coverage-report
           path: coverage.json
           if-no-files-found: error
+      # Always the last step.
+      - name: Confirm that everything passed
+        id: passed
+        shell: bash
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
