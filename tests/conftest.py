@@ -57,8 +57,9 @@ def new_window(screen: None) -> Callable[[Callable[[], Any]], Any]:
     """Return a function that creates a main window, and that tries again if Tcl does not start.
 
     Only for Windows. pytest replaces the standard output of the process in each test, and because
-    of that Tcl sometimes cannot open one of its own files, although it is there. It does not
-    happen with `--capture=sys`, nor in the application, which does not replace its output.
+    of that Tcl sometimes cannot open one of its own files, although it is there. Trying
+    again makes the failure rare, but not impossible. It does not happen with `--capture=sys`, nor
+    in the application, which does not replace its output.
     """
 
     def create(window: Callable[[], Any]) -> Any:
