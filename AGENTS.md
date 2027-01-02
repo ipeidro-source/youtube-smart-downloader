@@ -1,9 +1,9 @@
 # AGENTS.md — YouTube Smart Downloader
 
-<!-- BEGIN engineering-standards v1.7.0 — generated, do not edit by hand -->
+<!-- BEGIN engineering-standards v1.8.0 — generated, do not edit by hand -->
 
 ## 1. Purpose and scope
-Windows desktop application that acquires multimedia from YouTube according to user preferences: acquisition, track selection, download quality, temporal ranges, assembly for the requested output and local file management. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation are out of scope and belong to tools such as MediaTrack Forge. See `docs/architecture.md`.
+Desktop application for Windows, Linux and, as a preview, macOS that acquires multimedia from YouTube according to user preferences: acquisition, track selection, download quality, temporal ranges, assembly for the requested output and local file management. General-purpose editing, arbitrary transcoding, post-download metadata editing and track manipulation are out of scope and belong to tools such as MediaTrack Forge. See `docs/architecture.md`.
 
 ## 2. Sources of truth
 GitHub is the single source of truth. Read selectively, only what the task needs:
@@ -147,7 +147,7 @@ Apply this policy to private and public repositories alike. Publish only the min
 
 ### Validation boundaries
 - Prefer local synthetic media fixtures to YouTube requests. Media integration requires yt-dlp, FFmpeg and ffprobe.
-- GUI, executable, packaging and startup checks require Windows; Linux success does not establish them. Local validation does not replace Windows runner evidence or human review.
+- GUI, executable, packaging and startup checks run on each system; success on one does not establish the others. Local validation does not replace Windows runner evidence or human review.
 - Keep the conservative allowlist in `.github/ci-policy.toml` and the stable `CI result` gate. `scripts/ci_policy.py` and its tests are copied from engineering-standards: never edit them here. Unknown files, incomplete comparisons and distributed notices never skip full checks.
 - Reviewers do not run the application against real media sites.
 - Never run real AI inference or agent experiments that consume quota without explicit authorization.
