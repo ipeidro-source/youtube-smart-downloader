@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PureWindowsPath
-from typing import IO, Any, get_args
+from typing import IO, Any
 
 from . import APP_NAME, PROJECT_URL, platforms
 from .storage import atomic_text
@@ -28,23 +28,34 @@ from .tool_source import (
 # Only yt-dlp has this channel. The other repositories are in each distribution.
 NIGHTLY_REPOSITORY = "yt-dlp/yt-dlp-nightly-builds"
 GITHUB = "https://github.com"
+
+
+def _application(file: str, content: re.Pattern[str] | None = None) -> Download:
+    return Download(
+        PROJECT_URL.removeprefix(f"{GITHUB}/"),
+        file,
+        "SHA256SUMS.txt",
+        tag_prefix="v",
+        content=content,
+        immutable=True,
+    )
+
+
 # Not one of the tools: it is only discovered and downloaded with the same rules.
 APPLICATION_DISTRIBUTION = Distribution(
     "application",
     APP_NAME,
     re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"),
     ("YouTubeSmartDownloader",),
-    # Only Windows has a published executable, and only there does the application look for it.
-    dict.fromkeys(
-        get_args(platforms.System),
-        Download(
-            PROJECT_URL.removeprefix(f"{GITHUB}/"),
-            "YouTubeSmartDownloader.exe",
-            "SHA256SUMS.txt",
-            tag_prefix="v",
-            immutable=True,
+    {
+        "windows": _application("YouTubeSmartDownloader.exe"),
+        "linux": _application(
+            "YouTubeSmartDownloader-{version}-Linux-x64.tar.gz",
+            re.compile("YouTubeSmartDownloader/(YouTubeSmartDownloader)"),
         ),
-    ),
+        # It is only announced: the user downloads it and replaces the application.
+        "macos": _application("YouTubeSmartDownloader-{version}-macOS-arm64-preview.zip"),
+    },
 )
 GITHUB_API = "https://api.github.com"
 # GitHub redirects the files of a release to the last origin.

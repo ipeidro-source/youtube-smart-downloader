@@ -56,11 +56,19 @@ def _tar_entries(archive: Path) -> Iterator[Entry]:
             yield entry.name, partial(content.extractfile, entry) if entry.isfile() else None
 
 
-def extract(archive: Path, distribution: Distribution, folder: Path) -> None:
+def extract(
+    archive: Path, distribution: Distribution, folder: Path, *, stored_as: str | None = None
+) -> None:
     """Unpack the needed files of a verified archive, without its folders, owners or permissions.
 
     Nothing is written with a name taken from the archive unless it matches the expected ones, and
     links are never created. After a failure, the folder can have some of the files.
+
+    Args:
+        archive: The downloaded file.
+        distribution: What it has to contain.
+        folder: Where the files are written, without replacing any.
+        stored_as: Another name for the file, if only one is needed.
     """
     label, download = distribution.label, distribution.download
     assert download.content is not None
@@ -83,7 +91,7 @@ def extract(archive: Path, distribution: Distribution, folder: Path) -> None:
             if source is None:
                 raise ManagedError(f"The {label} archive contains {name}, but not as a normal file")
             written.add(name)
-            with source, (folder / name).open("xb") as target:
+            with source, (folder / (stored_as or name)).open("xb") as target:
                 while chunk := source.read(COPY_CHUNK_BYTES):
                     size += len(chunk)
                     if size > UNPACKED_LIMIT_BYTES:

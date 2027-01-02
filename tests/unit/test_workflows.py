@@ -7,7 +7,7 @@ from pathlib import Path
 
 from package_release import PACKAGES
 
-from youtube_smart_downloader.tool_releases import APPLICATION_DISTRIBUTION, Release
+from youtube_smart_downloader.tool_releases import APPLICATION_DISTRIBUTION
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = runpy.run_path(str(ROOT / "scripts/ci_policy.py"))
@@ -125,15 +125,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("CI_REUSABLE: ${{ toJSON(inputs) != '{}' }}", ci)
         self.assertEqual(
             re.findall(r"python scripts/(\w+)\.py", package),
-            ["build_application", "package_release", "check_package", "check_update_windows"],
+            ["build_application", "package_release", "check_package", "check_update"],
         )
+        step = package.split("      - name: Check the update of the executable\n")[1]
+        self.assertTrue(step.startswith("        if: runner.os != 'macOS'\n"))
         # Published applications do not include another address for their updates.
         self.assertNotIn("--update-origin", ci + package + release)
         # Installed versions look for these files.
-        application = Release("stable", "1.2.3", APPLICATION_DISTRIBUTION)
-        for name in (application.file, application.checksums):
-            self.assertIn(name, release)
-            self.assertIn(f"dist/{name}", package)
+        for download in APPLICATION_DISTRIBUTION.downloads.values():
+            for name in (download.file.format(version="*"), download.checksums):
+                self.assertIn(name, release)
+                self.assertIn(f"dist/{name}", package)
         # The release publishes the files that CI tested, without rebuilding them.
         self.assertIn("artifact-ids: ${{ needs.build.outputs.release-artifact-id }}", release)
         for script in ("build_application", "package_release"):

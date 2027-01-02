@@ -47,9 +47,14 @@ jobs:
           screen=()
           if [ "$RUNNER_OS" = Linux ]; then screen=(xvfb-run --auto-servernum); fi
           "${screen[@]}" uv run --locked python scripts/check_package.py
+      # On macOS, the application does not replace itself.
       - name: Check the update of the executable
-        if: runner.os == 'Windows'
-        run: uv run --locked python scripts/check_update_windows.py
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          screen=()
+          if [ "$RUNNER_OS" = Linux ]; then screen=(xvfb-run --auto-servernum); fi
+          "${screen[@]}" uv run --locked python scripts/check_update.py
       # Always the last step: an artifact means that its files passed every check.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

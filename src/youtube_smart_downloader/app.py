@@ -27,12 +27,13 @@ from .app_update import (
     StartError,
     UpdateError,
     Updater,
+    can_look_for_versions,
+    can_replace_itself,
     clean,
     current_executable,
     find_update,
     release_client,
     release_page,
-    supported,
     write_result,
 )
 from .app_update_view import ApplicationNotice, ApplicationProgress
@@ -179,6 +180,7 @@ class App(ctk.CTk):
         self,
         *,
         hidden: bool = False,
+        looks_for_versions: bool = False,
         instances: Instances | None = None,
         update_result: Path | None = None,
     ) -> None:
@@ -186,11 +188,12 @@ class App(ctk.CTk):
 
         Args:
             hidden: Only to check the startup, without looking for tools or versions.
+            looks_for_versions: Whether newer versions of the application are announced.
             instances: The place of this window; None if the application cannot update itself.
             update_result: File where the version that opened this one expects a confirmation.
         """
         super().__init__()
-        # Only the Windows executable has a place, and only it looks for newer versions.
+        self.looks_for_versions = looks_for_versions
         self.instances = instances
         self.update_result = update_result
         self.clean_event = threading.Event()
@@ -496,7 +499,7 @@ class App(ctk.CTk):
             self._about_window.focus_set()
             return
         self._about_window = AboutWindow(
-            self, None if self.instances is None else self._begin_manual_release_check
+            self, self._begin_manual_release_check if self.looks_for_versions else None
         )
         self._refresh_about()
 
@@ -635,7 +638,7 @@ class App(ctk.CTk):
 
     def _begin_startup_release_check(self) -> None:
         """Look for a newer version of the application, unless the user turned it off."""
-        if self.instances is not None and self.check_for_updates:
+        if self.looks_for_versions and self.check_for_updates:
             self._application_wait_until = time.monotonic() + APPLICATION_CHECK_WAIT_SECONDS
             self._begin_release_check(manual=False)
 
@@ -708,8 +711,9 @@ class App(ctk.CTk):
     def _show_application_notice(self) -> None:
         release, self._new_release = self._new_release, None
         if release is not None:
+            install = partial(self._update_application, release)
             self._application_notice = ApplicationNotice(
-                self, release, size_text(release), lambda: self._update_application(release)
+                self, release, size_text(release), None if self.instances is None else install
             )
 
     def _begin_tool_check(self) -> None:
@@ -1632,7 +1636,7 @@ def main() -> None:
     args = parser.parse_args()
     platforms.release_library_path()
     instances = None
-    if supported() and args.smoke_test is None:
+    if can_replace_itself() and args.smoke_test is None:
         instances = Instances()
         try:
             instances.enter(use_gate=args.after_update is None)
@@ -1640,7 +1644,10 @@ def main() -> None:
             messagebox.showinfo(APP_NAME, str(exc))
             return
     app = App(
-        hidden=args.smoke_test is not None, instances=instances, update_result=args.after_update
+        hidden=args.smoke_test is not None,
+        looks_for_versions=can_look_for_versions() and args.smoke_test is None,
+        instances=instances,
+        update_result=args.after_update,
     )
     if args.smoke_test is not None:
         # Exercise real Tk/CTk initialization and the event loop in the frozen executable.
@@ -1692,7 +1699,7 @@ def main() -> None:
             about.withdraw()
             assert about.version_label.cget("text") == f"Version {__version__}"
             assert "Copyright (c) 2026 ipeidro" in about.notices.get("1.0", "end")
-            # The window does not offer it from here, because this run has no place.
+            # This run does not look for newer versions.
             assert not about.check_button.winfo_manager()
             about.destroy()
             app._show_tools()

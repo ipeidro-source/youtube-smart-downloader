@@ -1,4 +1,6 @@
-"""Publish an executable as a new version on a local server, to test the update without GitHub.
+"""Publish a new version on a local server, to test the update without GitHub.
+
+The file is the one that this system downloads: the executable on Windows, the package on Linux.
 
 Only executables built with "build_application.py --update-origin" and the address of this server
 use it.
@@ -20,18 +22,18 @@ _CHUNK_BYTES = 256 * 1024
 
 
 class ReleaseServer(ThreadingHTTPServer):
-    """Answer like GitHub for one immutable release, whose executable is a local file."""
+    """Answer like GitHub for one immutable release, whose download is a local file."""
 
     daemon_threads = True
 
     def __init__(
-        self, executable: Path, version: str, *, port: int = 0, download_seconds: float = 0
+        self, file: Path, version: str, *, port: int = 0, download_seconds: float = 0
     ) -> None:
         super().__init__(("127.0.0.1", port), _Handler)
         self.download_seconds = download_seconds
         self.origin = f"http://127.0.0.1:{self.server_port}"
         release = Release("stable", version, APPLICATION_DISTRIBUTION)
-        content = executable.read_bytes()
+        content = file.read_bytes()
         checksums = f"{hashlib.sha256(content).hexdigest()}  {release.file}\n".encode()
         entry = {
             "tag_name": release.tag,
@@ -45,9 +47,10 @@ class ReleaseServer(ThreadingHTTPServer):
             ],
         }
         folder = f"/{release.repository}/releases/download/{release.tag}"
+        self.download = f"{folder}/{release.file}"
         self.answers = {
             f"/repos/{release.repository}/releases": json.dumps([entry]).encode(),
-            f"{folder}/{release.file}": content,
+            self.download: content,
             f"{folder}/{release.checksums}": checksums,
         }
 
@@ -73,7 +76,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         chunks = range(0, len(content), _CHUNK_BYTES)
-        pause = self.server.download_seconds / len(chunks) if path.endswith(".exe") else 0
+        pause = self.server.download_seconds / len(chunks) if path == self.server.download else 0
         try:
             for start in chunks:
                 self.wfile.write(content[start : start + _CHUNK_BYTES])
@@ -85,7 +88,7 @@ class _Handler(BaseHTTPRequestHandler):
 def main() -> None:
     """Serve one version until it is interrupted."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("executable", type=Path)
+    parser.add_argument("file", type=Path, help="executable on Windows, .tar.gz on Linux")
     parser.add_argument("version", help="version that is announced, such as 9.9.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument(
@@ -93,7 +96,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     server = ReleaseServer(
-        args.executable, args.version, port=args.port, download_seconds=args.download_seconds
+        args.file, args.version, port=args.port, download_seconds=args.download_seconds
     )
     print(f"Version {args.version} on {server.origin}. Press Ctrl+C to stop.")
     try:

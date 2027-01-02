@@ -19,8 +19,16 @@ class ApplicationNotice(ModalWindow):
     """Announce a newer version. Choosing "Update now" confirms its download and use."""
 
     def __init__(
-        self, master: ctk.CTk, release: Release, size: str, on_update: Callable[[], None]
+        self, master: ctk.CTk, release: Release, size: str, on_update: Callable[[], None] | None
     ) -> None:
+        """Create the window.
+
+        Args:
+            master: Main window.
+            release: The newer version.
+            size: Size of its download, for the user.
+            on_update: Installs it; None if the user has to do it from the release page.
+        """
         super().__init__(master, "New version", 480, 260)
         self.on_update = on_update
         ctk.CTkLabel(
@@ -34,10 +42,24 @@ class ApplicationNotice(ModalWindow):
             fg_color="#555",
             command=lambda: open_link(self, release_page(release)),
         )
-        self.news_button.pack(side="left")
         self.update_button = ctk.CTkButton(
             buttons, text="Update now", width=110, command=self.accept
         )
+        if on_update is not None:
+            self.news_button.pack(side="left")
+            what_happens = (
+                f"{APP_NAME} will close and open again in the new version. "
+                "Your preferences are kept."
+            )
+        else:
+            # The same page has the news and the download.
+            self.update_button.configure(
+                text="Open download page", command=self.news_button.cget("command")
+            )
+            what_happens = (
+                f"{APP_NAME} cannot replace itself on this system. Download the new version, "
+                "close the application and replace it by hand. Your preferences are kept."
+            )
         self.update_button.pack(side="right")
         self.later_button = ctk.CTkButton(
             buttons, text="Later", width=80, fg_color="#555", command=self.destroy
@@ -48,7 +70,7 @@ class ApplicationNotice(ModalWindow):
             text=f"Installed version: {__version__}\n"
             f"New version: {release.version}\n"
             f"Download: {size}, from GitHub\n\n"
-            f"{APP_NAME} will close and open again in the new version. Your preferences are kept.",
+            f"{what_happens}",
             wraplength=440,
             justify="left",
             anchor="w",
@@ -58,7 +80,8 @@ class ApplicationNotice(ModalWindow):
     def accept(self) -> None:
         """Close the notice before starting, because the progress has its own window."""
         self.destroy()
-        self.on_update()
+        if self.on_update is not None:
+            self.on_update()
 
 
 class ApplicationProgress(ModalWindow):
