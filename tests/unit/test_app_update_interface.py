@@ -88,6 +88,7 @@ def app(monkeypatch: pytest.MonkeyPatch, box: Mock) -> Any:
         _offer_managed_tools=Mock(),
         status_label=Mock(),
         protocol=Mock(),
+        createcommand=Mock(),
         after=Mock(),
         destroy=Mock(),
     )
