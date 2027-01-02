@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import platforms
+
 _EXIT_SECONDS = 1
 """Time for a process that was already finishing when taskkill could not stop it."""
 
@@ -110,6 +112,7 @@ class ProcessRunner:
             encoding="utf-8",
             errors="replace",
             creationflags=flags,
+            env=platforms.tool_environment(),
             start_new_session=os.name != "nt",
         )
         output: queue.Queue[str | None] = queue.Queue(maxsize=256)

@@ -22,6 +22,7 @@ from youtube_smart_downloader.app import App
 from youtube_smart_downloader.desktop import set_close_action, set_icon, wheel_lines
 from youtube_smart_downloader.dialogs import messagebox
 from youtube_smart_downloader.platforms import System
+from youtube_smart_downloader.tool_releases import Release
 from youtube_smart_downloader.tool_source import Source
 from youtube_smart_downloader.tool_updates import UpdateState
 from youtube_smart_downloader.tools import SPECS, YT_DLP, Recovery, ToolCopy, ToolStatus
@@ -279,9 +280,14 @@ def test_no_text_names_windows_on_another_system(
     else:
         assert not any(status.shadows_winget for status in statuses)
         assert {status.origin for status in statuses} == {"other"}
+    # Without downloads, the missing tools are explained. With them, GitHub would be asked.
+    monkeypatch.setattr(platforms, "can_download_tools", lambda: state != "missing")
     update_state = UpdateState(recovery=recovery)
     app._tools_local(statuses, update_state)
     app._tools_updates(statuses, update_state)
+    if state == "missing":
+        monkeypatch.setattr(messagebox, "askyesno", Mock(return_value=False))
+        app._confirm_install([Release("stable", "2026.12.12")])
     app._show_tools()
     app._show_advanced()
     app._show_about()

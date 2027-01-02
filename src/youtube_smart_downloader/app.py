@@ -83,7 +83,6 @@ from .tools import (
     ToolManager,
     ToolPaths,
     ToolStatus,
-    windows_supported,
 )
 from .tools_view import (
     CHANNEL_LABELS,
@@ -98,6 +97,7 @@ from .tools_view import (
     external_distributions,
     in_use_text,
     join_labels,
+    no_download_text,
     repair_options,
     shadow_notice,
 )
@@ -783,7 +783,10 @@ class App(ctk.CTk):
         self.install_button.configure(
             text="Download tools", command=lambda: self._request_install(broken)
         )
-        self.install_button.pack(side="left")
+        if platforms.can_download_tools():
+            self.install_button.pack(side="left")
+        else:
+            self.install_button.pack_forget()
         if not self._install_offered:
             self._install_offered = True
             self._request_install(broken)
@@ -794,7 +797,7 @@ class App(ctk.CTk):
         self._notice_pending = bool(pending) and not self._notice_shown
         self._offer_pending = (
             not self.managed_tools_offered
-            and windows_supported()
+            and platforms.can_download_tools()
             and bool(external_distributions(statuses))
         )
         if pending:
@@ -1144,12 +1147,13 @@ class App(ctk.CTk):
 
     def _request_install(self, distributions: list[Distribution]) -> None:
         """Ask GitHub what would be downloaded; the user confirms it afterwards."""
-        if not windows_supported():
-            messagebox.showerror(
-                "Required tools",
-                f"This app cannot download {join_labels(distributions)} on this system. "
-                "Install them yourself and restart the app.",
-            )
+        if not platforms.can_download_tools():
+            names = [
+                status.spec.name
+                for status in self.tool_statuses
+                if status.spec.distribution in distributions and not status.usable
+            ]
+            messagebox.showerror("Required tools", no_download_text(names))
             return
 
         def query(manager: ToolManager, log: Callable[[str], None]) -> list[Release] | str:

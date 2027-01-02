@@ -49,6 +49,8 @@ uv run --locked pytest -q
 
 `uv run --locked pytest -q -n auto tests/integration` runs the integration tests in parallel, as CI does. Do not use `-n` with the others: they open windows, which take the focus from each other.
 
+`tests/integration/real_downloads.py` downloads the real tools from GitHub, checks and runs them, and uses them for temporal ranges over HTTPS with a local server. Its name leaves it out of the commands above and of `CI result`, because GitHub can fail without any error here. When something about the tools changes, run it on the three systems as [one test on one system](#run-one-test-on-one-system), or on your computer with `uv run --locked pytest -q tests/integration/real_downloads.py`. On Windows, the test that trusts in a temporary certificate only runs in CI, because it adds it to the computer.
+
 Add `--cov` to the pytest command to measure line and branch coverage of `src`.
 
 OpenSpec, on Linux x64 or WSL2:

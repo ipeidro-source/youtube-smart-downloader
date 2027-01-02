@@ -13,30 +13,39 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PureWindowsPath
-from typing import IO, Any
+from typing import IO, Any, get_args
 
 from . import APP_NAME, PROJECT_URL, platforms
 from .storage import atomic_text
 from .tool_source import (
-    DENO_DISTRIBUTION,
     FFMPEG_DISTRIBUTION,
     YT_DLP_DISTRIBUTION,
     Channel,
     Distribution,
+    Download,
 )
 
-REPOSITORIES: dict[Channel, str] = {
-    "stable": "yt-dlp/yt-dlp",
-    "nightly": "yt-dlp/yt-dlp-nightly-builds",
-}
+# Only yt-dlp has this channel. The other repositories are in each distribution.
+NIGHTLY_REPOSITORY = "yt-dlp/yt-dlp-nightly-builds"
+GITHUB = "https://github.com"
 # Not one of the tools: it is only discovered and downloaded with the same rules.
 APPLICATION_DISTRIBUTION = Distribution(
     "application",
     APP_NAME,
     re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"),
-    ("YouTubeSmartDownloader.exe",),
+    ("YouTubeSmartDownloader",),
+    # Only Windows has a published executable, and only there does the application look for it.
+    dict.fromkeys(
+        get_args(platforms.System),
+        Download(
+            PROJECT_URL.removeprefix(f"{GITHUB}/"),
+            "YouTubeSmartDownloader.exe",
+            "SHA256SUMS.txt",
+            tag_prefix="v",
+            immutable=True,
+        ),
+    ),
 )
-GITHUB = "https://github.com"
 GITHUB_API = "https://api.github.com"
 # GitHub redirects the files of a release to the last origin.
 ALLOWED_ORIGINS = frozenset({GITHUB, GITHUB_API, "https://release-assets.githubusercontent.com"})
@@ -76,41 +85,25 @@ class Release:
     @property
     def repository(self) -> str:
         """GitHub repository that publishes the release."""
-        if self.distribution is DENO_DISTRIBUTION:
-            return "denoland/deno"
-        if self.distribution is FFMPEG_DISTRIBUTION:
-            return "BtbN/FFmpeg-Builds"
-        if self.distribution is APPLICATION_DISTRIBUTION:
-            return PROJECT_URL.removeprefix(f"{GITHUB}/")
-        return REPOSITORIES[self.channel]
+        if self.channel == "nightly":
+            return NIGHTLY_REPOSITORY
+        return self.distribution.download.repository
 
     @property
     def tag(self) -> str:
         """Tag of the release on GitHub."""
-        if self.distribution in (DENO_DISTRIBUTION, APPLICATION_DISTRIBUTION):
-            return f"v{self.version}"
-        return self.build_tag or self.version
+        return self.build_tag or f"{self.distribution.download.tag_prefix or ''}{self.version}"
 
     @property
     def file(self) -> str:
         """Name of the file to download: a program or an archive."""
-        if self.distribution is DENO_DISTRIBUTION:
-            return "deno-x86_64-pc-windows-msvc.zip"
-        if self.distribution is FFMPEG_DISTRIBUTION:
-            branch = ".".join(self.version.removeprefix("n").split("-")[0].split(".")[:2])
-            return f"ffmpeg-{self.version}-win64-gpl-shared-{branch}.zip"
-        return self.distribution.executables[0]
+        branch = ".".join(str(part) for part in version_number(self.version)[:2])
+        return self.distribution.download.file.format(version=self.version, branch=branch)
 
     @property
     def checksums(self) -> str:
         """Name of the file with the published checksum."""
-        if self.distribution is DENO_DISTRIBUTION:
-            return self.file + ".sha256sum"
-        if self.distribution is FFMPEG_DISTRIBUTION:
-            return "checksums.sha256"
-        if self.distribution is APPLICATION_DISTRIBUTION:
-            return "SHA256SUMS.txt"
-        return "SHA2-256SUMS"
+        return self.distribution.download.checksums.format(file=self.file)
 
     @property
     def title(self) -> str:
@@ -132,9 +125,8 @@ class Release:
 
     def reported_by(self, version: str) -> bool:
         """Check whether the version reported by a program belongs to this release."""
-        if self.distribution is FFMPEG_DISTRIBUTION:
-            return re.fullmatch(re.escape(self.version) + r"(?:-[0-9]{8})?", version) is not None
-        return version == self.version
+        pattern = re.escape(self.version) + self.distribution.download.reported_suffix
+        return re.fullmatch(pattern, version) is not None
 
 
 def version_number(version: str) -> tuple[int, ...]:
@@ -146,11 +138,12 @@ def version_number(version: str) -> tuple[int, ...]:
 def published_sha256(text: str, name: str) -> list[str]:
     """Return the checksums listed for a file.
 
-    Most projects publish lines with the checksum and the name. Deno publishes the output of
-    PowerShell for its Windows files: one field per line, with the path of its build machine.
+    Most projects publish lines with the checksum and the name, sometimes after "./". Deno
+    publishes the output of PowerShell for its Windows files: one field per line, with the path of
+    its build machine.
     """
     lines = [line.split() for line in text.splitlines()]
-    found = [line[0] for line in lines if len(line) == 2 and line[1] == name]
+    found = [line[0] for line in lines if len(line) == 2 and line[1].removeprefix("./") == name]
     fields = dict(re.findall(r"^(Algorithm|Hash|Path)\s*:\s*(.+?)\s*$", text, re.M))
     if (
         fields.keys() == {"Algorithm", "Hash", "Path"}
@@ -283,25 +276,27 @@ def _parse_release(
     if entry["draft"] or (entry["prerelease"] and channel == "stable"):
         return None
     tag = entry["tag_name"]
-    if distribution is APPLICATION_DISTRIBUTION and (
-        # An immutable release cannot be changed after it is published.
-        entry.get("immutable") is not True or not tag.startswith("v")
-    ):
+    download = distribution.download
+    if download.immutable and entry.get("immutable") is not True:
         return None
     published = datetime.fromisoformat(entry["published_at"])
     sizes = {asset["name"]: int(asset["size"]) for asset in entry["assets"]}
-    versions = [tag]
-    if distribution in (DENO_DISTRIBUTION, APPLICATION_DISTRIBUTION):
-        versions = [tag.removeprefix("v")]
-    elif distribution is FFMPEG_DISTRIBUTION:
+    build_tag = ""
+    if download.tag_prefix is not None:
+        if not tag.startswith(download.tag_prefix):
+            return None
+        versions = [tag.removeprefix(download.tag_prefix)]
+    else:
         # The rolling "latest" tag does not identify a build, and its files change.
         if not re.fullmatch(r"autobuild-[0-9]{4}(?:-[0-9]{2}){4}", tag):
             return None
-        names = [re.fullmatch(r"ffmpeg-(n.+)-win64-gpl-shared-[0-9.]+\.zip", n) for n in sizes]
+        build_tag = tag
+        pattern = re.escape(download.file).replace(re.escape("{version}"), "(.+)")
+        pattern = pattern.replace(re.escape("{branch}"), "[0-9.]+")
+        names = [re.fullmatch(pattern, name) for name in sizes]
         versions = sorted((m.group(1) for m in names if m), key=version_number, reverse=True)
     for version in versions:
         if distribution.version.fullmatch(version):
-            build_tag = tag if distribution is FFMPEG_DISTRIBUTION else ""
             release = Release(channel, version, distribution, build_tag, published)
             if release.file in sizes and release.checksums in sizes:
                 return replace(release, size=sizes[release.file])

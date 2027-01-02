@@ -86,11 +86,14 @@ def installed_ffmpeg(managed: Managed, github: FakeGitHub) -> Path:
     return Path(ffmpeg.install(FFMPEG, Mock()).path).parent
 
 
-def test_release_names_match_the_published_ones() -> None:
+def test_release_names_match_the_published_ones(windows: None) -> None:
     assert (DENO.repository, DENO.tag) == ("denoland/deno", "v2.9.10")
     assert DENO.file == "deno-x86_64-pc-windows-msvc.zip"
     assert DENO.checksums == "deno-x86_64-pc-windows-msvc.zip.sha256sum"
-    assert (FFMPEG.repository, FFMPEG.tag) == ("BtbN/FFmpeg-Builds", "autobuild-2026-11-30-12-45")
+    assert (FFMPEG.repository, FFMPEG.tag) == (
+        "FFmpeg-Builds/FFmpeg-Builds",
+        "autobuild-2026-11-30-12-45",
+    )
     assert FFMPEG.file == "ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip"
     assert NEWER_FFMPEG.file == "ffmpeg-n9.1.1-win64-gpl-shared-9.1.zip"
     assert FFMPEG.checksums == "checksums.sha256"
@@ -232,7 +235,8 @@ def test_any_changed_or_missing_file_blocks_both_programs(
 
 def test_added_library_blocks_the_tool(managed: Managed, github: FakeGitHub) -> None:
     folder = installed_ffmpeg(managed, github)
-    (folder / "desktop.ini").write_bytes(b"")
+    for name in ("desktop.ini", ".DS_Store"):
+        (folder / name).write_bytes(b"")
     assert all(s.usable for s in check(managed, FFMPEG_DISTRIBUTION))
     (folder / "version.dll").write_bytes(b"planted")
     managed.executed.clear()
@@ -267,6 +271,8 @@ def test_checksum_formats() -> None:
     assert published_sha256(fields, "other.zip") == []
     assert published_sha256(fields.replace("SHA256", "MD5"), "deno.zip") == []
     assert published_sha256(f"{digest}  deno.zip\n", "deno.zip") == [digest.lower()]
+    assert published_sha256(f"{digest}  ./deno.zip\n", "deno.zip") == [digest.lower()]
+    assert published_sha256(f"{digest}  bin/deno.zip\n", "deno.zip") == []
     assert published_sha256(f"{digest[1:]}  deno.zip\n", "deno.zip") == []
 
 

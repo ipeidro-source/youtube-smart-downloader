@@ -22,7 +22,7 @@ from . import platforms
 from .processes import Cancelled
 from .storage import atomic_text
 from .tool_updates import PACKAGES, PinState, UpdateErrors, short_error
-from .tools import ToolManager, ToolStatus, windows_supported
+from .tools import ToolManager, ToolStatus
 
 # While it is off, no winget process is started and the interface does not mention its pins.
 WINGET_MAINTENANCE = False
@@ -80,7 +80,7 @@ class WingetMaintenance:
             )
             for s in statuses
         ]
-        if not windows_supported() or not shutil.which("winget"):
+        if not platforms.on_windows() or not shutil.which("winget"):
             return [
                 replace(s, update_message="Update status unknown: winget is unavailable")
                 for s in statuses
@@ -245,7 +245,7 @@ class WingetMaintenance:
         A damaged managed copy is left out: the user has to choose what replaces it.
         """
         statuses = [s for s in statuses if not s.damaged]
-        if not windows_supported() or not shutil.which("winget"):
+        if not platforms.on_windows() or not shutil.which("winget"):
             raise RuntimeError(
                 "Automatic maintenance requires Windows and winget. "
                 "Install the listed tools manually and restart the app."
@@ -293,7 +293,7 @@ class WingetMaintenance:
 
     def read_pins(self) -> PinState:
         """Ask winget every time: a cached answer could override a newer pin."""
-        if not windows_supported() or not shutil.which("winget"):
+        if not platforms.on_windows() or not shutil.which("winget"):
             return PinState(error="winget is unavailable")
         try:
             output = self.runner.run(

@@ -114,7 +114,7 @@ Automated tests cover the logic with synthetic data and local media, not with re
 ## Non-functional requirements
 
 - No accounts, telemetry or remote storage. The network connections are the ones in the [privacy policy](PRIVACY.md).
-- Windows x64, portable, without administrator privileges or changes to PATH.
+- Windows x64, portable, without administrator privileges or changes to PATH. The tools can also be downloaded on Linux x64 and macOS with Apple Silicon, which do not have a package yet.
 - A responsive interface during downloads and tool operations. Closing it stops the processes that it started.
 - Language evidence comes from the metadata of YouTube, never from speech recognition, and the interface does not claim more.
 - Personal yt-dlp configuration does not affect the result.

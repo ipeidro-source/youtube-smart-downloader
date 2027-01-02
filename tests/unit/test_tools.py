@@ -11,7 +11,6 @@ from youtube_smart_downloader.tools import ToolManager
 
 @pytest.fixture
 def manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ToolManager:
-    monkeypatch.setattr("youtube_smart_downloader.tools.windows_supported", lambda: True)
     monkeypatch.setattr("youtube_smart_downloader.tools.shutil.which", lambda name: name + ".exe")
     monkeypatch.setenv("PATH", "")
     return ToolManager(threading.Event())
