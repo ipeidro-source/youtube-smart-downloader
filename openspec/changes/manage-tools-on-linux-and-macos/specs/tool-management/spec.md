@@ -15,6 +15,14 @@ The system SHALL download, verify, update and restore the tools on Windows x64, 
 - **WHEN** an archive has one of the expected programs as a link or a special file, or two files with the same expected name
 - **THEN** it is discarded and the active tool does not change.
 
+#### Scenario: FFmpeg for macOS that can change
+- **WHEN** a release of FFmpeg for macOS is not immutable
+- **THEN** it is not offered or installed, also if its version is the highest one.
+
+#### Scenario: Tool that does not work in this version of the system
+- **WHEN** a downloaded tool does not pass its first run, for example FFmpeg in a macOS earlier than the one that it declares
+- **THEN** it is deleted and not activated, the message says that it does not work on this computer, and a working copy in PATH can still be used.
+
 #### Scenario: Windows copies of earlier versions
 - **WHEN** the application is updated on Windows from version 0.5.0
 - **THEN** the managed copies, the chosen source and the previous one are still valid, and nothing is downloaded again.
@@ -48,7 +56,7 @@ The system SHALL check availability and usable version responses for yt-dlp, FFm
 - **THEN** the new copy is found and used without restarting the application.
 
 ### Requirement: App-managed tool installation
-The system SHALL install yt-dlp and Deno from their official GitHub releases, and FFmpeg/ffprobe from the GitHub builds linked by ffmpeg.org on Windows and Linux and from the GitHub releases of the project accepted in #123 on macOS, only after user confirmation, and SHALL activate a tool only after the SHA-256 of the downloaded file matches the checksum published for the same release and its executables report a usable version.
+The system SHALL install yt-dlp and Deno from their official GitHub releases, and FFmpeg/ffprobe from the GitHub builds linked by ffmpeg.org on Windows and Linux and from the immutable GitHub releases of `jauderho/ffmpeg4apple` on macOS, only after user confirmation, and SHALL activate a tool only after the SHA-256 of the downloaded file matches the checksum published for the same release and its executables report a usable version.
 
 #### Scenario: Confirmation
 - **WHEN** the user requests an installation or the latest release of a tool

@@ -5,11 +5,11 @@ On Linux and macOS, the application cannot download the tools that it needs: if 
 ## Decided by the owner
 
 - Tools come only from GitHub. winget stays only on Windows, without an alternative.
-- FFmpeg for macOS comes from the source accepted in [#123](https://github.com/ipeidro-source/youtube-smart-downloader/issues/123). If none is suitable, macOS stops, the owner decides and Linux continues.
+- If no FFmpeg for macOS is suitable, macOS stops, the owner decides and Linux continues. [#123](https://github.com/ipeidro-source/youtube-smart-downloader/issues/123) compares the sources.
 
-## Pending before the approval
+## Pending to confirm in #123
 
-The name of that source, its files and its checksums, in this Change and in `design.md`. Everything else is complete.
+Its version 9.1, the only immutable one so far, on macOS 26, and the integration tests with this FFmpeg. What has been measured is from 8.1.4 on macOS 15. If something fails, this Change goes back to the owner.
 
 ## What Changes
 
@@ -23,6 +23,8 @@ Approving this Change approves them. The reasons are in `design.md`.
 
 | Subject | Proposal |
 |---|---|
+| **FFmpeg for macOS: who publishes it** | [`jauderho/ffmpeg4apple`](https://github.com/jauderho/ffmpeg4apple). **It is a personal repository, created in July 2026 and with very little use.** The SHA-256 is published by the same account, so it does not protect if that account is compromised. Only immutable releases are used, and the waiting period of three days also applies |
+| **FFmpeg for macOS: version of the system** | **It declares macOS 26 as its minimum.** On an earlier one, the application still offers it and tests it before using it. If it does not work, it says so, and the user needs another FFmpeg in PATH. It started on macOS 15.8, but earlier versions are not supported |
 | FFmpeg for Linux | The static variant of BtbN, with everything inside the two programs, instead of the one with separate libraries used on Windows. It is larger, but simpler and safer to extract |
 | Homebrew on macOS | An application opened from Finder does not see the tools installed with Homebrew. They are not looked for: the application offers its own download |
 
@@ -34,7 +36,7 @@ Approving this Change approves them. The reasons are in `design.md`.
 
 ## Impact
 
-- `tool_source.py`, `tool_releases.py`, `managed_tools.py`, `tools.py`, `app.py` and their tests. No new dependencies: Python reads `tar.xz`.
+- `tool_source.py`, `tool_releases.py`, `managed_tools.py`, `tools.py`, `app.py` and their tests. No new dependencies: Python reads `tar.xz` and `tar.gz`.
 - The implementation updates `docs/PRIVACY.md`, `docs/THIRD_PARTY.md`, `docs/architecture.md`, `docs/product-requirements.md` and `docs/status.md` in what it changes.
 
 ## Out of Scope
@@ -45,7 +47,7 @@ Approving this Change approves them. The reasons are in `design.md`.
 
 ## Constraints
 
-- It starts after #124, which decides the folders, and after the result of #123 for the macOS part.
+- It starts after #124, which decides the folders, and after #123 confirms what is pending for macOS.
 - A download is never run before its SHA-256 matches.
 - The state file of the Windows copies does not change.
 
@@ -59,7 +61,7 @@ Approving this Change approves them. The reasons are in `design.md`.
 
 ## Tests
 
-- **Unit**, with synthetic archives and a local server, for the three systems: file chosen for each system and architecture; checksums in each published format; ZIP and `tar.xz`; missing, repeated, linked and special files, paths outside the folder and sizes over the limit; permissions; state of version 0.5.0; computer without files.
+- **Unit**, with synthetic archives and a local server, for the three systems: file chosen for each system and architecture; checksums in each published format; ZIP, `tar.xz` and `tar.gz`; releases of FFmpeg for macOS that are not immutable or not in order; missing, repeated, linked and special files, paths outside the folder and sizes over the limit; permissions; state of version 0.5.0; computer without files.
 - **CI, on Linux and macOS:** the real download, verification and first run of each tool from GitHub, outside the tests that decide whether a Pull Request passes if the network makes them unstable, and always before the acceptance of this Change.
 - Ruff, mypy, pytest and OpenSpec validation on the three systems.
 - **Manual, by the owner:** once, with the complete version, on WSL and Windows.
