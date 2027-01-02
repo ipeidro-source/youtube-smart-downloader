@@ -63,6 +63,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("MACOS_PASSED: ${{ needs.build.outputs.macos-passed }}", first_step)
         self.assertIn("""run: test "$MACOS_PASSED" = 'true'""", first_step)
 
+    def test_a_chosen_test_is_never_part_of_ci(self) -> None:
+        tests = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        called, by_hand = tests.split("  workflow_dispatch:\n")
+        self.assertNotIn("      test:", called)
+        self.assertIn("      test:", by_hand)
+        # What was entered is not trusted: it never goes in a command.
+        entered = [
+            line.strip() for line in tests.splitlines() if re.search(r"{ inputs\.(t|re)", line)
+        ]
+        self.assertEqual(
+            entered,
+            [
+                "if: ${{ inputs.test }}",
+                "TEST: ${{ inputs.test }}",
+                "REPETITIONS: ${{ inputs.repetitions }}",
+            ],
+        )
+
     def test_workflow_contracts(self) -> None:
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         tests = (ROOT / ".github/workflows/tests.yml").read_text()

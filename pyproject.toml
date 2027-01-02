@@ -35,6 +35,7 @@ dev = [
     "pyinstaller>=6,<7",
     "pytest>=8,<10",
     "pytest-cov>=7,<8",
+    "pytest-xdist>=3,<4",
     "ruff>=0.9,<1",
     # Used by the local offline media tests. The application does not bundle it.
     "yt-dlp>=2026.10.26",

@@ -1,5 +1,6 @@
 name: Tests
-# The tests of one environment. The CI workflow calls it for each one.
+# The tests of one environment. CI calls it for each one. By hand, it runs one test on one system,
+# to find the cause of a failure without the complete CI. That never counts for "CI result".
 on:
   workflow_call:
     inputs:
@@ -13,6 +14,22 @@ on:
       passed:
         description: "'true' only if every step finished correctly"
         value: ${{ jobs.test.outputs.passed }}
+  workflow_dispatch:
+    inputs:
+      test:
+        description: File or test, such as tests/unit/test_app.py::test_name
+        type: string
+        required: true
+      os:
+        type: choice
+        options: [windows-2025, ubuntu-24.04, macos-15]
+      python-version:
+        type: choice
+        options: ['3.12', '3.11', '3.13']
+      repetitions:
+        description: How many times, for a failure that is not constant
+        type: number
+        default: 1
 permissions:
   contents: read
 jobs:
@@ -69,16 +86,38 @@ jobs:
       - name: Require media integration tools
         run: uv run --locked python -c "import shutil; missing = [name for name in ('yt-dlp', 'ffmpeg', 'ffprobe') if not shutil.which(name)]; assert not missing, missing"
       - name: Lint
+        if: ${{ !inputs.test }}
         run: uv run --locked ruff check .
       - name: Format
+        if: ${{ !inputs.test }}
         run: uv run --locked ruff format --check .
       - name: Types
+        if: ${{ !inputs.test }}
         run: uv run --locked mypy
-      - name: Tests
-        run: uv run --locked pytest -q --cov --cov-report=json
+      # The fast ones first, so that their failures are seen early. They open windows, which take
+      # the focus from each other, so they do not run in parallel.
+      - name: Fast tests
+        if: ${{ !inputs.test }}
+        run: uv run --locked pytest -q --ignore=tests/integration --cov
+      - name: Integration tests
+        if: ${{ !inputs.test }}
+        run: uv run --locked pytest -q -n auto tests/integration --cov --cov-append --cov-report=json
+      - name: Chosen test
+        if: ${{ inputs.test }}
+        shell: bash
+        env:
+          TEST: ${{ inputs.test }}
+          REPETITIONS: ${{ inputs.repetitions }}
+        run: |
+          failures=0
+          for ((number = 1; number <= REPETITIONS; number++)); do
+            uv run --locked pytest -q "$TEST" || failures=$((failures + 1))
+          done
+          echo "Failures: $failures of $REPETITIONS" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$failures" -eq 0
       # One environment is enough to compare: the supported platform with the bundled Python.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.os == 'windows-2025' && inputs.python-version == '3.12'
+        if: ${{ !inputs.test && inputs.os == 'windows-2025' && inputs.python-version == '3.12' }}
         with:
           name: coverage-report
           path: coverage.json
